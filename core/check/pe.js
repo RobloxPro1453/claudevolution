@@ -21,19 +21,40 @@ function nameAt(b, at) {
     return b.toString("latin1", at, zero < 0 ? b.length : zero).toLowerCase();
 }
 
-// The section table as {virtual, size, raw}: an RVA is looked up through these to reach the bytes.
+// A PE image with more sections than this is malformed; reading the whole table of a corrupt header would
+// walk out of the file.
+export const MAX_SECTIONS = 96;
+
+// The section table as {virtual, size, raw, rawEnd}: an RVA is looked up through these to reach the bytes.
+// The table starts after SizeOfOptionalHeader (never at a guessed offset), and each section's raw window is
+// checked against the file: a pointer past the end makes the image corrupt (null), an over-long size is
+// clamped so a read can never leave the buffer.
 function sectionTable(b, at, count) {
+    if (!Number.isInteger(count) || count < 1 || count > MAX_SECTIONS) return null;
+    if (at < 0 || at + count * 40 > b.length) return null;
     const list = [];
     for (let i = 0; i < count; i++) {
         const s = at + i * 40;
-        list.push({ virtual: b.readUInt32LE(s + 12), size: Math.max(b.readUInt32LE(s + 8), b.readUInt32LE(s + 16)), raw: b.readUInt32LE(s + 20) });
+        const raw = b.readUInt32LE(s + 20);
+        const rawSize = b.readUInt32LE(s + 16);
+        if (raw > b.length) return null;
+        list.push({
+            virtual: b.readUInt32LE(s + 12),
+            size: Math.max(b.readUInt32LE(s + 8), rawSize),
+            raw,
+            rawEnd: Math.min(raw + rawSize, b.length)
+        });
     }
     return list;
 }
 
-// The file offset of an RVA, or -1 when no section holds it.
+// The file offset of an RVA, or -1 when no section holds it (virtual range and raw window both must hold).
 function offsetOf(sections, rva) {
-    for (const s of sections) if (rva >= s.virtual && rva < s.virtual + s.size) return s.raw + (rva - s.virtual);
+    for (const s of sections) {
+        if (rva < s.virtual || rva >= s.virtual + s.size) continue;
+        const at = s.raw + (rva - s.virtual);
+        if (at >= s.raw && at < s.rawEnd) return at;
+    }
     return -1;
 }
 
@@ -47,6 +68,9 @@ export function importedDlls(buffer) {
         if (b.toString("latin1", pe, pe + 4) !== "PE\0\0") return null;
         const count = b.readUInt16LE(pe + 6); // sections
         const opt = pe + 24;
+        const optSize = b.readUInt16LE(pe + 20); // SizeOfOptionalHeader
+        if (count < 1 || count > MAX_SECTIONS) return null;
+        if (optSize < 60 || opt + optSize > b.length) return null;
         const magic = b.readUInt16LE(opt);
         // Optional header: PE32 puts NumberOfRvaAndSizes at +92 and the directories at +96, PE32+ at +108/+112.
         const dirs = magic === 0x10b ? opt + 96 : magic === 0x20b ? opt + 112 : -1;
@@ -54,7 +78,8 @@ export function importedDlls(buffer) {
         if (b.readUInt32LE(dirs - 4) < 2) return []; // no import directory listed
         const impRva = b.readUInt32LE(dirs + 8); // data directory 1 = imports
         if (!impRva) return [];
-        const sections = sectionTable(b, opt + b.readUInt16LE(pe + 20), count);
+        const sections = sectionTable(b, opt + optSize, count);
+        if (!sections) return null;
         let at = offsetOf(sections, impRva);
         if (at < 0) return null;
         const names = [];

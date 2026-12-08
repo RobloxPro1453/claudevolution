@@ -1,15 +1,21 @@
 // Plan-aware adaptive council & multi-CLI/multi-model pool orchestrator.
 // Evaluates quota/plan headroom and task complexity before convening a council (solo / light / deep),
 // mixes available CLI and API engines, enforces license boundaries, and supports blind synthesis.
+import { spawn } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { defaults, findRoot, loadConfig, stateDir, autonomyDir } from "../lib/config.js";
-import { nowIso, readJson, run as runCmd, writeText } from "../lib/util.js";
+import { isWindows, nowIso, readJson, writeText } from "../lib/util.js";
+import { launchTarget } from "../lib/process.js";
 import { chat as agentChat } from "../delegate/agent.js";
 import { LOCAL_CLIS, hasCli } from "../delegate/choose.js";
 import { estimateQuota } from "../metrics/blocks.js";
 
 export const PERMISSIVE_LICENSES = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"];
+
+// Council seats may run on every local engine the office drives. opencode is part of the 4-platform set
+// (Claude Code, Antigravity, Codex, OpenCode) even though choose.js lists only the secondary three.
+export const COUNCIL_LOCAL_CLIS = [...new Set([...LOCAL_CLIS, "opencode"])];
 
 export const KNOWN_API_PROVIDERS = {
     deepseek: { apiBase: "https://api.deepseek.com", model: "deepseek-flash", keyEnv: "DEEPSEEK_API_KEY", tier: "economy" },
@@ -61,7 +67,7 @@ export function detectPool(cfg, env = process.env, opts = {}) {
     const safeEnv = env || {};
     const clis = {};
     const availableClis = [];
-    for (const cmd of LOCAL_CLIS) {
+    for (const cmd of COUNCIL_LOCAL_CLIS) {
         const probe = hasCli(cmd, safeEnv, opts);
         clis[cmd] = { available: probe.ok, path: probe.path };
         if (probe.ok) availableClis.push(cmd);
@@ -196,7 +202,7 @@ function quotaText(pool) {
 function buildEngineChoices(mode, pool) {
     const apiOrder = ["deepseek", "gemini", "openai", "anthropic", ...Object.keys(pool.apis)];
     const economyApis = [...new Set(apiOrder)].filter((n) => pool.apis[n]?.hasKey);
-    const secondaryClis = ["codex", "agy", "gemini"].filter((n) => pool.clis[n]?.available);
+    const secondaryClis = ["codex", "agy", "gemini", "opencode"].filter((n) => pool.clis[n]?.available);
     const subagentTier = (mode === "light" || pool.constrained || pool.plan === "pro") ? "haiku" : "sonnet";
     const list = [];
 
@@ -456,10 +462,58 @@ async function executeApiSeat(cfg, seat, plan, opts = {}) {
 
 function cliArgsFor(engine, prompt) {
     if (engine === "codex") return ["exec", prompt];
+    if (engine === "opencode") return ["run", prompt];
     return ["-p", prompt];
 }
 
-async function executeSeat(cfg, seat, plan, opts = {}) {
+// Environment for a seat CLI: the parent session marker must not travel (a nested claude would think itself
+// inside the same session and refuse), and stdin stays ignored so `codex exec` cannot wait on a prompt.
+function cliEnv(base) {
+    const env = { ...(base || process.env) };
+    delete env.CLAUDECODE;
+    return env;
+}
+
+const CLI_OUTPUT_LIMIT = 100000;
+
+// Run a seat CLI without blocking the event loop (the synchronous runner serialised every seat). Resolves
+// { code, ok, text, out, timedOut }.
+export function runCliProcess(engine, args, { cwd, env, timeoutMs = 60000, spawn: spawnImpl = spawn } = {}) {
+    return new Promise((resolve) => {
+        let text = "", done = false, child;
+        const append = (d) => { text = (text + String(d)).slice(-CLI_OUTPUT_LIMIT); };
+        const finish = (code, timedOut = false) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve({ code, ok: code === 0, timedOut, text, out: text.trim() });
+        };
+        const [prog, ...argv] = isWindows ? launchTarget(engine, args, cliEnv(env)) : [engine, ...args];
+        try {
+            child = spawnImpl(prog, argv, {
+                cwd,
+                env: cliEnv(env),
+                windowsHide: true,
+                detached: !isWindows,
+                stdin: "ignore",
+                stdio: ["ignore", "pipe", "pipe"]
+            });
+        } catch (e) {
+            return resolve({ code: 127, ok: false, timedOut: false, text: String(e.message), out: "" });
+        }
+        const kill = () => {
+            if (isWindows) { try { child.kill("SIGKILL"); } catch (_) { /* gone */ } return; }
+            try { process.kill(-child.pid, "SIGKILL"); } catch (_) { try { child.kill("SIGKILL"); } catch (_) { /* gone */ } }
+        };
+        const timer = setTimeout(() => { kill(); finish(124, true); }, timeoutMs);
+        child.stdout.on("data", append);
+        child.stderr.on("data", append);
+        child.on("error", (e) => { append(e.message); finish(127); });
+        child.on("close", (code) => finish(code === null ? 1 : code));
+    });
+}
+
+export async function executeSeat(cfg, seat, plan, opts = {}) {
     try {
         if (typeof opts.execSeat === "function") {
             const out = await opts.execSeat(seat, plan);
@@ -471,7 +525,7 @@ async function executeSeat(cfg, seat, plan, opts = {}) {
         }
         if (seat.kind === "cli" && opts.runCli === true) {
             const args = typeof opts.cliArgs === "function" ? opts.cliArgs(seat.engine, seat.prompt) : cliArgsFor(seat.engine, seat.prompt);
-            const r = runCmd(seat.engine, args, { cwd: cfg.root, env: opts.env || process.env, timeoutMs: opts.timeoutMs || 60000 });
+            const r = await runCliProcess(seat.engine, args, { cwd: cfg.root, env: opts.env || process.env, timeoutMs: opts.timeoutMs || 60000, spawn: opts.spawn });
             if (!r.ok) return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, status: "error", error: (r.text || `exit ${r.code}`).slice(0, 300), fallbackPrompt: seat.prompt };
             return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, status: "ok", output: r.out };
         }

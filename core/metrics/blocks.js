@@ -169,6 +169,9 @@ function buildBlock(startTime, blockEntries, nowMs, durationMs, weights = LOAD_W
     return {
         id: new Date(startTime).toISOString(),
         startTime,
+        // startTime stays the UTC hour boundary (block ids and windows read it); burn rate needs the first
+        // record's own time, or an activity that started at :50 looks like it burned over the full hour.
+        firstEntryTime: blockEntries[0].tsMs,
         endTime,
         actualEndTime,
         isActive,
@@ -186,6 +189,7 @@ function buildGapBlock(lastTime, nextTime, durationMs) {
     return {
         id: "gap-" + new Date(startTime).toISOString(),
         startTime,
+        firstEntryTime: null,
         endTime: nextTime,
         actualEndTime: null,
         isActive: false,
@@ -241,14 +245,17 @@ export function identifySessionBlocks(entries, sessionDurationHours = 5, nowMs =
     return blocks;
 }
 
-// Tokens/minute over the block's active span (actualEndTime - startTime).
+// Tokens/minute over the block's real active span: its first record to its last record (or now while it is
+// still active). The UTC hour boundary in startTime is NOT the start of activity: a block that began at :50
+// has ten active minutes, so dividing by the full hour reads ~6x low (and ~12x in a finished block).
 export function computeBurnRate(block, nowMs = Date.now()) {
     if (!block || block.isGap || !block.entriesCount || !block.tokens) return 0;
     const now = toMs(nowMs);
-    const endMs = block.actualEndTime != null && block.actualEndTime > block.startTime
+    const firstMs = Number.isFinite(block.firstEntryTime) ? block.firstEntryTime : block.startTime;
+    const endMs = block.actualEndTime != null && block.actualEndTime > firstMs
         ? block.actualEndTime
-        : (block.isActive && Number.isFinite(now) && now > block.startTime ? now : block.startTime);
-    const spanMin = (endMs - block.startTime) / MINUTE_MS;
+        : (block.isActive && Number.isFinite(now) && now > firstMs ? now : firstMs);
+    const spanMin = (endMs - firstMs) / MINUTE_MS;
     if (!(spanMin > 0)) return 0;
     return Math.round((block.tokens.total / spanMin) * 100) / 100;
 }

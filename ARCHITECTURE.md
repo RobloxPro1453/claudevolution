@@ -22,6 +22,10 @@ claudevolution/                 (bu depo: evrensel katman)
     autonomy/                   zamanlanmış görev sürücüsü, kilit, limit kapıları, sigorta
     probe/                      eklenti arayüzü (uygulamaya kısa betik, ekran görüntüsü)
     reference/                  referans uygulama yakalama + yan yana karşılaştırma
+    intent/                     niyet mülakatı + adaptif soru/kapsam/spec kilidi
+    skills/                     yetenekler/ dinamik tarayıcı, statik kalite, okuma makbuzu
+    fleet/                      kota havuzu, Başmimar, proje yöneticisi, eklenti defteri
+    adapters/                   4 platform (Claude/Antigravity/Codex/OpenCode) biçim adaptörleri
   skills/{tr,en}/               Claude becerileri: durum, calis, otonom, damit, cv-init
   bench/                        ölçüm takımı (testler + kaos senaryoları + canlı mini proje); evrim değiştiremez
   core/evolve/                  cv evolve (ölçülü kabul + push), cv lesson (tek ders hemen pakete), gizlilik taraması

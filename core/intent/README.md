@@ -23,3 +23,15 @@ cv intent kinds                                        katalog
 ## Kurallar (LoopTroop PROM4/PROM5 görüşme ilkeleri, MIT)
 
 Sorular 1-3'lük değişken partilerde, seçenekli, sade dille; üst sınır hedef değildir. İstekte örtük cevaplanmış soru sorulmaz, karta "istekte söylendi" diye yazılır. Sahibin kelimesi varsayılandan üstündür. Kapsam denetimi kod yazılmadan önce, maket görüntüsüyle birlikte "Anladığım şu" gösterilirken yapılır: revizyonun en ucuz anı.
+
+## Adaptif mülakat (`adaptive-interview.js`)
+
+İstek uzunluğuna değil karmaşıklığına bakar: basit istekte 1-2, ortada 3-4, karmaşıkta en çok 7 soru. Saf ve belirlenimci; dosya, ağ ve saat yok. Akış: `assessComplexity` → `nextQuestion` (döngü) → `extractImplicitNeeds` → `lockSpec` → `verifyCoverage`. `intent.js` değişmez; bu modül ondan bağımsızdır (yalnız `node:crypto`).
+
+| Parça | Ne yapar |
+|---|---|
+| `assessComplexity(istek)` | Dosya/teknoloji, belirsizlik, entegrasyon/dağıtım, güvenlik/veri ve çoklu platform sinyalleri; `{ level, score, questionBudget, signals }` |
+| `nextQuestion(state, istek)` | `state = { answers, asked, questionBudget }`; istekte ya da cevaplarda çözülmüş soruyu atlar, en çok 7 seçenek, "X gibi" için ayrı soru; bütçe dolunca `done:true` |
+| `extractImplicitNeeds(istek, cevaplar)` | Söylenmeyen ihtiyaçlar `[{ id: "E1", text, confidence, why }]`; `why` istekteki izi gösterir, özellik uydurulmaz |
+| `lockSpec({ request, answers, needs, scope })` | `spec`, `sha256`, `locked`, `openQuestions`, `scopeCeiling: { v1, v2 }`, `coverageOk`; açık soru varsa kilit yok, hepsi kapalıysa SHA-256 |
+| `verifyCoverage(specText, needs)` | Her `[E:id]` planda mı: `{ ok, covered, missing, missingIds }`; eksikse onay durur |

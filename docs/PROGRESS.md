@@ -2,6 +2,13 @@
 
 En üstte en yeni; kayıt başına ≤5 satır.
 
+## 2026-12-09 — KM1 + KM2: 8 hata, beceri motoru, filo çekirdeği (paralel ajanlar)
+- **KM1 (8 hata):** yanma hızı paydası ilk kayda bağlandı; Codex çift sayımı kapandı; OpenCode + Antigravity `steps`/`.config/antigravity` eklendi; `checkReservoir` dosya kilidine alındı; `SAFE_SHELL` metakarakter atlatması kapandı; `git diff` öneki zorlandı + prompt-injection kaçışı; `cv check` süreç grubu/OOM/NaN; PE `opt_size` + `MAX_SECTIONS`; `council` paralel CLI + `opencode` + `stdin: ignore`. Her biri regresyon testli.
+- **KM1 (yetenek motoru):** `core/skills/{registry,lint,verify-receipt}.js` — derlemesiz tarama, TR+EN eşleme, 7 ağırlıklı statik kalite + 6 anti-desen, okuma/uygulama makbuzu. Gerçek `yetenekler/` ağacı: 33 beceri, 0 tarama problemi.
+- **KM2 (filo):** `core/fleet/` band-decision, forecast, admission-gate, quota-pool, plugins, master-brain, project-manager; adaptif mülakat (`core/intent/adaptive-interview.js`); 4 platform adaptörü (`core/adapters/`); Pareto verim laboratuvarı (`core/evolve/efficiency-lab.js`). Hepsi saf/çevrimdışı ve atomik durumlu.
+- **Test:** yeni 8 test dosyası + mevcutlar; tam takım **358/360**. Kalan 2: `CV_SHOT_FRAMES=360` ortam testi (bilinen) ve yük altında flaky `gece` kilit testi (tek başına 6/6 geçiyor). Mimari 4/4, sıfır bağımlılık ve 1000 satır freni dahil.
+- **Keşif:** `teamclaude` kota havuzu/band kararı, `agents` adaptör matrisi + plugin-eval rubriği, `gepa` Pareto/ASI, `deer-flow` takılma kurtarma, `opencode`/`codex`/`Claude-Code-Usage-Monitor` platform biçimleri doğrudan kodla eşlendi; `bench/` değişmedi.
+
 ## 2026-11-21 · Esnek çekirdek: benchmark teşhisinin düzeltmesi (Opus 5.5 + DeepSeek)
 - **Teşhis:** aynı istekte ("Obsidian gibi hafif Markdown uygulaması, Rust tek exe") claudevolution'suz koşu 25 dk'da çalışan 7,4 bin satır verdi; bizimki 45 dk'da uydurma veriyle maket. Kök neden: `cv-init` kod yazmayı yasaklıyor, `kurulum: bekliyor` her mesajı görüşmeye çeviriyordu, "önce maket" üç yerde zorunluydu; öz-denetim kendi lehine ("neredeyse kusursuz"), `cv check` tek kare.
 - **Düzeltme:** istek yönlendirici (`cv-init` §0b: somut iş hemen, çalışan ilk dilim; maket yalnız belirsiz istekte, asla teslim değil), kurallar "varsayılan + ne zaman sapılır", komut tablosu (paket kodu okunmaz); `desktop-design`: referans çıkarma, egui ipuçları, madde madde puan, hatayı yeniden üret; `rust-desktop`: kaynak sürümü oku, tek-exe. `skills/library`: 7 tasarım becerisi her projeye kurulur (Anthropic frontend-design Apache-2.0).

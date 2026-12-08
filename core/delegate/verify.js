@@ -22,6 +22,27 @@ const SKIP_TEST_RE = /\b(?:test|it|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe
 const EMPTY_TEST_LINE_RE = /\b(?:test|it)\s*\([^,]+,\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{\s*\}\s*\)|^\s*def\s+test_\w+\s*\([^)]*\)\s*:\s*(?:pass|\.\.\.)\s*$/;
 const PRESENCE_ONLY_RE = /\.\s*(?:toBeDefined|toBeTruthy)\s*\(\s*\)/;
 
+// A diff that carries "a/" and "b/" prefixes even on a machine with `diff.noprefix=true`: the scanners
+// below find file names on "+++ b/<path>" lines, so the prefix must not depend on local git config.
+export function diffArgsFor(range) {
+    return ["-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-U3", range];
+}
+
+// File name on a "+++ " diff line, with or without the b/ prefix; "" for /dev/null (a deleted file).
+function diffFileOf(line) {
+    if (!line.startsWith("+++ ")) return null;
+    let f = line.slice(4).trim().split(/\t/)[0];
+    if (!f || f === "/dev/null") return "";
+    if (f.startsWith("b/") || f.startsWith("a/")) f = f.slice(2);
+    return slash(f);
+}
+
+// Reviewer prompt wraps task text in <spec>/<diff>; a closing tag inside that text would end the block early
+// and let the coder's diff issue instructions of its own. Neutralise closing tags.
+function escapePromptClosers(text) {
+    return String(text).replace(/<\/(spec|diff)>/gi, "<\\/$1>");
+}
+
 function cleanScopeToken(tok) {
     return slash(String(tok || "").trim().replace(/^[`"']+|[`"',;]+$/g, "")).replace(/^\.\//, "");
 }
@@ -104,8 +125,8 @@ export function scanDiffSecrets(diffText, secretRes = null) {
     const hits = [];
     let file = "", lineNum = 0;
     for (const line of String(diffText || "").split(/\r?\n/)) {
-        if (line.startsWith("+++ b/")) { file = slash(line.slice(6).trim()); continue; }
-        if (line.startsWith("+++ ")) { file = ""; continue; }
+        const parsedFile = diffFileOf(line);
+        if (parsedFile !== null) { file = parsedFile; continue; }
         const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
         if (hunk) { lineNum = Number(hunk[1]) - 1; continue; }
         if (line.startsWith("+") && !line.startsWith("+++")) {
@@ -158,8 +179,8 @@ export function inspectTestQuality(diffText, deletedFiles = []) {
     const deletedSet = new Set(deletedFiles.map((d) => slash(d).replace(/^\.\//, "")));
 
     for (const line of String(diffText || "").split(/\r?\n/)) {
-        if (line.startsWith("+++ b/")) { file = slash(line.slice(6).trim()); continue; }
-        if (line.startsWith("+++ ")) { file = ""; continue; }
+        const parsedFile = diffFileOf(line);
+        if (parsedFile !== null) { file = parsedFile; continue; }
         const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
         if (hunk) { lineNum = Number(hunk[1]) - 1; continue; }
         if (!file || deletedSet.has(file) || !isTestFile(file)) continue;
@@ -367,7 +388,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
         },
         {
             role: "user",
-            content: `<spec>\n${String(specText || "(none)").trim()}\n</spec>\n\n<diff>\n${boundedDiff}\n</diff>`
+            content: `<spec>\n${escapePromptClosers(String(specText || "(none)").trim())}\n</spec>\n\n<diff>\n${escapePromptClosers(boundedDiff)}\n</diff>`
         }
     ];
 
@@ -503,7 +524,7 @@ export async function verifyTask(root, taskId, opts = {}) {
     const changedFiles = (nameDiff.ok ? nameDiff.out : "").split(/\r?\n/).map((s) => slash(s.trim())).filter(Boolean);
     const delDiff = git(["diff", "--diff-filter=D", "--name-only", diffRange], root);
     const deletedFiles = (delDiff.ok ? delDiff.out : "").split(/\r?\n/).map((s) => slash(s.trim())).filter(Boolean);
-    const fullDiff = git(["diff", "-U3", diffRange], root);
+    const fullDiff = git(diffArgsFor(diffRange), root);
     const diffText = fullDiff.ok ? fullDiff.out : "";
 
     checks.diff.files = changedFiles;

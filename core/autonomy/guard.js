@@ -17,8 +17,18 @@
 import { weeklyCeiling, weekFraction } from "./gates.js";
 
 export const NEW_WORK_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Workflow)$|^mcp__.*__(computer|browser_batch|left_click|type)$/;
-// Shell commands that only save, record or measure (allowed even at the exit line).
-export const SAFE_SHELL = /^\s*(git\s|(\S*[\\/])?cv(\.cmd)?\s|(\S*[\\/])?\.evrim[\\/]cv(\.cmd)?\s|echo\s|cat\s|ls\b|pwd\b)/;
+// Shell commands that only save, record or measure (allowed even at the exit line). A prefix check alone
+// let `echo $(rm -rf .)`, `git status && rm -rf .` and `echo x | sh` through: the shell acts on those
+// metacharacters, not on the command name. So a safe command must be ONE simple, unchained, unsubstituted
+// command first (no ; && || | $() backtick redirection newline), and only then may its leading word be one
+// of git/cv/echo/cat/ls/pwd.
+export const SHELL_METACHAR = /[;&|`$<>(){}\n\r]/;
+export const SAFE_SHELL = /^\s*(?:(?:\S*[\\/])?(?:git|cv(?:\.cmd)?)|(?:\S*[\\/])?\.evrim[\\/]cv(?:\.cmd)?|echo|cat|ls|pwd)(?:\s|$)/;
+export function isSafeShell(command) {
+    const s = String(command || "");
+    if (!s.trim() || SHELL_METACHAR.test(s)) return false;
+    return SAFE_SHELL.test(s);
+}
 
 const G = { fiveHourNoNewStep: 85, fiveHourExit: 90, weeklyBase: 60, weeklySlope: 30, weeklyMargin: 5 };
 
@@ -50,7 +60,7 @@ export function verdict(lv, ctx) {
     const quiet = ctx.lastWarnAt && now.getTime() - new Date(ctx.lastWarnAt).getTime() < every;
     const src = ctx.source ? ` [kaynak: ${ctx.source}]` : "";
     if (lv.level === "cik" && ctx.event === "pre" && ctx.autonomous) {
-        const newWork = NEW_WORK_TOOLS.test(ctx.tool || "") || (ctx.tool === "Bash" || ctx.tool === "PowerShell") && !SAFE_SHELL.test(ctx.command || "");
+        const newWork = NEW_WORK_TOOLS.test(ctx.tool || "") || (ctx.tool === "Bash" || ctx.tool === "PowerShell") && !isSafeShell(ctx.command || "");
         if (newWork) {
             return { exit: 2, warned: true, message: `KOTA_FRENI (DUR): ${lv.reason}${src}. Yeni iş engellendi. Elindekini commit et (WIP olabilir), "cv cycle end" ile kaydet, sonra pencere sıfırlanana kadar uyu (ScheduleWakeup / schedule). Yalnız git ve cv komutları açık.` };
         }

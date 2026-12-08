@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pidAlive, readJson, writeJson } from "../lib/util.js";
+import { withFileLock } from "../lib/filelock.js";
 import { stateHome } from "../autonomy/share.js";
 
 export const DEFAULT_SLOTS = { test: 2, build: 2 };
@@ -177,29 +178,35 @@ export function checkReservoir(root, kind, limitPerMin, windowMs = 60000, opts =
     const baseDir = root ? path.join(root, ".evrim", "slots") : slotsDir();
     const file = path.join(baseDir, `reservoir-${safeKind}.json`);
     const now = typeof opts.now === "number" ? opts.now : Date.now();
-    const data = readJson(file, { timestamps: [] });
-    const raw = Array.isArray(data && data.timestamps) ? data.timestamps : [];
-    const active = raw.filter((t) => typeof t === "number" && t > now - win).sort((a, b) => a - b);
+    // Read, decide and write are one critical section: without the lock two lanes read the same
+    // timestamps, both see a free slot and both write (the later write silently undoes the first), so the
+    // window limit can be passed under parallel agents. core/lib/filelock.js holds a directory lock.
+    const lockOpts = opts.lockTimeoutMs ? { timeoutMs: opts.lockTimeoutMs } : {};
+    return withFileLock(file, () => {
+        const data = readJson(file, { timestamps: [] });
+        const raw = Array.isArray(data && data.timestamps) ? data.timestamps : [];
+        const active = raw.filter((t) => typeof t === "number" && t > now - win).sort((a, b) => a - b);
 
-    if (active.length >= limit) {
-        if (active.length !== raw.length) writeJson(file, { timestamps: active });
-        const oldest = active[0];
-        const retryAfterMs = Math.max(1, oldest + win - now);
-        return { allowed: false, remaining: 0, used: active.length, limit, windowMs: win, resetAt: new Date(oldest + win).toISOString(), retryAfterMs };
-    }
-    if (opts.consume !== false) {
-        active.push(now);
-        writeJson(file, { timestamps: active });
-    } else if (active.length !== raw.length) {
-        writeJson(file, { timestamps: active });
-    }
-    return {
-        allowed: true,
-        remaining: Math.max(0, limit - active.length),
-        used: active.length,
-        limit,
-        windowMs: win,
-        resetAt: active.length ? new Date(active[0] + win).toISOString() : null,
-        retryAfterMs: 0
-    };
+        if (active.length >= limit) {
+            if (active.length !== raw.length) writeJson(file, { timestamps: active });
+            const oldest = active[0];
+            const retryAfterMs = Math.max(1, oldest + win - now);
+            return { allowed: false, remaining: 0, used: active.length, limit, windowMs: win, resetAt: new Date(oldest + win).toISOString(), retryAfterMs };
+        }
+        if (opts.consume !== false) {
+            active.push(now);
+            writeJson(file, { timestamps: active });
+        } else if (active.length !== raw.length) {
+            writeJson(file, { timestamps: active });
+        }
+        return {
+            allowed: true,
+            remaining: Math.max(0, limit - active.length),
+            used: active.length,
+            limit,
+            windowMs: win,
+            resetAt: active.length ? new Date(active[0] + win).toISOString() : null,
+            retryAfterMs: 0
+        };
+    }, lockOpts);
 }

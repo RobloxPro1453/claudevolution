@@ -25,23 +25,45 @@ export const RUN_SECONDS = 90;
 export const CASES = [["no arguments", []], ["--help", ["--help"]], ["--version", ["--version"]]];
 export const checksDir = (cfg) => path.join(cfg.root, ".evrim", "state", "checks");
 
+// Hard cap on captured child output: a runaway program must not grow memory without bound.
+export const MAX_OUTPUT_CHARS = 20000;
+
+// A numeric gate clause: a missing/NaN measurement never passes (it used to compare false and slip by).
+export function passesGate(score, gate) {
+    return Number.isFinite(score) && Number.isFinite(gate) && score >= gate;
+}
+
+// Kill a child and its descendants. On Windows taskkill /T walks the tree; elsewhere the child runs in its
+// own process group (spawn detached) and a negative pid kills the whole group (a launcher's grandchildren
+// used to survive when only the direct child was killed).
+export function killProcessTree(child, { windows = isWindows, spawnSync: spawnSyncImpl = spawnSync, killGroup } = {}) {
+    if (!child || !child.pid) return false;
+    if (windows) {
+        try { spawnSyncImpl("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }); return true; } catch (_) { /* fall back */ }
+    }
+    if (typeof killGroup === "function") return Boolean(killGroup(child));
+    try { process.kill(-child.pid, "SIGKILL"); return true; } catch (_) { try { child.kill("SIGKILL"); return true; } catch (_) { return false; } }
+}
+
 // Start a program with a time limit; on Windows the whole tree is killed (a launcher's child once kept a
-// build output locked). Resolves { code, text, timedOut }. Waits for nothing else.
-export function runProgram(program, args, { cwd, seconds = RUN_SECONDS, env } = {}) {
+// build output locked); elsewhere the child leads its own process group so the group can be killed.
+// Resolves { code, text, timedOut }; text keeps only the last MAX_OUTPUT_CHARS characters. Waits for nothing else.
+export function runProgram(program, args, { cwd, seconds = RUN_SECONDS, env, spawn: spawnImpl = spawn, spawnSync: spawnSyncImpl = spawnSync, platform = process.platform, killGroup } = {}) {
     return new Promise((resolve) => {
+        const windows = platform === "win32";
         let text = "", done = false, child;
-        const finish = (code, timedOut = false) => { if (!done) { done = true; clearTimeout(timer); resolve({ code, text: text.slice(-20000), timedOut }); } };
+        const append = (d) => { text = (text + String(d)).slice(-MAX_OUTPUT_CHARS); };
+        const finish = (code, timedOut = false) => { if (!done) { done = true; clearTimeout(timer); resolve({ code, text, timedOut }); } };
         // An npm .cmd shim starts through its interpreter (no cmd.exe quoting limits; core/lib/process.js).
-        const [prog, ...argv] = isWindows ? launchTarget(program, args) : [program, ...args];
-        try { child = spawn(prog, argv, { cwd, windowsHide: true, env: env || process.env }); } catch (e) { return resolve({ code: 127, text: String(e.message), timedOut: false }); }
+        const [prog, ...argv] = windows ? launchTarget(program, args) : [program, ...args];
+        try { child = spawnImpl(prog, argv, { cwd, windowsHide: true, env: env || process.env, detached: !windows }); } catch (e) { return resolve({ code: 127, text: String(e.message), timedOut: false }); }
         const kill = () => {
-            if (isWindows && child.pid) { try { spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }); return; } catch (_) { /* fall back */ } }
-            try { child.kill("SIGKILL"); } catch (_) { /* gone */ }
+            killProcessTree(child, { windows, spawnSync: spawnSyncImpl, killGroup });
         };
         const timer = setTimeout(() => { kill(); finish(124, true); }, seconds * 1000);
-        child.stdout.on("data", (d) => { text += d; });
-        child.stderr.on("data", (d) => { text += d; });
-        child.on("error", (e) => { text += String(e.message); finish(127); });
+        child.stdout.on("data", append);
+        child.stderr.on("data", append);
+        child.on("error", (e) => { append(e.message); finish(127); });
         child.on("close", (code) => finish(code === null ? 1 : code));
     });
 }
@@ -104,7 +126,7 @@ async function screenshotCheck(cfg, prog, dir, deps) {
         note += ` It looks about ${best.score}% like ${best.name}.`;
         const gate = cfg.check && cfg.check.referenceGate;
         if (typeof gate === "number") {
-            const ok = best.score >= gate;
+            const ok = passesGate(best.score, gate);
             claims.push(claim(`Looks like the reference (>= ${gate}%)`, ok, `${best.score}% like ${best.name}`));
             if (!ok) passed = false;
         }
