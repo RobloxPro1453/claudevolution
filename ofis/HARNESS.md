@@ -1,5 +1,8 @@
 # Harness tabanı — araştırma notu (09.12.2026)
 
+> **Önce oku: [`BUYUK_RESIM.md`](BUYUK_RESIM.md)** — kanonik karar defteri ve faz planı.
+> Bu dosya fork adaylarının gerekçesidir; karar ve sıra orada kilitlidir (OpenCode, önce arayüz, çekirdek en sonda).
+
 ## Karar
 
 - "Ofis" **sıfırdan yazılmayacak**. Var olan, açık kaynak, büyük ve sağlam bir harness programı
@@ -19,6 +22,12 @@
 | `aaif-goose/goose` (eski `block/goose`) | Apache-2.0 | Rust + Electron | 57k | 09.12.2026 | Masaüstü ajan uygulaması, MCP, sağlayıcı bağımsız. Tek sohbet; çoklu ajan/ofis yok. |
 | `BloopAI/vibe-kanban` | Apache-2.0 | Rust + React (+Tauri) | 29k | 05.12.2026 | Codex / Claude Code / OpenCode oturumlarını paralel yönetir: iş listesi, worktree, canlı log. Konsept ürüne yakın; UI kanban. |
 | `stravu/crystal` (artık Nimbalyst) | MIT | TypeScript + Electron | 3.1k | 26.02.2026 | Çoklu Codex/Claude oturumu, masaüstü. Küçük ve yavaşlamış. |
+| `LibreChat-AI/LibreChat` | MIT | TypeScript (web) | ~48k | 2026 | Çok sağlayıcılı sohbet arayüzü (ChatGPT tarzı), ajan/MCP özellikleri büyüyor. **Ama kodlama harness'i değil:** yerel dosya/shell/derleme/test döngüsü yok; tam kurulum MongoDB + Meilisearch + Postgres/pgvector ister → tek exe / çevrimdışı / sunucusuz kısıtını bozar. Arayüz ilhamı olur, taban olmaz. |
+
+> **DÜZELTME (09.12.2026, alt ajan anatomisi):** Aşağıdaki satır v1 varsayımına dayanıyor.
+> v2'de `packages/opencode` yok; `core`/`server`/`cli`/`client`/`protocol` ayrı paketler,
+> masaüstü **Electron** (Tauri değil), zincir **Bun**. Ayrıntılar ve pin önerisi (v2.4.6):
+> `BUYUK_RESIM.md` Faz 1-3.
 
 ## Öneri: OpenCode
 
@@ -47,8 +56,31 @@ arayüz işi var).
 - Sunucu/port kullanıcıya açılmaz: masaüstü paketi gömülü server'ı kendi başlatır; release tek exe.
 - İlk adım: fork'u al, kendi markamızla derle, açıldığını doğrula; sonra ekran ekran modifiye.
 
+## OpenCode mu, LibreChat mi? (09.12.2026 değerlendirmesi)
+
+Ürün kısıtları: tek exe, çevrimdışı, kullanıcıya sunucu/port yok, veri yerel okunabilir
+dosyalarda, işin kendisi kod yazıp derleyip sınamak (dosya araçları, kabuk, build/test,
+ekran görüntüsü, self-test) ve bu işi arka planda nihai ürün çıkana kadar sürdürmek.
+
+- **OpenCode** bu işin ta kendisi: ajan motoru + gömülü sunucu + SDK + masaüstü
+  uygulaması tek repoda; subagent, izin, MCP, plugin, oturum veritabanı hazır ve
+  sağlayıcıdan bağımsız. Masaüstü paketi sunucuyu kendi başlatır (kullanıcı port
+  görmez). Zayıf yanı: varsayılan arayüz geliştiriciye yönelik; Ahmet profilinde
+  panelleri sadeleştirip gizlemek ve tema/dil katmanını değiştirmek gerekir — bu,
+  "sıfırdan arayüz yazmak" değil, fork üstünde giydirme işidir.
+- **LibreChat** sohbet yüzeyi olarak güzel ama yanlış şekil: sunucu tarafı bir web
+  servisi (MongoDB/Postgres ister), yerel geliştirme döngüsü yok. Onu taban yapmak,
+  harness'in kendisini sıfırdan yazmak demek — tam kaçınılan iş. Yalnızca sohbet
+  deneyimi için ilham/parça kaynağı olarak düşünülebilir.
+
+**Sonuç önerisi değişmedi, gerekçe kuvvetlendi: taban OpenCode.** Üstüne binen
+katmanlar bu paketin zaten var olan parçalarıdır: niyet kartı (`cv intent`), bitti
+sözleşmesi ve kapsama (`finalForm`), görsel denetim (`cv check`), ucuz-model
+delegasyonu ve kota bekçisi. Fork'ta yapılacak ilk iş: sabit bir upstream sürümünü
+almak, kendi markasıyla derleyip açıldığını doğrulamak; sonra ekran ekran giydirmek.
+
 ## Açık sorular (sahibine)
 
-1. Taban **OpenCode** mu, **OpenHands** mı? (öneri: OpenCode)
+1. Taban **OpenCode** mu, **OpenHands** mı? (öneri: OpenCode — LibreChat yukarıda elendi)
 2. Fork bu repoda yeni klasörde mi dursun, ayrı repo mu?
 3. İlk turda yalnızca marka + proje listesi mi, yoksa ofis görünümü de mi?

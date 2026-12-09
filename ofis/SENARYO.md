@@ -4,6 +4,16 @@ Bu senaryo, **bizim programımızın** (harness) gerçek bir kullanıcıyla nas�
 Ahmet hiçbir teknik şey bilmiyor; CodeRabbit'in ne olduğunu bile bilmiyor. Programın işi,
 Ahmet'in sade Türkçesiyle anlattığı işi gerçek bir masaüstü programa dönüştürmek.
 
+> **DÜZELTME (09.12.2026, sahip) — aşağıdaki "12 oturum / 30 gün" akışı YANLIŞ modeldir:**
+> Bizde "bugün şunu yaptım, yarın şunu yaparım" geliştirme döngüsü **olmayacak**. Doğrusu:
+> tek derin analiz (niyet kartı: kim, neden, istenen his, söylenmeyen beklentiler) →
+> bitti sözleşmesi (`finalForm` + `cv check` kabul adımları) →
+> **tek seferde nihai ürün** teslimi. Build/check turları programın içinde döner,
+> kullanıcıya gün gün anlatılmaz. Tek istisna: aşırı karmaşık projede önceden ilan edilmiş
+> kilometre taşları; her biri çalışan exe ile teslim edilir. Aşağıdaki oturumlar bu yüzden
+> zaman çizelgesi olarak değil, **ürünün sağlaması gereken kullanım hâlleri** olarak okunur;
+> o hâller baştan analizde çıkarılır, sonradan tek tek akla gelmez.
+
 ## Karar: Ahmet ne yapıyor?
 
 Ahmet 38 yaşında, Kadıköy'de küçük bir sahaf işletiyor. Yaklaşık 1.200 kitabı var. Kitapları,
@@ -197,3 +207,18 @@ Ahmet kızına yazıyor: *"Kızım, o Obsidian işini ben hallettim."*
 9. **Paylaşım:** Veriyi dışa aktarma (yazdırma, WhatsApp metni, yedek) ilk sürümden itibaren
    mümkün.
 10. **Sunucusuz:** Kullanıcıya port, localhost, hesap, anahtar yok; tek exe.
+11. **Derin niyet analizi (baştan, hepsi birden):** Program önce işi "psikolog düzeyinde"
+    çözer — kim kullanacak, veri bugün nerede duruyor (Excel/WhatsApp/defter örnekleri
+    ilk turda incelenir), "akıcı" ve "Obsidian gibi"den kastedilen his nedir, neye
+    sinirlenilir. Söylenmeyen beklentiler katalogdan çıkarılıp her biri yol haritasında
+    karşılığı olan bir kabul maddesine bağlanır (`cv intent`, `finalForm.criteria`);
+    eksik madde plana giremez. Bu senaryodaki Türkçe arama, toplu Excel aktarımı,
+    WhatsApp'tan istek çıkarma, kalabalık olmayan grafik gibi hâller sonradan keşif
+    değil, baştan bu listenin maddeleridir.
+12. **Tek seferde teslim:** Geliştirme kullanıcıya günlere bölünmez. İç turlar
+    (yap → `cv check` → düzelt) bitince nihai exe teslim edilir; sonrası yalnız gerçek
+    kullanım düzeltmesi ya da yeni sürüm isteğidir, ana geliştirme döngüsü değildir.
+13. **Harness bunu taşır:** Bu davranışlar ekran süsü değil, harness'in işidir — niyet
+    kartı, kabul adımları, ekran görüntüsüyle görsel denetim ve kendi kendini sınama
+    (`--self-test`) fork edilen tabanın üstüne claudevolution katmanı olarak biner.
+    Senaryodaki hiçbir ekran, sıfırdan arayüz yazmayı gerektirmez.

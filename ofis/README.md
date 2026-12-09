@@ -1,72 +1,24 @@
-# `ofis/` — Ofis masaüstü arayüzü
+# `ofis/` — ürün belgeleri ve fork planı
 
-> **Durum:** mevcut koyu cam tasarım sahibi tarafından reddedildi ("AI slop"); arayüz
-> sıfırdan yazılacak. Sahibi "başla" demeden tasarım/kod değişikliği yok. Gerekçe ve
-> bağlayıcı notlar: `DESIGN.md`.
+> **Önce oku: [`BUYUK_RESIM.md`](BUYUK_RESIM.md)** — kanonik karar defteri ve faz planı.
+> Bu klasörde uygulama kodu yok (09.12.2026 temizliği): eski Tauri cam prototipi
+> [`arsiv/2026-12-09-tauri-cam-prototip/`](arsiv/README.md) altında, silinmeden durur.
 
-Tauri v2 + React 19 + TypeScript + Vite. Koyu cam (glassmorphism) arayüz; kurallar ve sınıf
-envanteri `DESIGN.md`'de. Veri şimdilik `src/api/mockClient.ts` içinde; gerçek motor
-`src/api/client.ts` arkasına bağlanacak, ekranlar değişmeyecek.
+## Bu klasörde ne var?
 
-## Akış
+| Dosya | Nedir |
+|---|---|
+| `BUYUK_RESIM.md` | Tek kanonik karar defteri + faz planı (önce oku) |
+| `HARNESS.md` | Fork adayı araştırması (OpenCode kararı + v2 düzeltmesi) |
+| `SENARYO.md` | Ahmet/Raf kullanım hâlleri (döngü anlatımı düzeltildi) |
+| `DESIGN.md` | Reddedilen cam tasarımın tarihi (üst bölüm bağlayıcı kayıt) |
+| `PARALEL.md` | Paralel ajan çalışma dersi (tarihsel) |
+| `arsiv/` | Arşivlenen prototip + gerekçesi |
 
-1. **Açılış.** Sol panelde projeler (durum noktası, yüzde, çalışıyor/seni bekliyor) ve kota.
-2. **Proje seç.** Çalışma alanı açılır: üstte proje adı, yol, durum ve yüzde; ortada ofis katı
-   (masalarda ajanlar, ne yaptıkları ve ilerleme); sağda Başmimar sohbeti.
-3. **Yeni proje.** Beş adım: ad ve klasör → kim kullanacak → ilk sürümde ne görünsün → hangi
-   motor → isteğe bağlı not. "Projeyi başlat" projeyi açar, ajanlar işe başlar.
-4. **Çalışırken yön verme.** Sağdaki yazma yerinden not bırakılır, dosya/ekran görüntüsü
-   eklenebilir. Mirza notu plana katar; iş durmaz.
-5. **Bittiğinde.** Ofis katı kapanır; aynı yer geniş sohbete dönüşür. Mirza ne olduğunu özetler,
-   kullanıcı yazarak devam eder (uzun projelerde sonraki tur).
-6. **Ayarlar.** Sağ üstteki dişli: otonomi, varsayılan motor, kota politikası, bildirimler.
+## Yön
 
-## Çalıştırma (Windows PowerShell)
+Uygulama sıfırdan yazılmaz: **OpenCode fork** edilir (pin v2.4.6 önerisi), tasarımı
+bozulmadan giydirilir, önce arayüz biter, çekirdek en sonda oturur.
+Fork'un kodu bu repoya girmez (ayrı konumda durur); burası karar ve planın evidir.
 
-**Kullanıcı için:** masaüstündeki **Ofis** kısayolu. Derlenmiş uygulama arayüzü içinde taşır;
-sunucu, port, internet gerekmez. Kısayol `%LOCALAPPDATA%\Ofis\Ofis.exe` dosyasını açar.
-`WebView2Loader.dll` exe'nin yanında durmalıdır (release klasöründen ikisi birlikte kopyalanır;
-yalnız exe kopyalanırsa "WebView2Loader.dll yok" hatası çıkar).
-
-```powershell
-cd ofis
-npm.cmd install
-npm.cmd run dev          # yalnız geliştirme: http://localhost:1420 (sunucu ister)
-npm.cmd run build        # tsc --noEmit + vite build (dist/)
-cd src-tauri
-cargo build --release    # arayüzü içine gömen tek dosyalık exe
-```
-
-`src-tauri/Cargo.toml` içindeki `tauri` bağımlılığında **`custom-protocol`** özelliği açık
-olmalı. Kapalıysa Tauri kendini geliştirme modunda sanır ve exe açılınca `localhost:1420`
-adresini yüklemeye çalışır (`ERR_CONNECTION_REFUSED`). Bu yüzden sürüm derlemesinde sunucu
-gerekmez; arayüz exe'nin içinden gelir.
-
-Masaüstü penceresi: `npm.cmd run tauri dev`. Paket üretmeden önce `src-tauri/icons/`
-altındaki simgeler `npx tauri icon <png>` ile üretilir; `tauri.conf.json` > `bundle.icon`
-bu dosyaları listeler. Simge kaynağı `ofis/src-tauri/icons/icon.ico` (pencere ve görev çubuğu).
-
-Derin bağlantı: `?p=yordam` projeyi açar, `?open=new` yeni proje sihirbazını, `?open=settings`
-proje ayarlarını açar (bildirimden gelmek için). Masaüstü exe'sinde bu parametreler yoktur.
-
-## Yapı
-
-- `src/api/types.ts` — veri sözleşmesi (`State`, `Project`, `Agent`, `ChatMessage`, `OfficeApi`).
-- `src/api/client.ts` — tek giriş noktası; bugün `mockClient`, yarın gerçek istemci.
-- `src/components/layout/AppShell.tsx` — sol panel (projeler, kota).
-- `src/components/office/OfficeFloor.tsx` — ofis katı, masa kartları, günlük.
-- `src/components/chat/ChatPanel.tsx` — Başmimar sohbeti, ek dosya, geniş özet görünümü.
-- `src/components/settings/ProjectSettings.tsx` — sağdan açılan proje ayarları.
-- `src/views/NewProjectView.tsx` — beş adımlı yeni proje sihirbazı.
-- `src/views/WorkspaceView.tsx` — üst çubuk + sahne (ofis / sohbet / özet).
-- `src/styles/tokens.css` + `app.css` — cam yüzeyler, gradyan vurgu, hareket.
-
-## Notlar
-
-- Uygulama adı iki yerde aynı: `index.html` > `title` ve `src-tauri/tauri.conf.json` >
-  `productName` / `windows[0].title`.
-- `src-tauri/Cargo.toml` içinde `crate-type` bilerek `["staticlib", "rlib"]`: `cdylib` Windows
-  gnullvm hedefinde PE/COFF DLL'in 65.535 sembol sınırını aşıyordu (`ld.lld: too many exported
-  symbols`). Masaüstünde DLL gerekmiyor.
-- `dist/`, `src-tauri/target/`, `src-tauri/gen/` üretilen klasörlerdir.
-- Her tıklanabilir öğe gerçek durum değiştirir; ölü düğme yok.
+Geri dönüş noktası: lokal tag `checkpoint-20261209-temizlik`.
