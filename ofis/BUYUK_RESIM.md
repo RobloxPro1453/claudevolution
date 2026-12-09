@@ -39,6 +39,14 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
    anahtar, localhost, kurulum sihirbazı yok.
 8. **Kalite kapısı:** "bitti" ancak derlenip açılan, penceresi çizen, kendi kendini sınayan
    (`--self-test`) ve ekran görüntüsüyle denetlenen ürünle söylenir. Maket asla teslim değildir.
+9. **Kimlik (09.12.2026 sahip kararı):** appId `com.claudevolution.desktop`
+   (+ `.dev/.beta/.local`), ürün adı "Ofis". "Şimdilik" — ilk yayından önce değişirse buraya yazılır.
+10. **Renk (09.12.2026 sahip kararı):** premium beyaz / grimsi. Vurgu rengi mavi değil,
+    nötr gri basamaklardan gelir (mevcut gri ölçeğin hex'leri yeniden kullanılır, yeni hex icat edilmez);
+    yüzeyler beyaz/grimsi premium hissi verir, kontrast kapıları aynen geçerli (metin ≥4.5:1, odak ≥3:1).
+11. **Çalışma dalı (09.12.2026 sahip emri):** bu repo `main` dalında çalışılır; eski `evrim/*`
+    dalları `main`'e girdiği için silindi. Her büyük iş öncesi lokal commit + tag (geri dönüş).
+    Fork reposunda yamalar `evrim/ofis-giydirme` dalındadır (upstream çekişi için; kod oradadır, kararlar burada).
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 
@@ -199,6 +207,13 @@ listele/ekle/yerine-geç çağırır, "üstüne yaz" diye bir işlem yoktur.
   gui-plugin `ComposerPill` ("Raf hazır": Aç / Klasörü göster / Yedeğe dön);
   karar paneli = `TitlebarItem` → SettingsPage (her beyan bir satır).
   `session-ui` ve `ui`'a dokunulmaz; iki yeni yüzey de upstream plugin genişlemesinden.
+- **Açılış hissi (sahip sketch'i, 09.12.2026 — nihai karar değil, his referansı):**
+  sol panelde "+ new project" ve proje listesi, en altta hesap/profil+ayarlar;
+  ortada **kutusuz**, güzel fontlu büyük "Ne yapmak istersiniz?" yazısı, altında chat textbox'ı.
+  Geçişte yazı güzel animasyonla kaybolur, textbox yukarı çıkar.
+  Standart: **iOS ayarında** akıcı/spring animasyon, milimetrik yerleşim, küçücük
+  detayların hoşluğu; bütün arayüz responsive, smooth, oynak. (Sketch görseli sohbetten
+  geldi; diskte `image.png` bulunamadı, betimleme buraya işlendi.)
 
 ### Faz 5 — Çekirdek sözleşmesi (arayüz ↔ motor arayüzü, koda dökülmeden)
 Arayüzün bugün mock/sahte olaylarla hazır duracağı sözleşme. Çekirdek faz 6'da bunu doldurur:
@@ -292,6 +307,9 @@ içi faz 6'da dolar, ekranlar değişmez.
   (ekran görüntüsü kapısı açık — CDP yalnız debug/beta; GUI açılışı bu oturum
   sunucusunu iki kez kopardı, görüntü kontrollü yolla kapanacak).
 - Sıradaki: dalga 2 yamaları (kimlik+updater kapatma, TR varsayılanı, gizleme,
-  akış yüzeyleri) fork dalında uygulanır. Sahip kararları bekleyenler:
-  appId alan adı (`com.ofis.desktop` önerisi) + marka tohumu rengi.
+  akış yüzeyleri) fork dalında uygulanır.
+- Ana dal düzeni (09.12.2026 sahip emriyle): `main`'e fast-forward ile geçildi,
+  birleşmiş 13 eski dal silindi; `cv/T-001`/`cv/T-003` worktree'leri git validation
+  hatası yüzünden yerinde bırakıldı (commitleri `main`'de, kayıp yok).
+  Lokal tag: `checkpoint-20261209-anadal`; push yok.
 - Sıradaki tur: sahibin plan onayı → Faz 1 (fork iskeleti). Bu tur kod başlatılmaz.
