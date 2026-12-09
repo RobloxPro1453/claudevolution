@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Akıllı Ofis",
+  "productName": "Ofis",
   "version": "0.1.0",
   "identifier": "com.claudevolution.ofis",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Akıllı Ofis",
+        "title": "Ofis",
         "width": 1280,
         "height": 860,
         "minWidth": 1080,
