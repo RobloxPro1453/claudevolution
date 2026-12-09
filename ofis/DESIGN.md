@@ -1,5 +1,35 @@
 # `ofis/` tasarım sistemi — koyu cam (glassmorphism)
 
+> ## DURUM — REDDEDİLDİ, ARAYÜZ SIFIRDAN YAZILACAK
+>
+> Bu dosyadaki koyu cam (glassmorphism) arayüz sahibi tarafından **"AI slop"** olarak
+> reddedildi. Aşağıdaki yön, palet, sınıf envanteri ve bütün görsel kararlar **geçersiz**.
+> Arayüz baştan, yeni bir tasarım sistemiyle yazılacak. Sahibi açıkça "başla" demeden
+> **hiçbir tasarım veya kod değişikliği başlamaz**. Bu bölüm yalnızca kayıt içindir.
+>
+> ### Neden reddedildi (sahibin eleştirisi)
+>
+> - Mor → camgöbeği gradyan + buzlu cam + yumuşak glow: jenerik "AI estetiği"; marka yok.
+> - Her yüzey aynı yuvarlak kart, aynı 18–24 px köşe, aynı gölge → hiyerarşi ve ritim yok.
+> - "Ofis katı / masalar / BAŞMİMAR" metaforu dekoratif gimmick; içeriği değil sahneyi öne
+>   çıkarıyor.
+> - Sol panel + üst bar + sağ sohbet: standart dashboard iskeleti; bu ürüne özel bir düzen yok.
+> - Tipografi ölçeği zayıf; başlık, gövde ve meta neredeyse aynı ağırlıkta. Renk anlam taşımıyor.
+>
+> ### Yeni tasarım için bağlayıcı notlar
+>
+> - Sıfırdan: mevcut `tokens.css`, `app.css`, sınıf adları ve bileşen düzeni kullanılmayacak.
+> - Kullanıcının verdiği ~20 tasarım becerisi uygulanacak: gerçek tipografi ölçeği, 8 pt grid,
+>   sınırlı ve anlamlı palet, dekorasyon yerine içerik, ekran başına tek iş; abartılı
+>   blur/glow/"hero" yok.
+> - Ürün akışı korunacak: proje listesi → yeni proje adımları → çalışan proje → yan sohbet →
+>   bitince özet. Akış değişecekse sahibi söyler.
+> - Kısıt: sunucu/port yok; çift tıkla açılan tek exe olacak.
+> - Başlandığında ilk adım: 2–3 farklı yön, küçük statik örnek; seçimden sonra tek ekran
+>   dikey dilim; onaydan sonra tamamı.
+>
+> Aşağısı **eski** tasarımın kaydıdır; referans olarak okunmaz.
+
 Tek doğru bu dosya. Yeni renk, yeni CSS dosyası, yeni ikon seti yok.
 
 ## Yön

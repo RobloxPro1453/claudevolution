@@ -1,5 +1,9 @@
 # `ofis/` — Ofis masaüstü arayüzü
 
+> **Durum:** mevcut koyu cam tasarım sahibi tarafından reddedildi ("AI slop"); arayüz
+> sıfırdan yazılacak. Sahibi "başla" demeden tasarım/kod değişikliği yok. Gerekçe ve
+> bağlayıcı notlar: `DESIGN.md`.
+
 Tauri v2 + React 19 + TypeScript + Vite. Koyu cam (glassmorphism) arayüz; kurallar ve sınıf
 envanteri `DESIGN.md`'de. Veri şimdilik `src/api/mockClient.ts` içinde; gerçek motor
 `src/api/client.ts` arkasına bağlanacak, ekranlar değişmeyecek.
