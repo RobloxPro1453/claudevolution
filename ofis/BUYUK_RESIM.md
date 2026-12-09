@@ -306,8 +306,22 @@ içi faz 6'da dolar, ekranlar değişmez.
   klon ✓ Bun ✓ install ✓ CLI ✓ desktop ✓ pack ✓ açılış-süreç kanıtı ✓
   (ekran görüntüsü kapısı açık — CDP yalnız debug/beta; GUI açılışı bu oturum
   sunucusunu iki kez kopardı, görüntü kontrollü yolla kapanacak).
-- Sıradaki: dalga 2 yamaları (kimlik+updater kapatma, TR varsayılanı, gizleme,
-  akış yüzeyleri) fork dalında uygulanır.
+- Dalga 2 TAMAMLANDI (fork commit `dfaf9a07`, dal `evrim/ofis-giydirme`):
+  kimlik `com.claudevolution.desktop` + Ofis adı, updater kapalı (pakette
+  `app-update.yml` YOK kanıtı ✓), TR varsayılan + placeholder, gui-plugin gizleme
+  listesi (terminal/file/review/browser/sources/btw/details/context/goal/pairing/
+  debug/ssh/wsl/microsoft-office), teslim hapı (gizli; Faz 6 olayı açacak) +
+  "Bunu böyle biliyorum" paneli, ayar/composer sade profil gizlemeleri
+  (`OFIS_SIMPLE_PROFILE`), premium beyaz/grimsi vurgu (kontrast kanıtlı),
+  soru varsayılanı ön seçimi, açılış başlığı+animasyonu, Ofis ikon seti, lisans yüzeyleri.
+  Kanıtlar: hedefli testler yeşil (desktop 36, ui 66, app 49+21), app tsc temiz,
+  gui-plugins typecheck temiz, desktop build+pack temiz (`Ofis Dev.exe`).
+- Açık kapılar: ekran görüntüsü kanıtı (CDP yalnız debug/beta; bu oturumda GUI
+  açılışı sunucuyu kopardı), e2e'de sade-profile duyarlı seçiciler
+  (prompt-project/worktree), TR backfill 396 anahtar, oc-2 state kontrast borcu
+  (success 3.97/warning 2.35, upstream), upstream release scriptleri
+  (`.github/release/*` eski artifact adlarıyla — kullanılmıyor, dokunulmadı),
+  başlık 20px token sınırı (büyütmek ayrı token kararı).
 - Ana dal düzeni (09.12.2026 sahip emriyle): `main`'e fast-forward ile geçildi,
   birleşmiş 13 eski dal silindi; `cv/T-001`/`cv/T-003` worktree'leri git validation
   hatası yüzünden yerinde bırakıldı (commitleri `main`'de, kayıp yok).
