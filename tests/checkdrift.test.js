@@ -29,7 +29,7 @@ function fakeApp({ late = null } = {}) {
     const runProgram = async (_program, args, options = {}) => {
         const env = options.env || {}, at = args.indexOf("--screenshot");
         const file = at < 0 ? null : args[at + 1];
-        calls.push({ file, frames: env.CV_SHOT_FRAMES, size: env.CV_SHOT_SIZE, hasPath: !!env.PATH });
+        calls.push({ file, frames: env.CV_SHOT_FRAMES, size: env.CV_SHOT_SIZE, hasPath: !!(env.PATH || env.Path) });
         if (file) fs.writeFileSync(file, encodePng(late && env.CV_SHOT_FRAMES === "360" ? late : picture()));
         return { code: 0, text: "", timedOut: false };
     };
