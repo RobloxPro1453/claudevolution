@@ -1,34 +1,31 @@
-import type { Toast, ToastHostProps } from "../../api/types";
+import type { Toast } from "../../api/types";
 
-const TONE: Record<Toast["kind"], { row: string; dot: string }> = {
-  info: { row: "", dot: "dot-run" },
-  success: { row: "toast-ok", dot: "dot-ok" },
-  warn: { row: "toast-warn", dot: "dot-warn" },
-  error: { row: "toast-err", dot: "dot-err" }
-};
+interface ToastHostProps {
+  toasts: Toast[];
+  onDismiss: (id: string) => void;
+  onUndo: () => void;
+}
 
-export function ToastHost({ toasts, onDismiss }: ToastHostProps) {
+export function ToastHost({ toasts, onDismiss, onUndo }: ToastHostProps) {
   if (toasts.length === 0) return null;
-
   return (
-    <div className="toast-host" aria-live="polite" aria-relevant="additions">
-      {toasts.map((toast) => {
-        const tone = TONE[toast.kind];
-        return (
-          <div key={toast.id} className={`toast ${tone.row}`}>
-            <span className={`dot ${tone.dot}`} aria-hidden="true" />
-            <span className="grow">{toast.text}</span>
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((toast) => (
+        <div className="toast" key={toast.id}>
+          <span>{toast.text}</span>
+          {toast.undo ? (
             <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onDismiss(toast.id)}
-              aria-label={`Bildirimi kapat: ${toast.text}`}
+              className="toast-undo"
+              onClick={() => {
+                onUndo();
+                onDismiss(toast.id);
+              }}
             >
-              Kapat
+              Geri al
             </button>
-          </div>
-        );
-      })}
+          ) : null}
+        </div>
+      ))}
     </div>
   );
 }

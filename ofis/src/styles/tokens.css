@@ -1,59 +1,22 @@
-:root,
-[data-theme="dark"] {
-  --studio-canvas: #12151b;
-  --studio-surface: #1a1f28;
-  --studio-elevated: #222936;
-  --border-subtle: #28303e;
-  --border-strong: #374256;
-  --ink-primary: #e8ecf2;
-  --ink-secondary: #b4becb;
-  --ink-muted: #8c97a8;
-  --signal-cobalt: #4b8bff;
-  --signal-cobalt-hover: #639bff;
-  --status-running: #22c58b;
-  --status-warn: #e5a038;
-  --status-error: #e55353;
-  --status-idle: #5b6577;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-micro: 120ms;
-  --dur-panel: 220ms;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --topbar-h: 48px;
-  --sidebar-w: 240px;
-  --drawer-w: 360px;
-}
+/* Swiss: beyaz/nötr yüzey, tek sans ailesi, tek vurgu, 1 px saç teli kurallar. */
 
-[data-theme="light"] {
-  --studio-canvas: #f5f7fa;
-  --studio-surface: #ffffff;
-  --studio-elevated: #eef2f7;
-  --border-subtle: #dce3ed;
-  --border-strong: #c2cddc;
-  --ink-primary: #141923;
-  --ink-secondary: #3e4a5c;
-  --ink-muted: #647287;
-  --signal-cobalt: #2563eb;
-  --signal-cobalt-hover: #1d4ed8;
-  --status-running: #129e6b;
-  --status-warn: #c67d10;
-  --status-error: #d63b3b;
-  --status-idle: #7a8699;
-}
+:root {
+  color-scheme: light;
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+  --paper: #f7f7f8;
+  --surface: #ffffff;
+  --ink: #111112;
+  --ink-2: #46464c;
+  --ink-3: #66666e;
+  --rule: #dcdcdf;
+  --rule-2: #b6b6bc;
+  --accent: #e4002b;
+  --accent-wash: #fdf0f2;
+
+  --header: 56px;
+  --rail: 208px;
+  --measure: 880px;
+
+  --font: "Helvetica Neue", "Segoe UI", "Segoe UI Variable", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }

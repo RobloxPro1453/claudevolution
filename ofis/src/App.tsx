@@ -1,93 +1,78 @@
 import { useEffect, useState } from "react";
 import { client } from "./api/client";
-import type { EngineId, OfficeSnapshot, Settings, Toast, ViewId } from "./api/types";
-import { APP_NAME } from "./config/app";
-import { viewById } from "./config/viewsRegistry";
+import type { Snapshot, Toast, ViewId } from "./api/types";
 import { AppShell } from "./components/layout/AppShell";
-import { StateGate } from "./components/common/StateGate";
 import { ToastHost } from "./components/common/ToastHost";
-import { OnboardingModal } from "./components/modals/OnboardingModal";
-import { KillSwitchModal } from "./components/modals/KillSwitchModal";
-import { SettingsModal } from "./components/modals/SettingsModal";
-import { GeneralChatDrawer } from "./components/modals/GeneralChatDrawer";
+import { Sheet } from "./components/common/Sheet";
+import { viewById } from "./config/viewsRegistry";
+
+const VIEW_IDS: ViewId[] = ["today", "brief", "task", "fleet", "settings"];
+
+function initialView(): ViewId {
+  const requested = new URLSearchParams(window.location.search).get("v");
+  return requested && VIEW_IDS.includes(requested as ViewId) ? (requested as ViewId) : "today";
+}
 
 export default function App() {
-  const [snapshot, setSnapshot] = useState<OfficeSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<ViewId>("office");
-  const [selectedEngine, setSelectedEngine] = useState<EngineId | null>(null);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [killOpen, setKillOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [interviewMode, setInterviewMode] = useState<"new" | "adopt">("new");
+  const [view, setView] = useState<ViewId>(initialView);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const toast = (kind: Toast["kind"], text: string) => {
+  const toast = (text: string, undo = false) => {
     const id = `t-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    setToasts((all) => [...all, { id, kind, text }]);
-    window.setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), 4200);
+    setToasts((all) => [...all, { id, text, undo }]);
+    window.setTimeout(
+      () => setToasts((all) => all.filter((t) => t.id !== id)),
+      undo ? 8000 : 4200,
+    );
   };
 
-  const refresh = async () => {
+  const load = async () => {
     try {
       setError(null);
-      setSnapshot(await client.getSnapshot());
+      const next = await client.getSnapshot();
+      setSnapshot(next);
     } catch (e) {
-      setError(String((e as Error)?.message || e));
+      setError(String((e as Error)?.message ?? e));
     }
   };
 
   useEffect(() => {
-    void refresh();
+    void load();
   }, []);
 
-  useEffect(() => {
-    if (snapshot) document.documentElement.dataset.theme = snapshot.settings.theme;
-  }, [snapshot]);
-
-  useEffect(() => {
-    if (snapshot && !snapshot.onboarding.done) setOnboardingOpen(true);
-  }, [snapshot]);
-
-  const apply = async (p: Promise<OfficeSnapshot>) => {
+  const apply = async (promise: Promise<Snapshot>) => {
     try {
-      setSnapshot(await p);
+      setSnapshot(await promise);
     } catch (e) {
-      toast("error", String((e as Error)?.message || e));
+      toast(String((e as Error)?.message ?? e));
     }
-  };
-
-  const toggleTheme = () => {
-    if (!snapshot) return;
-    const theme = snapshot.settings.theme === "dark" ? "light" : "dark";
-    setSnapshot({ ...snapshot, settings: { ...snapshot.settings, theme } });
-    void client.updateSettings({ theme }).then(setSnapshot).catch(() => toast("error", "Tema değiştirilemedi"));
-  };
-
-  const toggleSleep = () => {
-    if (!snapshot) return;
-    const sleepPrevention = !snapshot.settings.sleepPrevention;
-    setSnapshot({ ...snapshot, settings: { ...snapshot.settings, sleepPrevention } });
-    void client.updateSettings({ sleepPrevention }).then(setSnapshot).catch(() => toast("error", "Uyku ayarı değiştirilemedi"));
   };
 
   if (error) {
     return (
-      <div className="view">
-        <StateGate error={error} onRetry={() => void refresh()}>
-          <div />
-        </StateGate>
+      <div className="page">
+        <Sheet index="00" kicker="Hata">
+          <h1 className="page-title">Ofis açılamadı.</h1>
+          <p className="page-lede">{error}</p>
+          <div className="btn-row" style={{ marginTop: 24 }}>
+            <button className="btn btn--primary" onClick={() => void load()}>
+              Yeniden dene
+            </button>
+          </div>
+        </Sheet>
       </div>
     );
   }
 
   if (!snapshot) {
     return (
-      <div className="view">
-        <StateGate loading>
-          <div />
-        </StateGate>
+      <div className="page">
+        <Sheet index="00" kicker="Yükleniyor">
+          <h1 className="page-title">Ofis hazırlanıyor.</h1>
+          <p className="page-lede">Projeler, motorlar ve bekleyen kararlar okunuyor.</p>
+        </Sheet>
       </div>
     );
   }
@@ -101,61 +86,20 @@ export default function App() {
         activeView={view}
         onNavigate={setView}
         onSelectProject={(id) => void apply(client.selectProject(id))}
-        onTogglePriority={(id) => void apply(client.togglePriorityProject(id))}
-        onCreateProject={() => { setInterviewMode("new"); setView("interview"); }}
-        onAdoptProject={() => { setInterviewMode("adopt"); setView("interview"); }}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenChat={() => setChatOpen(true)}
-        onOpenKill={() => setKillOpen(true)}
-        onToggleTheme={toggleTheme}
-        onToggleSleep={toggleSleep}
-        selectedEngine={selectedEngine}
-        onSelectEngine={setSelectedEngine}
-        onPauseEngine={(id) => void apply(client.pauseEngine(id))}
-        onResumeEngine={(id) => void apply(client.resumeEngine(id))}
-        onHandoffTask={(taskId, target) => void apply(client.handoffTask(taskId, target))}
-        onLeaveNote={(projectId, note) => void apply(client.leaveDeskNote(projectId, note))}
       >
         <Current
           snapshot={snapshot}
           onSnapshot={setSnapshot}
           navigate={setView}
           toast={toast}
-          openEngine={setSelectedEngine}
-          interviewMode={interviewMode}
         />
       </AppShell>
 
-      <OnboardingModal
-        open={onboardingOpen}
-        snapshot={snapshot}
-        onClose={() => setOnboardingOpen(false)}
-        onRescan={() => void apply(client.rescanCliEngines())}
-        onFinish={() => { void apply(client.completeOnboarding()); setOnboardingOpen(false); }}
+      <ToastHost
+        toasts={toasts}
+        onDismiss={(id) => setToasts((all) => all.filter((t) => t.id !== id))}
+        onUndo={() => void apply(client.undoSen())}
       />
-      <KillSwitchModal
-        open={killOpen}
-        onClose={() => setKillOpen(false)}
-        onConfirm={() => {
-          void client.triggerKillSwitch().then(() => {
-            toast("warn", "Acil durdurma istendi. Başmimar güvenli noktada duracak.");
-            setKillOpen(false);
-          }).catch(() => toast("error", "Durdurma isteği iletilemedi"));
-        }}
-      />
-      <SettingsModal
-        open={settingsOpen}
-        settings={snapshot.settings}
-        onClose={() => setSettingsOpen(false)}
-        onSave={(patch: Partial<Settings>) => { void apply(client.updateSettings(patch)); setSettingsOpen(false); }}
-      />
-      <GeneralChatDrawer
-        open={chatOpen}
-        rules={snapshot.rules}
-        onClose={() => setChatOpen(false)}
-        onSend={(text) => { void apply(client.sendGeneralOfficeRule(text)); toast("success", "Kural kaydedildi"); }}
-      />
-      <ToastHost toasts={toasts} onDismiss={(id) => setToasts((all) => all.filter((t) => t.id !== id))} />
     </>
   );
 }

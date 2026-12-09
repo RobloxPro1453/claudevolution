@@ -1,76 +1,64 @@
 import type { ReactNode } from "react";
 
-export type EngineId = "claude" | "antigravity" | "codex" | "opencode";
-export type EngineFamily = "claude" | "gpt" | "other";
-export type ViewId = "office" | "interview" | "board" | "fleet" | "skills";
-export type EngineStatus = "coding" | "reviewing" | "waiting_quota" | "handoff" | "idle" | "paused";
-export type TaskStatus = "queued" | "running" | "review" | "done" | "skipped";
-export type Complexity = "basit" | "orta" | "karmasik";
-export type Theme = "dark" | "light";
+/** Dört ana durak + ayarlar. Başka ekran yok. */
+export type ViewId = "today" | "brief" | "task" | "fleet" | "settings";
 
-export interface EngineScore {
-  total: number;
-  intelligence: number;
-  efficiency: number;
-  quota: number;
-  warmContext: number;
-}
+export type EngineId = "claude" | "codex" | "antigravity" | "opencode";
 
-export interface EngineQuota {
-  five: number;
-  week: number;
-  fiveResetsAt: string;
-  weekResetsAt: string;
-}
+/** Motorun o anki hâli. Renk değil, kelime taşır. */
+export type EngineStatus = "working" | "idle" | "paused" | "waiting";
+
+export type ProjectPhase = "brief" | "running" | "paused" | "done";
+
+export type TaskStatus = "queued" | "running" | "review" | "done" | "rejected";
+
+export type Verdict = "approve" | "reject";
 
 export interface Engine {
   id: EngineId;
   name: string;
-  family: EngineFamily;
-  auth: "subscription" | "api";
+  vendor: string;
   status: EngineStatus;
-  enabled: boolean;
-  isMaster: boolean;
-  task?: string;
-  worktree?: string;
-  score: EngineScore;
-  quota: EngineQuota;
+  /** Şu an üzerinde çalıştığı görev; boşsa satır sade kalır. */
+  taskTitle?: string;
+  quotaFive: number;
+  quotaWeek: number;
+  quotaReset: string;
+  spendToday: number;
 }
 
 export interface Project {
   id: string;
   name: string;
   path: string;
-  status: "running" | "paused" | "done" | "error";
-  priority: boolean;
-  engineIds: EngineId[];
-}
-
-export interface ReviewComment {
-  id: string;
-  taskId: string;
-  file: string;
-  line: number;
-  text: string;
-  createdAt: string;
+  phase: ProjectPhase;
+  /** Bu projede insan kararı bekleyen iş sayısı. */
+  openDecisions: number;
+  lastActivity: string;
 }
 
 export interface DiffLine {
-  type: "add" | "del" | "ctx";
-  no: number;
+  kind: "add" | "del" | "context";
   text: string;
-}
-
-export interface DiffHunk {
-  header: string;
-  lines: DiffLine[];
 }
 
 export interface DiffFile {
   path: string;
   additions: number;
   deletions: number;
-  hunks: DiffHunk[];
+  lines: DiffLine[];
+}
+
+export interface Check {
+  label: string;
+  ok: boolean;
+}
+
+export interface ReviewComment {
+  id: string;
+  author: string;
+  text: string;
+  at: string;
 }
 
 export interface Task {
@@ -79,246 +67,124 @@ export interface Task {
   title: string;
   status: TaskStatus;
   engineId?: EngineId;
-  worktree?: string;
-  files: string[];
-  progress: number;
-  blocked?: boolean;
-  diff?: DiffFile[];
-  reviewComments: ReviewComment[];
+  summary: string;
+  files: DiffFile[];
+  checks: Check[];
+  comments: ReviewComment[];
+  requestedAt: string;
 }
 
-export interface Skill {
+export interface BriefOption {
   id: string;
-  name: string;
-  category: string;
-  description: string;
-  score: number;
-  triggers: string[];
+  label: string;
+  note?: string;
 }
 
-export interface EvolutionRound {
+export interface BriefQuestion {
+  id: string;
+  text: string;
+  options: BriefOption[];
+  answer?: string;
+}
+
+export interface ScopeItem {
+  id: string;
+  label: string;
+  note?: string;
+  /** İşaretli olan ilk sürüme girer, olmayan sonraya kalır. */
+  selected: boolean;
+}
+
+export interface BriefState {
+  projectId: string;
+  /** 1..3; üç adım: kullanım, kapsam, kilit. */
+  step: number;
+  mode: "new" | "adopt";
+  questions: BriefQuestion[];
+  scope: ScopeItem[];
+  locked: boolean;
+}
+
+export interface ActivityEvent {
   id: string;
   at: string;
-  title: string;
-  note: string;
-  delta: { tokens: number; speed: number; firstTry: number; bench: boolean };
+  text: string;
+  projectId: string;
+  kind: "done" | "start" | "review" | "note";
 }
 
 export interface ArchiveEntry {
   id: string;
   at: string;
-  kind: "setting" | "doc" | "evolution";
   title: string;
   note: string;
 }
 
-export interface GeneralRule {
-  id: string;
-  text: string;
-  at: string;
+export interface Quota {
+  five: number;
+  week: number;
+  fiveReset: string;
+  weekReset: string;
+  spendToday: number;
+  dailyCap: number;
 }
 
 export interface Settings {
-  theme: Theme;
-  autoStart: boolean;
-  sleepPrevention: boolean;
   quotaPolicy: "wait" | "api";
-  stuckPolicy: "skip" | "freeze";
-  notifications: boolean;
+  notifyOnDone: boolean;
+  keepAwake: boolean;
 }
 
-export interface KpiSummary {
-  master: string;
-  fivePct: number;
-  fiveReset: string;
-  parallel: number;
-  quality: string;
-  evolution: string;
-}
-
-export interface OnboardingEngine {
-  id: EngineId;
-  name: string;
-  installed: boolean;
-}
-
-export interface OnboardingState {
-  done: boolean;
-  engines: OnboardingEngine[];
-}
-
-export interface OfficeSnapshot {
+export interface Snapshot {
   appName: string;
+  /** Başlıktaki folio: "Gün 147" ve tarih. */
+  folio: number;
+  today: string;
   projects: Project[];
   activeProjectId: string;
   engines: Engine[];
-  kpis: KpiSummary;
   tasks: Task[];
-  skills: Skill[];
-  evolution: EvolutionRound[];
-  archive: ArchiveEntry[];
-  rules: GeneralRule[];
+  brief: BriefState | null;
+  events: ActivityEvent[];
+  quota: Quota;
   settings: Settings;
-  onboarding: OnboardingState;
-}
-
-export interface InterviewMessage {
-  role: "system" | "user";
-  text: string;
-  at: string;
-}
-
-export interface InterviewQuestion {
-  id: string;
-  text: string;
-  options: string[];
-  answer?: string;
-}
-
-export interface ImplicitNeed {
-  id: string;
-  text: string;
-  confidence: number;
-  selected: boolean;
-}
-
-export interface InterviewState {
-  projectId: string;
-  mode: "new" | "adopt";
-  complexity: Complexity;
-  messages: InterviewMessage[];
-  questions: InterviewQuestion[];
-  needs: ImplicitNeed[];
-  scope: { v1: string[]; v2: string[] };
-  locked: boolean;
-  specHash?: string;
-}
-
-export interface BriefCheck {
-  id: string;
-  label: string;
-  passed: boolean;
-}
-
-export interface Brief {
-  projectId: string;
-  lines: string[];
-  checks: BriefCheck[];
-  screenshots: string[];
-  appReady: boolean;
-}
-
-export interface KillSwitchState {
-  active: boolean;
-  reason?: string;
+  archive: ArchiveEntry[];
+  /** Açık görev: Bugün ekranından seçilip Görev ekranına taşınır. */
+  selectedTaskId?: string;
 }
 
 export interface Toast {
   id: string;
-  kind: "info" | "success" | "warn" | "error";
   text: string;
-  action?: string;
-}
-
-export interface RunAppResult {
-  ok: boolean;
-  message: string;
+  /** Geri alınabilir işlemlerde gösterilir. */
+  undo?: boolean;
 }
 
 export interface OfficeApi {
-  getSnapshot(): Promise<OfficeSnapshot>;
-  selectProject(id: string): Promise<OfficeSnapshot>;
-  togglePriorityProject(id: string): Promise<OfficeSnapshot>;
-  createOrAdoptProject(payload: { mode: "new" | "adopt"; name: string; path?: string }): Promise<OfficeSnapshot>;
-  sendInterviewMessage(projectId: string, text: string, attachments?: string[]): Promise<InterviewState>;
-  getInterview(projectId: string): Promise<InterviewState>;
-  lockSpecAndStart(projectId: string): Promise<OfficeSnapshot>;
-  getBrief(projectId: string): Promise<Brief>;
-  pauseEngine(engineId: EngineId): Promise<OfficeSnapshot>;
-  resumeEngine(engineId: EngineId): Promise<OfficeSnapshot>;
-  handoffTask(taskId: string, targetEngineId: EngineId): Promise<OfficeSnapshot>;
-  leaveDeskNote(projectId: string, note: string): Promise<OfficeSnapshot>;
-  submitInlineReviews(taskId: string, comments: ReviewComment[]): Promise<OfficeSnapshot>;
-  updateEngineConfig(engineId: EngineId, patch: Partial<Engine>): Promise<OfficeSnapshot>;
-  updateSettings(patch: Partial<Settings>): Promise<OfficeSnapshot>;
-  sendGeneralOfficeRule(text: string): Promise<OfficeSnapshot>;
-  addSkillPackage(meta: { name: string; category: string }): Promise<OfficeSnapshot>;
-  rollbackArchiveEntry(entryId: string): Promise<OfficeSnapshot>;
-  triggerKillSwitch(): Promise<KillSwitchState>;
-  runGeneratedApp(projectId: string): Promise<RunAppResult>;
-  rescanCliEngines(): Promise<OfficeSnapshot>;
-  completeOnboarding(): Promise<OfficeSnapshot>;
+  getSnapshot(): Promise<Snapshot>;
+  selectProject(id: string): Promise<Snapshot>;
+  answerQuestion(questionId: string, optionId: string): Promise<Snapshot>;
+  toggleScope(itemId: string): Promise<Snapshot>;
+  lockBrief(): Promise<Snapshot>;
+  openTask(taskId: string): Promise<Snapshot>;
+  reviewTask(taskId: string, verdict: Verdict, comment?: string): Promise<Snapshot>;
+  setEngineStatus(engineId: EngineId, status: "pause" | "resume"): Promise<Snapshot>;
+  updateSettings(patch: Partial<Settings>): Promise<Snapshot>;
+  undoSen(): Promise<Snapshot>;
+  startProject(name: string, mode: "new" | "adopt"): Promise<Snapshot>;
 }
 
+/** Her görünüm aynı dört şeyi alır; fazlası yok. */
 export interface ViewProps {
-  snapshot: OfficeSnapshot;
-  onSnapshot: (s: OfficeSnapshot) => void;
+  snapshot: Snapshot;
+  onSnapshot: (s: Snapshot) => void;
   navigate: (v: ViewId) => void;
-  toast: (kind: Toast["kind"], text: string) => void;
-  openEngine: (id: EngineId) => void;
-  interviewMode?: "new" | "adopt";
-}
-
-export interface AppShellProps {
-  snapshot: OfficeSnapshot;
-  activeView: ViewId;
-  children: ReactNode;
-  onNavigate: (v: ViewId) => void;
-  onSelectProject: (id: string) => void;
-  onTogglePriority: (id: string) => void;
-  onCreateProject: () => void;
-  onAdoptProject: () => void;
-  onOpenSettings: () => void;
-  onOpenChat: () => void;
-  onOpenKill: () => void;
-  onToggleTheme: () => void;
-  onToggleSleep: () => void;
-  selectedEngine: EngineId | null;
-  onSelectEngine: (id: EngineId | null) => void;
-  onPauseEngine: (id: EngineId) => void;
-  onResumeEngine: (id: EngineId) => void;
-  onHandoffTask: (taskId: string, target: EngineId) => void;
-  onLeaveNote: (projectId: string, note: string) => void;
-}
-
-export interface OnboardingModalProps {
-  open: boolean;
-  snapshot: OfficeSnapshot;
-  onClose: () => void;
-  onRescan: () => void;
-  onFinish: () => void;
-}
-
-export interface KillSwitchModalProps {
-  open: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-}
-
-export interface SettingsModalProps {
-  open: boolean;
-  settings: Settings;
-  onClose: () => void;
-  onSave: (patch: Partial<Settings>) => void;
-}
-
-export interface GeneralChatDrawerProps {
-  open: boolean;
-  rules: GeneralRule[];
-  onClose: () => void;
-  onSend: (text: string) => void;
+  toast: (text: string, undo?: boolean) => void;
 }
 
 export interface StateGateProps {
   loading?: boolean;
   error?: string | null;
   empty?: boolean;
-  emptyText?: string;
-  onRetry?: () => void;
   children: ReactNode;
-}
-
-export interface ToastHostProps {
-  toasts: Toast[];
-  onDismiss: (id: string) => void;
 }

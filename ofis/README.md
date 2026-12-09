@@ -1,6 +1,18 @@
-# `ofis/` — Akıllı Ofis masaüstü iskeleti
+# `ofis/` — Akıllı Ofis masaüstü arayüzü
 
-Tauri v2 + React 19 + TypeScript + Vite + Tailwind v4 tabanlı tasarım denemesi. Arayüz şimdilik `src/api/mockClient.ts` üzerinden bellek içi sahte veriyle çalışır; gerçek `core/` motoru sonradan `src/api/` içinden bağlanır.
+Tauri v2 + React 19 + TypeScript + Vite. Arayüz Swiss çapasıyla sıfırdan yazıldı; kurallar ve
+sınıf envanteri `DESIGN.md`'de. Veri şimdilik `src/api/mockClient.ts` içinde duruyor; gerçek motor
+`src/api/client.ts` arkasına bağlanacak, görünümler değişmeyecek.
+
+## Beş durak
+
+| # | Ekran | İşi |
+|---|---|---|
+| 01 | Bugün | Ne oluyor, hangi karar insanı bekliyor. Onaylama buradan tek tıkla. |
+| 02 | Brief | Üç soruda kullanım kurgusu, sonra kapsam kilidi. |
+| 03 | Görev | Diff, kontroller, notlar; onayla / reddet. |
+| 04 | Filo | Motor durumu, beş saatlik ve haftalık kota, günlük sınır. |
+| 05 | Ayarlar | Kota politikası, bildirim, kayıt, toplu duraklatma. |
 
 ## Çalıştırma (Windows PowerShell)
 
@@ -8,33 +20,31 @@ Tauri v2 + React 19 + TypeScript + Vite + Tailwind v4 tabanlı tasarım denemesi
 cd ofis
 npm.cmd install
 npm.cmd run dev          # yalnız arayüz, http://localhost:1420
+npm.cmd run build        # tsc --noEmit + vite build
 cd src-tauri
-cargo check              # Rust kabuğunu derlemeden denetle
-cd ..
-npm.cmd run tauri dev    # masaüstü penceresiyle çalıştır
+cargo build              # Rust kabuğu (pencere) derlemesi
 ```
 
-Üretim derlemesi için önce arayüzü derleyin, sonra paketleyin:
+Masaüstü penceresiyle açmak için `npm.cmd run tauri dev`. Paket üretmeden önce
+`src-tauri/icons/` altına simge eklenip `tauri.conf.json` > `bundle.icon` doldurulmalı.
 
-```powershell
-npm.cmd run build
-npm.cmd run tauri build
-```
+## Yapı
+
+- `src/api/types.ts` — veri sözleşmesi (`Snapshot`, `Task`, `BriefState`, `OfficeApi`).
+- `src/api/client.ts` — tek giriş noktası; bugün `mockClient`, yarın gerçek istemci.
+- `src/components/common/` — `Sheet` (sol dizgi sütunu), `PageHead`, `ToastHost`.
+- `src/components/layout/AppShell.tsx` — marka, üst çubuk, sol menü.
+- `src/styles/tokens.css` — renk/ölçü değişkenleri; `app.css` — tek stil dosyası.
+- `src/views/` — beş ekran, her biri `ViewProps` alır.
 
 ## Notlar
 
-- Uygulama adı tek yerden gelir: `src/config/app.ts` içindeki `APP_NAME`. Pencere başlığı ve `src-tauri/tauri.conf.json` içindeki `productName` / `title` aynı değeri taşımalıdır.
-- `src/api/client.ts` tek giriş noktasıdır; şu an `mockClient` dışa aktarılır. Gerçek uç bağlandığında yalnız bu dosya değişir, görünümler dokunulmaz.
-- Rust komutu `ping` örnek olarak durur (`invoke("ping")` → `"pong"`); başka komut eklenecekse `src-tauri/src/lib.rs` içindeki `generate_handler!` listesine yazılır.
-- `capabilities/default.json` yalnız `core:default` iznini verir; yeni eklenti izinleri bilinçli olarak eklenir.
-- `src-tauri/target/` ve `src-tauri/gen/` üretilen klasörlerdir, sürüm kontrolüne girmez (`ofis/.gitignore`).
-- `bundle.icon` boştur; Windows kurulum paketi (NSIS) üretmeden önce `src-tauri/icons/` altına simgeler eklenip `bundle.icon` doldurulmalıdır.
-
-## Tasarım kırmızı çizgileri
-
-- Yalnız `src/styles/tokens.css` değişkenleri ve `src/styles/app.css` sınıfları kullanılır; yeni global CSS dosyası açılmaz.
-- Neon/gradyan, zifiri siyah, `hover:scale`, `shadow-*`, bölüm bölüm `fade-slide-up`, ALL-CAPS etiket, `A · B · C` meta dizimi ve buton sonunda `→` yasaktır.
-- Tüm metinler sade Türkçe cümle düzenindedir (sentence case).
-- Her tıklanabilir öğe gerçek bir state değiştirmelidir; ölü buton yok.
-- Her ekran/panel `loading`, `empty`, `error`, `busy` durumlarını `StateGate` ile ele alır.
-- Sayılar `tabular` / `mono` sınıfıyla hizalanır.
+- Uygulama adı iki yerde aynı olmalı: `src/config/app.ts` > `APP_NAME` ve
+  `src-tauri/tauri.conf.json` > `productName` / `windows[0].title`.
+- `?v=fleet` gibi sorgu parametresi ekranı doğrudan açar (bildirimden gelmek için).
+- `src-tauri/Cargo.toml` içinde `crate-type` bilerek `["staticlib", "rlib"]`: `cdylib` Windows
+  gnullvm hedefinde PE/COFF DLL'in 65.535 sembol sınırını aşıyordu (`ld.lld: too many exported
+  symbols`). Masaüstü için DLL gerekmiyor.
+- `src-tauri/target/`, `src-tauri/gen/` ve `dist/` üretilen klasörlerdir; sürüm kontrolüne girmez.
+- `capabilities/default.json` yalnız `core:default` iznini verir; yeni eklenti izni bilinçli eklenir.
+- Her tıklanabilir öğe gerçek bir durum değiştirir; ölü düğme yok.
