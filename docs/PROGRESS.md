@@ -6,7 +6,7 @@ En üstte en yeni; kayıt başına ≤5 satır.
 - **İskelet:** `ofis/` altında Tauri v2 + React 19 + TypeScript + Vite + Tailwind v4; 48px üst şerit, 240px sol menü, 360px sağ çekmece, 5 ekran (Canlı Ofis, Mülakat/Teslim, Görev/Diff, Kota/Filo, Yetenekler/Evrim).
 - **Mock:** `src/api/mockClient.ts` 21 metot; 2 proje, 4 motor, görev/diff/yorum, mülakat/spec, verim laboratuvarı, arşiv. Tüm butonlar gerçek state değiştiriyor; “yakında” yok.
 - **Tasarım:** koyu/aydınlık token’lar, gölgesiz ince çizgi, tek kobalt vurgu; 1. ve 4. ekran işleri ayrıldı (canlı durum vs bütçe/politika).
-- **Doğrulama:** `npm.cmd run typecheck`, `npm.cmd run build`, `cargo check` **0 hata**. Dışarıdan alınan `yetenekler/` paketi repoya girmedi; `.gitignore` ile yerelde kapalı.
+- **Doğrulama:** `npm.cmd run typecheck`, `npm.cmd run build`, `cargo check` **0 hata**; Vite + Edge ile 1400×900 ekran görüntüsü alındı (boş değil). Dışarıdan alınan `yetenekler/` paketi repoya girmedi; `.gitignore` ile yerelde kapalı.
 - **Sıradaki:** kullanıcı iskeleti deneyecek; revizyon döngüsü + gerçek Tauri köprüsü (`worktree/process/diff/bridge`).
 
 ## 2026-12-09 — KM1 + KM2: 8 hata, beceri motoru, filo çekirdeği (paralel ajanlar)
