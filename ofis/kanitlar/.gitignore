@@ -1,0 +1,4 @@
+# Ekran görüntüleri yerelde kalır, repoya girmez (kisisel oturum başlıkları içerebilir).
+*.png
+!.gitignore
+!README.md

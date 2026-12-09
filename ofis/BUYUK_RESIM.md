@@ -316,8 +316,13 @@ içi faz 6'da dolar, ekranlar değişmez.
   soru varsayılanı ön seçimi, açılış başlığı+animasyonu, Ofis ikon seti, lisans yüzeyleri.
   Kanıtlar: hedefli testler yeşil (desktop 36, ui 66, app 49+21), app tsc temiz,
   gui-plugins typecheck temiz, desktop build+pack temiz (`Ofis Dev.exe`).
-- Açık kapılar: ekran görüntüsü kanıtı (CDP yalnız debug/beta; bu oturumda GUI
-  açılışı sunucuyu kopardı), e2e'de sade-profile duyarlı seçiciler
+- Ekran görüntüsü kapısı KAPANDI (09.12.2026): beta paket + CDP ile Home ve
+  yeni-oturum çekildi (`kanitlar/2026-12-09-beta/`, PNG'ler yerelde gitignore'lu).
+  İlk çekimde görülen üç kusur düzeltildi ve tekrar çekildi: başlık+placeholder
+  tekrarı (placeholder boşaldı), composer "Build" seçici (sade profilde gizli),
+  Home sol listesindeki Automations (gizli; görsel tekrarı draft'a geri döndüğü
+  için çekilemedi, kod+tsc kanıtı var). Fork ek commit: `91e81a4d`.
+- Açık kapılar: e2e'de sade-profile duyarlı seçiciler
   (prompt-project/worktree), TR backfill 396 anahtar, oc-2 state kontrast borcu
   (success 3.97/warning 2.35, upstream), upstream release scriptleri
   (`.github/release/*` eski artifact adlarıyla — kullanılmıyor, dokunulmadı),
