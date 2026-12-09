@@ -28,6 +28,19 @@
 > - Başlandığında ilk adım: 2–3 farklı yön, küçük statik örnek; seçimden sonra tek ekran
 >   dikey dilim; onaydan sonra tamamı.
 >
+> ### Sahibin son notları (sihirbaz ve kalite)
+>
+> - Kalite: **rezalet**. Gerekli olanların hiçbiri yok, gereksiz olanlar doldurulmuş;
+>   hiçbir şey doğru değil.
+> - "İlk sürümde ne görünsün?" adımı **3 sabit seçenek olmayacak**: serbest metin kutusu
+>   olacak. Kullanıcıyı hazır seçeneklere zorlamak yasak.
+> - "Hangi motor başlasın?" adımı **tamamen kalkacak**. Motoru kullanıcı seçmez; ürün kendi
+>   karar verir (vizyon gereği). Motor seçimi arayüzde hiçbir yerde sorulmaz.
+> - Bu saatten sonra **arayüz tasarlamıyorum**. Yalnızca açıkça söylenen **amele işlerini**
+>   (silme, taşıma, metin değiştirme, derleme, dosya işleri) yapacağım; kendi başıma tasarım
+>   kararı almayacağım.
+> - Yeni bir talimat gelene kadar hiçbir ekran/düzen değişikliği yok.
+>
 > Aşağısı **eski** tasarımın kaydıdır; referans olarak okunmaz.
 
 Tek doğru bu dosya. Yeni renk, yeni CSS dosyası, yeni ikon seti yok.
