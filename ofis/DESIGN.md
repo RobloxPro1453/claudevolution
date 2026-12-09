@@ -41,6 +41,23 @@
 >   kararı almayacağım.
 > - Yeni bir talimat gelene kadar hiçbir ekran/düzen değişikliği yok.
 >
+> ### Referans iskelet (sahibin gösterdiği DeepSeek Harness ekranı)
+>
+> İstediği seviye bu; süs değil, iskelet. Birebir uygulanacak yapı:
+>
+> - İki bölme: ~300 px sol ray + geri kalanı tek boş sahne. Başka panel yok.
+> - Sol ray: en üstte logo + küçük rozet; altında tam genişlikte sade "New Session"
+>   düğmesi; "Workspaces" etiketi + üç küçük ikon (ara, filtre, yeni); boş durum metni;
+>   en altta "Settings". Proje/oturum listesi burada, kart değil satır.
+> - Sahne: ortada logo + tek başlık + küçük "Preview" rozeti; altında iki küçük açılır
+>   metin (proje seç / mod); altında geniş, kesikli çerçeveli tek yazma kutusu; sol altta
+>   "+", sağ altta yuvarlak gönder düğmesi.
+> - Görsel dil: düz koyu zemin, gradyan/cam/glow/ışık lekesi **yok**; 1 px gri çizgi;
+>   8–16 px köşe; nötr gri metin; tek vurgu gönder düğmesi. Tipografi küçük ve sakin.
+> - İçerik gelince aynı iskelet: sol ray oturumlar, sahne sohbet + ofis; yeni ekran yok.
+>
+> Bu iskelet sahibin açık onayıyla uygulanır; kendi başıma başlamam.
+>
 > Aşağısı **eski** tasarımın kaydıdır; referans olarak okunmaz.
 
 Tek doğru bu dosya. Yeni renk, yeni CSS dosyası, yeni ikon seti yok.
