@@ -98,6 +98,14 @@ listele/ekle/yerine-geç çağırır, "üstüne yaz" diye bir işlem yoktur.
 - Lisans/atıf dosyaları korunur (MIT, "Copyright (c) 2025 opencode";
   `THIRD_PARTY_NOTICES.md`'ye işlenir). "OpenCode" adı/logo bu üründe kullanılmaz.
 - Hiçbir şey değiştirmeden **derle + açıldığını kanıtla**. Kanıt yoksa ilerleme yok.
+  Durum (09.12.2026, saldırı dalgası): klon `../opencode-ofis` v2.4.6 temiz ✓,
+  Bun 1.4.4 kullanıcı düzeyine kuruldu ✓, `bun install` ✓ (1.550 paket),
+  CLI build ✓ (windows-x64-baseline, ~276 MB), desktop build (dev kanalı) ✓,
+  pack ✓ (`OpenCode Dev.exe` ~247 MB + gömülü CLI). Açılış kanıtı: paketlenmiş exe
+  başlatıldı, süreçleri yaşadı (ekran görüntüsü kapısı hâlâ açık — CDP yalnız
+  debug/beta'da; bu oturumda GUI açılışı sunucuyu iki kez kopardı, görüntü kanıtı
+  kontrollü yolla kapanacak). Fork dalı: `evrim/ofis-giydirme` (tag HEAD'inden).
+  Not: dal adı CLI kanalına sızıyor (kanal = dal adı) — kimlik yaması bunu da kapatır.
 - Upstream güncelleme kuralı: çekirdek dosyalar upstream'de kalır, bizim değişiklikler
   küçük izole patch'ler + build-time overlay olarak kenarda durur; her upstream çekişi
   ayrı turda, çakışma listesiyle. Kimlik saçmak (her yere dokunmak) yasaktır.
@@ -108,11 +116,27 @@ listele/ekle/yerine-geç çağırır, "üstüne yaz" diye bir işlem yoktur.
   tema tokenı üzerinden, yeni CSS icadı yok. Nokta atışları: kimlik
   `packages/desktop/electron-builder.config.ts` + `identity.ts` (appId, productName,
   protokol, ikonlar) — **updater feed URL'si mutlaka bizimkine çevrilir ya da kapanır,
-  yoksa cihazlar upstream'den güncelleme çeker (en kritik tuzak)**; başlık/favicon
+  yoksa cihazlar upstream'den güncelleme çeker (en kritik tuzak)**. Kapatma tarifi
+  (şartnameyle kesinleşti): üç `publish` kaldırılır **ve** `script/pack.ts`'teki
+  `writeUpdateConfig` de kaldırılır (yoksa `--dir` paketine beslemesiz dosya yine
+  yazılır); kanıt = paketlenmiş çıktıda `app-update.yml` YOK. Başlık/favicon
   `packages/app/index.html`; GUI teması `packages/ui` içindedir (`oc-2.json`) —
   `packages/theme` yalnız TUI içindir, oraya dokunmak yanlış kapıdır.
-- Türkçe hazır: uygulama sözlüğünde `tr` tam (app + ui i18n), yalnız varsayılan dil
-  Türkçe değil; ilk kurulumda dil tercihi tohumlanır (stored → navigator → en zinciri).
+- Türkçe (düzeltme, şartnameyle sayıldı): sözlükte `tr` var ama **396 anahtar eksik**
+  (app 378 + ui 18, ~%18); eksik anahtar İngilizce base'e düşer, çökme yok. Backfill
+  ayrı iştir, bloklayıcı değil. Varsayılan TR: stored'a seed **yazılmaz**; fallback
+  sırası statteless değiştirilir (`language.tsx` iki satır: stored yoksa "tr") +
+  masaüstü startup'ta sözlük önden yüklenir (EN flaşı olmasın). Kullanıcı sonra EN
+  seçerse stored kazanır; depo silinirse TR'ye döner.
+- appId kararı ilk yayından ÖNCE verilmeli (sonra değişirse kullanıcı verisi yetim kalır):
+  öneri `com.ofis.desktop` (+ `.dev/.beta/.local`), productName "Ofis", protokol `ofis://`
+  (kayıt + main + ayrıştırıcılar birlikte). Sahip alan adını değiştirirse ilk derlemeden önce buraya yazılır.
+- Tema tuzağı: yalnız `palette` rengi v2 vurgusunu değiştirmez — `oc-2.json`'daki
+  `v2Overrides` mavi basamaklarını kilitliyor; marka yalnız vurgu basamaklarından
+  (light 500/600/700, dark 300/400/600 + weak yüzey + swatch) değişir, durum renkleri
+  ve nötr omurga sabit. Light odak halkası bugün zaten 2.73:1 (< 3:1) — marka
+  basamağı seçiminde kötüleştirilmeyecek, düzeltilirse 1-3 öncelik hakkından gider.
+  Marka tohumu rengi sahibin/importun seçimidir; hex icat edilmez.
 - Varsayılan profil "sade": geliştirici panelleri (terminal, diff, kod editörü, ayar
   labirenti) Ahmet profilinde gizli; uzman görünümü ayarda. Gizlemek ≠ silmek.
 - Doğrulama: her ekran ekran görüntüsüyle; upstream UI dosyalarında istenmeyen diff = hata.
@@ -130,10 +154,24 @@ listele/ekle/yerine-geç çağırır, "üstüne yaz" diye bir işlem yoktur.
 - Desktop exe için gerekmeyen paketler build/yayın dışına alınır (TUI ürüne girmez);
   silme son çare — silmek upstream güncellemeyi öldürür, tercih: gizle > build dışı bırak > sil.
   Protokol istemcisi üretilmiş kod sayısı yapılır: endpoint/paket silme zincirleme bozar;
-  eksik native bağ = paketleme faili. "TUI'siz CLI" yolu var ama desktop prod'da çalıştığı
-  doğrulanmadı — Faz 1'de deneme maddesi, varsayım değil.
+  eksik native bağ = paketleme faili. "TUI'siz CLI": build-node yolu da TUI'yi bundle'a
+  alıyor (dinamik import) ve isim uyumsuz — varsayılan **Bun CLI kalır**; TUI'siz varyant
+  ancak stub-adapter deneyi kanıtıyla (overlay patch sıra: vite alias stub > handler
+  kaldırma > dep çıkarma). İlk aşamada workspace'ten paket çıkarma YOK (lockfile herkesi etkiler).
 - Provider/model seçim akışları arayüzde sahibe gösterilmez; bağlama işi çekirdeğin
-  (faz 6). Arayüzde "model seç" ekranı yok.
+  (faz 6). Arayüzde "model seç" ekranı yok. **Sıralama tuzağı:** tetikleyiciler,
+  gömülü sunucunun hazır modeli bağlanmadan kapatılırsa kullanıcı kilitlenir —
+  kapatma, çekirdek bağlamasından sonra; o zamana dek sade profilde yalnız görünürlük
+  azaltılır. Diyalog kodları silinmez (lazy, tetiklenmezse yüklenmez).
+- Gizleme mekanizması (şartnameyle kesinleşti): yan paneller app içinde değil
+  gui-plugin; sade profil = `gui-plugins` compose listesinden çıkarma (renderer + main
+  birlikte; terminal/file/review/browser/sources/btw/details/context/goal/pairing/debug)
+  + aynı patch'te Electron menü öğesi ve yan-panel düğmesi (yoksa sahte işlevli düğme).
+  Ayar sekmeleri: shortcuts/projects/workspaces/providers/models/extensions/servers
+  gizli (+ derin link yönlendirmesi), experimental tek satır `false`, general'da yalnız
+  terminal/shell satırları elenir. Dokunulmaz çekirdek: composer, timeline + satır içi
+  diff'ler, soru/izin dock'ları, shell paneli, kota-aşımı dialogları, ilk-bağlantı
+  fallback ekranı, lisans bildirim yüzeyi.
 - Ölü `ofis/` prototipinden taşınacaklar (envanter 09.12.2026, `src` ~3.530 satır ama
   ~%64'ü atılacak CSS + demo veri): KEEP yalnız kavram/akış — proje fazları
   (running/waiting/paused/done), "cevap verince iş kaldığı yerden sürer" akışı,
@@ -152,6 +190,15 @@ listele/ekle/yerine-geç çağırır, "üstüne yaz" diye bir işlem yoktur.
 - Bitince: tek exe + özet ekranı; verisi `Belgeler\<Proje>`, yedeği ve geri dönüşü görünür.
 - Sonraki istekler: aynı sohbete yazılır (düzeltme/ekleme → yeni sürüm), döngü anlatısı yok.
 - "Bunu böyle biliyorum" yüzeyi: karar defterinin sade görünümü (faz 0 protokolünün yüzü).
+- Eşleme bulguları (şartname, 09.12.2026): akışın gövdesi upstream'de aynen var —
+  açılış draft'ı (`/new-session` composer), ilerleme (timeline + todo kapsülü +
+  StatusLane), soru dock'ı (`session-question-dock`, FormInfo alanları).
+  Yamalar küçük ve izole: placeholder tek satır TR; soru varsayılanını ön-seçen
+  tek fonksiyon patch'i (`question-machine`); "intent kartı" = question formunun
+  ilk alanının metni (Doğru/böyle yap — Değiştirmek istiyorum); teslim = yeni builtin
+  gui-plugin `ComposerPill` ("Raf hazır": Aç / Klasörü göster / Yedeğe dön);
+  karar paneli = `TitlebarItem` → SettingsPage (her beyan bir satır).
+  `session-ui` ve `ui`'a dokunulmaz; iki yeni yüzey de upstream plugin genişlemesinden.
 
 ### Faz 5 — Çekirdek sözleşmesi (arayüz ↔ motor arayüzü, koda dökülmeden)
 Arayüzün bugün mock/sahte olaylarla hazır duracağı sözleşme. Çekirdek faz 6'da bunu doldurur:
@@ -166,6 +213,28 @@ Arayüzün bugün mock/sahte olaylarla hazır duracağı sözleşme. Çekirdek f
   harness her turda `statement.candidate` önerir, motor tur kapanmadan `cv statement add`
   ile yazar (idempotent), başarısızsa outbox'a düşer; açılışta yürürlüktekilerin özeti
   (en çok 20) bağlama girer, kanca yoksa `cycle begin` `KARARLAR:` bloğuna düşer.
+
+### Faz 4b — Ekran kontrol listesi (envanter 09.12.2026)
+
+Harness ekranları (fork arayüzü, kanıt = ekran görüntüsü + yasak yüzey taraması negatif):
+- **A1 Açılış:** sol rayda projeler/oturumlar, sahnede tek serbest kutu; menü/şablon/tür/
+  motor/model/port/hesap yok. **A2 "Bunu böyle biliyorum":** yürürlükteki beyanlar özeti
+  (en çok 20), yalnız listele/ekle/yerine-geç. **A3 "Anladığım şu":** niyet kartı + kapsama
+  satırları, onay sihirbazı yok. **A4 Akıllı sorular:** toplam ≤7, 1-3'lük parti, varsayılan
+  işaretli, "bilmiyorum" geçerli (8. soru üretilemez — sayaç kanıtı).
+- **A5 İlerleme:** sade durum satırları, uydurma yüzde/gün yok, kapatınca da sürer.
+  **A6 Bildirim:** tek "hazır, açayım mı?" bildirimi. **A7 Sohbet:** sonraki istekler aynı
+  sohbete; görüntü eki + tek cümle; hata savunmasız söylenir. **A8 Teslim:** tek exe + Aç,
+  veri klasörü/yedek/geri-dönüş görünür, kapanış özeti; internet kapalıyken açılır.
+  **A9 Sade profil:** terminal/diff/editör/ayar labirenti/provider seçimleri gizli (silme yok).
+  **A10 Giydirme:** markamız, "OpenCode" adı/logosu yok, ilk kurulumda TR, upstream güncelleme
+  istemi kullanıcıya hiç çıkmaz.
+
+Üretilen ürün ekranları (örn. Raf'ın kitap/müşteri/grafik ekranları) harness'e eklenmez:
+baştan **kabul maddesidir** (A3) ve teslimde `check_result` kanıtıyla doğrulanır.
+Çekirdek maddelerinin (niyet, kapsama, soru seçimi, yedek, beyan motoru, `cv check`,
+delegasyon/kota, veri çıkarma, arka plan) arayüzde şimdilik yeri ve sözleşmesi sabittir;
+içi faz 6'da dolar, ekranlar değişmez.
 
 ### Faz 6 — Çekirdek (en son, güçlü modellerle)
 - Niyet motoru + derin analiz, bitti sözleşmesi/kapsama, ucuz-model delegasyonu,
@@ -218,4 +287,11 @@ Arayüzün bugün mock/sahte olaylarla hazır duracağı sözleşme. Çekirdek f
   `checkpoint-20261209-temizlik` (push edilmedi).
 - Sahip onayı geldi: şimdi saldırı — önce arayüzü bitir, motora dokunma.
   Fork konumu: repo dışı kardeş klasör `../opencode-ofis`, pin v2.4.6.
+- Saldırı dalgası 1 BİTTİ (10/10 ajan şartnamesi bu dosyaya işlendi). Faz 1 zinciri:
+  klon ✓ Bun ✓ install ✓ CLI ✓ desktop ✓ pack ✓ açılış-süreç kanıtı ✓
+  (ekran görüntüsü kapısı açık — CDP yalnız debug/beta; GUI açılışı bu oturum
+  sunucusunu iki kez kopardı, görüntü kontrollü yolla kapanacak).
+- Sıradaki: dalga 2 yamaları (kimlik+updater kapatma, TR varsayılanı, gizleme,
+  akış yüzeyleri) fork dalında uygulanır. Sahip kararları bekleyenler:
+  appId alan adı (`com.ofis.desktop` önerisi) + marka tohumu rengi.
 - Sıradaki tur: sahibin plan onayı → Faz 1 (fork iskeleti). Bu tur kod başlatılmaz.
