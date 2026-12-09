@@ -61,6 +61,16 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
     Kök klasör `opencode` → `ofis`, DB adı da öyle; ilk yayından önce tek seferlik.
 15. **Tema varsayılanı (sahip geri bildirimi):** ilk açılış **açık** premium beyaz;
     koyu tema kullanıcı seçerse sonra gelir (OS koyu diye uygulama koyu açılmayacak).
+16. **İskelet ilkesi (09.12.2026 sahip sorusu üzerine netleşti):** Sistem zaten
+    OpenCode/Claude/Codex/Antigravity kullanılsın diye yapıldı; Ofis fork'u gövde +
+    arayüzdür, **ikinci motor değildir**. OpenCode'un ajan/araç/terminal/sağlayıcı/
+    oturum altyapısı aynen kullanılır, tekrar yazılmaz. Bizim katman yalnız OpenCode'da
+    OLMAYAN parçalardır ve plugin/ajan/cv-komutu yüzeylerinden bağlanır: niyet motoru +
+    kapsama, bitti sözleşmesi + `cv check` kapısı, kota temposu/bekçisi, ders-evrim
+    döngüsü, ucuz-yazar/güçlü-doğrular delegasyonu, sahip beyanı hafızası (tekrar
+    anlatmama), Ahmet sade-dil katmanı. Faz 6 "çekirdek" bu anlamdadır.
+    DeepSeek Harness (`refs/deepseek-harness-master`, MIT, developer preview,
+    web-sunucu modeli) taban adayı değildir; tasarım/desene referanstır.
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 
