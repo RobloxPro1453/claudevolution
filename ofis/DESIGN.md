@@ -1,5 +1,14 @@
 # `ofis/` tasarım sistemi — koyu cam (glassmorphism)
 
+> ## YÖN DEĞİŞTİ — TASARIM İPTAL, VAR OLAN HARNESS MODİFİYE EDİLECEK
+>
+> "Ofis" **sıfırdan yazılmayacak**. Var olan, açık kaynak, büyük bir harness programı fork edilip
+> modifiye edilecek. Mevcut cam tasarım, sihirbaz adımları ve başlangıç soruları **çöp**; hiçbiri
+> taşınmaz. Adaylar, lisanslar ve öneri: **`HARNESS.md`** (öneri: OpenCode). Tasarımı ben
+> yapmıyorum; yalnızca açıkça söylenen mekanik işleri yapıyorum.
+>
+> Aşağısı **eski** tasarımın kaydıdır; referans olarak okunmaz.
+
 > ## DURUM — REDDEDİLDİ, ARAYÜZ SIFIRDAN YAZILACAK
 >
 > Bu dosyadaki koyu cam (glassmorphism) arayüz sahibi tarafından **"AI slop"** olarak
