@@ -2,6 +2,13 @@
 
 En üstte en yeni; kayıt başına ≤5 satır.
 
+## 2026-12-09 — KM3 iskeleti: `ofis/` Tauri v2 + React (10 paralel ajan)
+- **İskelet:** `ofis/` altında Tauri v2 + React 19 + TypeScript + Vite + Tailwind v4; 48px üst şerit, 240px sol menü, 360px sağ çekmece, 5 ekran (Canlı Ofis, Mülakat/Teslim, Görev/Diff, Kota/Filo, Yetenekler/Evrim).
+- **Mock:** `src/api/mockClient.ts` 21 metot; 2 proje, 4 motor, görev/diff/yorum, mülakat/spec, verim laboratuvarı, arşiv. Tüm butonlar gerçek state değiştiriyor; “yakında” yok.
+- **Tasarım:** koyu/aydınlık token’lar, gölgesiz ince çizgi, tek kobalt vurgu; 1. ve 4. ekran işleri ayrıldı (canlı durum vs bütçe/politika).
+- **Doğrulama:** `npm.cmd run typecheck`, `npm.cmd run build`, `cargo check` **0 hata**. Dışarıdan alınan `yetenekler/` paketi repoya girmedi; `.gitignore` ile yerelde kapalı.
+- **Sıradaki:** kullanıcı iskeleti deneyecek; revizyon döngüsü + gerçek Tauri köprüsü (`worktree/process/diff/bridge`).
+
 ## 2026-12-09 — KM1 + KM2: 8 hata, beceri motoru, filo çekirdeği (paralel ajanlar)
 - **KM1 (8 hata):** yanma hızı paydası ilk kayda bağlandı; Codex çift sayımı kapandı; OpenCode + Antigravity `steps`/`.config/antigravity` eklendi; `checkReservoir` dosya kilidine alındı; `SAFE_SHELL` metakarakter atlatması kapandı; `git diff` öneki zorlandı + prompt-injection kaçışı; `cv check` süreç grubu/OOM/NaN; PE `opt_size` + `MAX_SECTIONS`; `council` paralel CLI + `opencode` + `stdin: ignore`. Her biri regresyon testli.
 - **KM1 (yetenek motoru):** `core/skills/{registry,lint,verify-receipt}.js` — derlemesiz tarama, TR+EN eşleme, 7 ağırlıklı statik kalite + 6 anti-desen, okuma/uygulama makbuzu. Gerçek `yetenekler/` ağacı: 33 beceri, 0 tarama problemi.
