@@ -29,3 +29,10 @@ Tarayıcıda Lighthouse: erişilebilirlik 100, en iyi uygulamalar 100, konsol ha
 Üretim önizlemesi (`vite preview`) ayrı portta açılıp akışlar denendi: proje seçme, mesaj yazma,
 yeni proje sihirbazı (5 adım), ayarlar paneli, beklemedeki projeye cevap verince çalışmaya dönme,
 biten projede geniş özet sohbeti.
+
+## Sunucusuz sürüm
+
+İlk release denemesi `ERR_CONNECTION_REFUSED` verdi: `tauri` bağımlılığında `custom-protocol`
+kapalı olduğu için exe `devUrl`'i (localhost:1420) açıyordu. Özellik açıldı; arayüz artık exe'nin
+içinde (`build.frontendDist` = `../dist`) ve uygulama sunucusuz, portsuz açılıyor. Kullanıcıya
+verilen kopya `%LOCALAPPDATA%\Ofis\Ofis.exe`, masaüstünde `Ofis` kısayolu.

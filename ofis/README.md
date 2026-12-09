@@ -19,20 +19,31 @@ envanteri `DESIGN.md`'de. Veri şimdilik `src/api/mockClient.ts` içinde; gerçe
 
 ## Çalıştırma (Windows PowerShell)
 
+**Kullanıcı için:** masaüstündeki **Ofis** kısayolu. Derlenmiş uygulama arayüzü içinde taşır;
+sunucu, port, internet gerekmez. Kısayol `%LOCALAPPDATA%\Ofis\Ofis.exe` dosyasını açar.
+`WebView2Loader.dll` exe'nin yanında durmalıdır (release klasöründen ikisi birlikte kopyalanır;
+yalnız exe kopyalanırsa "WebView2Loader.dll yok" hatası çıkar).
+
 ```powershell
 cd ofis
 npm.cmd install
-npm.cmd run dev          # yalnız arayüz, http://localhost:1420
-npm.cmd run build        # tsc --noEmit + vite build
+npm.cmd run dev          # yalnız geliştirme: http://localhost:1420 (sunucu ister)
+npm.cmd run build        # tsc --noEmit + vite build (dist/)
 cd src-tauri
-cargo build              # Rust kabuğu (pencere)
+cargo build --release    # arayüzü içine gömen tek dosyalık exe
 ```
 
-Masaüstü penceresi: `npm.cmd run tauri dev`. Paket üretmeden önce `src-tauri/icons/` altına
-simge eklenip `tauri.conf.json` > `bundle.icon` doldurulmalı.
+`src-tauri/Cargo.toml` içindeki `tauri` bağımlılığında **`custom-protocol`** özelliği açık
+olmalı. Kapalıysa Tauri kendini geliştirme modunda sanır ve exe açılınca `localhost:1420`
+adresini yüklemeye çalışır (`ERR_CONNECTION_REFUSED`). Bu yüzden sürüm derlemesinde sunucu
+gerekmez; arayüz exe'nin içinden gelir.
+
+Masaüstü penceresi: `npm.cmd run tauri dev`. Paket üretmeden önce `src-tauri/icons/`
+altındaki simgeler `npx tauri icon <png>` ile üretilir; `tauri.conf.json` > `bundle.icon`
+bu dosyaları listeler. Simge kaynağı `ofis/src-tauri/icons/icon.ico` (pencere ve görev çubuğu).
 
 Derin bağlantı: `?p=yordam` projeyi açar, `?open=new` yeni proje sihirbazını, `?open=settings`
-proje ayarlarını açar (bildirimden gelmek için).
+proje ayarlarını açar (bildirimden gelmek için). Masaüstü exe'sinde bu parametreler yoktur.
 
 ## Yapı
 
