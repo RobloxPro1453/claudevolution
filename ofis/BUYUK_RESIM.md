@@ -212,5 +212,10 @@ Arayüzün bugün mock/sahte olaylarla hazır duracağı sözleşme. Çekirdek f
 - 5 alt ajan taramasının beşi de bitti, hepsi bu dosyaya işlendi: tasarım kuralları (Faz 2),
   ölü ofis kodu (Faz 3), dağınık kararlar (§6b), hafıza zinciri (§4 + Faz 5),
   OpenCode anatomisi (Faz 1-3 düzeltmeleri: v2 paketleri, Electron, Bun, updater tuzağı).
-- Bekleyen: sahibin plan onayı → sonraki tur Faz 1 (fork iskeleti, pin v2.4.6 önerisi).
+- Temizlik (09.12.2026, sahip emri): ölü Tauri cam prototipi silinmeden
+  `arsiv/2026-12-09-tauri-cam-prototip/` altına taşındı (gerekçe: `arsiv/README.md`);
+  `ofis/` kökünde yalnız kanonik belgeler kaldı. Lokal geri dönüş tag'i:
+  `checkpoint-20261209-temizlik` (push edilmedi).
+- Sahip onayı geldi: şimdi saldırı — önce arayüzü bitir, motora dokunma.
+  Fork konumu: repo dışı kardeş klasör `../opencode-ofis`, pin v2.4.6.
 - Sıradaki tur: sahibin plan onayı → Faz 1 (fork iskeleti). Bu tur kod başlatılmaz.
