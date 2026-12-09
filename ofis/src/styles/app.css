@@ -596,7 +596,11 @@ a {
     transform 0.25s var(--ease),
     border-color 0.25s var(--ease),
     box-shadow 0.25s var(--ease);
-  animation: floatIn 0.5s var(--ease) both;
+  animation: floatIn 0.5s var(--ease) backwards;
+}
+
+.desk.is-architect {
+  z-index: 2;
 }
 
 .desk:hover {
