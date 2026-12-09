@@ -322,7 +322,13 @@ içi faz 6'da dolar, ekranlar değişmez.
   tekrarı (placeholder boşaldı), composer "Build" seçici (sade profilde gizli),
   Home sol listesindeki Automations (gizli; görsel tekrarı draft'a geri döndüğü
   için çekilemedi, kod+tsc kanıtı var). Fork ek commit: `91e81a4d`.
-- Açık kapılar: e2e'de sade-profile duyarlı seçiciler
+- Düzeltme turu (09.12.2026 sahip geri bildirimi, fork `b3ac760f`): hover'da beliren
+  "Default" variant seçici sade profilde kaldırıldı (hover çekimiyle kanıtlı);
+  başlık 20px tokenı aşılarak büyütüldü (clamp 30-44px, 670 ağırlık — sahip kararı);
+  sol panel sade profilde varsayılan açık (asıl kapı tabLayout dikey varsayılanı +
+  kabuk zorlaması; `sidebar.opened` legacy alanmış). E2E yardımcıları/spec'leri
+  sade profile uyarlandı. Çekimler: `kanitlar/2026-12-09-beta/04-06`.
+- Açık kapılar: e2e koşusu (seçici uyarlaması yapıldı, tam koşu henüz yok),
   (prompt-project/worktree), TR backfill 396 anahtar, oc-2 state kontrast borcu
   (success 3.97/warning 2.35, upstream), upstream release scriptleri
   (`.github/release/*` eski artifact adlarıyla — kullanılmıyor, dokunulmadı),
