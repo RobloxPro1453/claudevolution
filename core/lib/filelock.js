@@ -19,15 +19,23 @@ function readOwner(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir,
 export function acquire(file, { timeoutMs = 15000, alive = pidAlive } = {}) {
     const dir = lockDir(file), token = crypto.randomBytes(8).toString("hex");
     fs.mkdirSync(path.dirname(dir), { recursive: true });
+    const owner = { pid: process.pid, host: os.hostname(), token, at: new Date().toISOString() };
     const start = Date.now();
     let wait = 5, checkedStale = 0;
     for (;;) {
+        // Build the owner record in a private temp dir, then rename it into place: a lock directory never
+        // exists without its owner.json, so a slow writer cannot be mistaken for a dead, stale lock.
+        const tmp = `${dir}.${token}.tmp`;
         try {
-            fs.mkdirSync(dir);
-            fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: process.pid, host: os.hostname(), token, at: new Date().toISOString() }));
+            fs.rmSync(tmp, { recursive: true, force: true });
+            fs.mkdirSync(tmp);
+            fs.writeFileSync(path.join(tmp, "owner.json"), JSON.stringify(owner));
+            fs.renameSync(tmp, dir);
             return { file, dir, token };
         } catch (e) {
-            if (e.code !== "EEXIST") throw e;
+            try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* gone */ }
+            // Windows reports an existing directory as EPERM/EACCES; POSIX as EEXIST/ENOTEMPTY.
+            if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes(e.code)) throw e;
         }
         // Held: is its owner gone? (checked now and then: pidAlive is a process listing on Windows)
         if (Date.now() - checkedStale > 500) {
@@ -44,8 +52,11 @@ export function acquire(file, { timeoutMs = 15000, alive = pidAlive } = {}) {
 
 export function release(lock) {
     if (!lock) return;
-    const owner = readOwner(lock.dir);
-    if (owner && owner.token !== lock.token) return; // taken over (we were thought dead): not ours to remove
+    let owner = readOwner(lock.dir);
+    // A half-written owner record is not proof that the lock is ours: retry briefly, never remove a lock
+    // whose token we cannot read (the stale-owner path in acquire() will clean a truly orphaned one).
+    for (let i = 0; !owner && i < 10; i++) { sleepSync(5); owner = readOwner(lock.dir); }
+    if (!owner || owner.token !== lock.token) return; // taken over (we were thought dead): not ours to remove
     try { fs.rmSync(lock.dir, { recursive: true, force: true }); } catch (_) { /* gone */ }
 }
 

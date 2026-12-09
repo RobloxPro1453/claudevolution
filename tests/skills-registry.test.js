@@ -200,6 +200,9 @@ test("receipt: sessiz vanilla düşüşü ve eksik okuma kanıtı reddedilir", (
 });
 
 test("duman: gerçek yetenekler/ ağacı taranır ve eşleşir (sayı sabit değil)", () => {
+    // Üçüncü taraf beceri paketi telif nedeniyle repoda tutulmaz; yerelde varsa duman testi çalışır.
+    const present = fs.existsSync(DEFAULT_SKILLS_DIR) && fs.readdirSync(DEFAULT_SKILLS_DIR).length > 0;
+    if (!present) { ok(true, "yetenekler/ yok: yerel paket; duman testi atlandı"); return; }
     const index = buildIndex(DEFAULT_SKILLS_DIR, { refresh: true });
     ok(index.skills.length >= 30, "en az 30 beceri: " + index.skills.length);
     const names = new Set(index.skills.map((s) => s.name));

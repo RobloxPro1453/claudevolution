@@ -117,8 +117,8 @@ const pbV = (num, val) => Buffer.concat([vb((num << 3) | 0), vb(val)]);
 const pbB = (num, buf) => Buffer.concat([vb((num << 3) | 2), vb(buf.length), buf]);
 
 test("Antigravity: altıncı kök ~/.config/antigravity ve ANTIGRAVITY_DATA_DIR", () => {
-    const roots = antigravityRoots({ USERPROFILE: "C:/home/biri", HOME: "C:/home/biri" });
-    ok(roots.includes(path.join("C:/home/biri", ".config", "antigravity")), "6. kök");
+    const roots = antigravityRoots({ USERPROFILE: "C:/test-kullanici", HOME: "C:/test-kullanici" });
+    ok(roots.includes(path.join("C:/test-kullanici", ".config", "antigravity")), "6. kök");
     eq(roots.filter((r) => r.includes(".gemini")).length, 5, "beş .gemini kökü");
     eq(antigravityRoots({ USERPROFILE: "x", ANTIGRAVITY_DATA_DIR: "C:/a,C:/b" }), ["C:/a", "C:/b"], "ortam değişkeni");
 });

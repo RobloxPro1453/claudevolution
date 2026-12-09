@@ -1,9 +1,51 @@
+# Bağımlılıklar ve günlükler
 node_modules/
 *.log
+
+# Çalışma zamanı durumu (makineye özel; asla repoya girmez)
 .evrim/otonom/lock
-/refs/
 .evrim/lanes/
 .evrim/slots/
 .evrim/receipts/
+.evrim/state/
+.evrim/backups/
+.evrim/archive/
+.evrim/lab/
+.evrim/local.json
+.evrim/cv
+.evrim/cv.cmd
+.evrim/evrensel.md
+.evrim/STATUS.md
+.evrim/telegram.json
+.evrim/fleet.state.json
+.evrim/projects.state.json
 *.corrupt
 *.tmp.*
+
+# Yerel klonlanmış kaynaklar (yalnız refs/notlar izlenir)
+/refs/*
+!/refs/notlar/
+!/refs/notlar/**
+/refs/notlar/deepseek/
+/refs/notlar/DEVIR.md
+/refs/notlar/AKILLI_OFIS_PLANI.md
+/refs/notlar/.assets/
+/refs/notlar/.quiet/
+
+# Dışarıdan alınan üçüncü taraf beceri paketi (telif: yerelde kalır, repoya girmez)
+yetenekler/
+
+# Yalnız bu makinede kalan planlama belgeleri
+ENTRY_POINT.md
+CLAUDE.local.md
+BASLA_BURADAN.md
+PROMAX_*.md
+.obsidian/
+benchmark/
+manus-skill-research/
+
+# Editör / işletim sistemi artıkları
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
