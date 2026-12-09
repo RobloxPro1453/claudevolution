@@ -47,6 +47,20 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
 11. **Çalışma dalı (09.12.2026 sahip emri):** bu repo `main` dalında çalışılır; eski `evrim/*`
     dalları `main`'e girdiği için silindi. Her büyük iş öncesi lokal commit + tag (geri dönüş).
     Fork reposunda yamalar `evrim/ofis-giydirme` dalındadır (upstream çekişi için; kod oradadır, kararlar burada).
+12. **Tasarım kuralı GÜNCELLENDİ (09.12.2026 sahip emri):** OpenCode artık şablondur;
+    ona aşırı bağlı kalınmayacak. Hedef his: DeepSeek Harness iskeleti + iOS ayarında
+    akıcılık (sol ray: marka, tam genişlik "Yeni oturum", proje/oturum listesi, altta
+    profil/ayarlar; ortada büyük başlık + tek composer). Tasarım sancılı süreçtir:
+    her piksel düşünülür, senaryolar psikolojik açıdan incelenir, mevcut UI/UX
+    becerileri (ux-psychology, turkish-ui-copy, desktop-design, beautiful-ui, ui-review)
+    kullanılır. "Yaptım oldu" yok; ekran görüntüsüyle denetlenir.
+13. **"Bunu böyle biliyorum" adı KALDIRILDI (sahip reddi):** panelin adı **Kararlar**;
+    beyan/jargon kelimeleri yok ("yerine geç" metni de yok, durumlar: Geçerli/Eski).
+14. **Veri izolasyonu (sahip bug'ı):** Ofis, gerçek OpenCode ile aynı veri kökünü
+    paylaşmayacak (sahibin "merhaba" denemesi gerçek OpenCode'da oturum açtı).
+    Kök klasör `opencode` → `ofis`, DB adı da öyle; ilk yayından önce tek seferlik.
+15. **Tema varsayılanı (sahip geri bildirimi):** ilk açılış **açık** premium beyaz;
+    koyu tema kullanıcı seçerse sonra gelir (OS koyu diye uygulama koyu açılmayacak).
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 
