@@ -328,6 +328,10 @@ içi faz 6'da dolar, ekranlar değişmez.
   sol panel sade profilde varsayılan açık (asıl kapı tabLayout dikey varsayılanı +
   kabuk zorlaması; `sidebar.opened` legacy alanmış). E2E yardımcıları/spec'leri
   sade profile uyarlandı. Çekimler: `kanitlar/2026-12-09-beta/04-06`.
+  Başlık fontu (sahip geri bildirimi): upstream Inter/Arial hissi reddedildi;
+  başlık artık **DM Sans** (OFL, repoya gömülü woff2, 500 ağırlık, clamp 32-48px) —
+  fork `dc4d1511`, çekim `07-acilis-dm-sans.png`. Exe teslimi: masaüstünde
+  `Ofis` klasörü + `Ofis.lnk` kısayolu (beta paket, updater kapalı).
 - Açık kapılar: e2e koşusu (seçici uyarlaması yapıldı, tam koşu henüz yok),
   (prompt-project/worktree), TR backfill 396 anahtar, oc-2 state kontrast borcu
   (success 3.97/warning 2.35, upstream), upstream release scriptleri
