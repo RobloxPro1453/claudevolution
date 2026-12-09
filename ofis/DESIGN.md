@@ -1,94 +1,60 @@
-# `ofis/` tasarım sistemi (Swiss)
+# `ofis/` tasarım sistemi — koyu cam (glassmorphism)
 
-Arayüzün tek doğrusu bu dosya. Yeni ekran, yeni renk, yeni CSS dosyası yok.
+Tek doğru bu dosya. Yeni renk, yeni CSS dosyası, yeni ikon seti yok.
 
-## Çapa
+## Yön
 
-Swiss: beyaz/nötr yüzey, tek sans ailesi, tek vurgu rengi, 1 px saç teli çizgiler, sola dayalı
-asimetrik denge, sayılar kompozisyon öğesi. Köşe yuvarlaması, gölge, gradyan, ikon, emoji yok.
+Koyu, katmanlı, yumuşak: arkada mor/camgöbeği ışık lekeleri, önde buzlu cam paneller.
+Köşeler 18–24 px, saç teli yerine 1 px ışık kenarı, gölge yumuşak ve derin. Tek vurgu
+gradyanı menekşe → camgöbeği (`#8B7CFF → #45D6E8`). Tipografi Segoe UI Variable; başlıklar
+600 ve sıkı (`-0.02em`). Hareket 180–340 ms, `--ease` eğrisiyle, abartısız.
 
-- Yüzey: `--paper #F7F7F8` (sayfa), `--surface #FFFFFF` (panel/başlık).
-- Mürekkep: `--ink #111112`, `--ink-2 #46464C`, `--ink-3 #66666E`.
-- Çizgi: `--rule` (saç teli), `--rule-2` (biraz koyu, düğme kenarı). Değerleri token dosyasından oku.
-- Vurgu: yalnız `--accent #E4002B`. Vurgu = "insan kararı bekliyor" ya da birincil eylem.
-- Yazı: `--font` (Helvetica Neue → Segoe UI). Numara: `.num` (tabular). Kod: `--mono`.
+Yasak: düz siyah zemin + düz kutu, neon çerçeve, gölgesiz "flat" kart, beyaz tema, emoji,
+unicode ikon, `A · B · C` süs dizimi, uydurma sayı/isim.
 
-> Token değerlerinin tek kaynağı `src/styles/tokens.css`; yukarıdaki satırlarda değer uydurma, dosyayı aç.
+## Sayfa haritası
 
-## Sayfa iskeleti
-
-Her ekran aynı üç parçayı kullanır:
-
-```tsx
-<div className="page">
-  <Sheet index="03" kicker="Görev">
-    <PageHead title={...} lede={...} meta={<>...</>} />
-    {/* bölümler */}
-  </Sheet>
-</div>
+```
+.shell (grid 272px + 1fr, 16px boşluk)
+├── .sidebar            proje listesi · yeni proje · kota
+└── .workspace (grid satır: topbar + sahne)
+    ├── .topbar         proje adı, yol, durum çipi, % + eylem ikonları
+    └── .stage          .office (1fr) + .chat (348px)
 ```
 
-- `Sheet`: sol kenarda 76 px'lik dizgi sütunu (numara + tek kelime). Numara ekranın sabit kimliğidir.
-- `PageHead`: 38 px başlık, 15 px giriş cümlesi, `.page-meta` satırı ve altında saç teli çizgi.
-- Başlık bir cümledir ve o ekranın işini söyler: "İki karar bekliyor.", "Yeni işi tarif et."
+Sohbet kapalıyken `.stage.is-chat-closed`; proje bittiğinde `.stage.is-done` ve yalnız
+`.chat.is-wide` (760 px, ortada). Başka düzen yok.
 
-## Bölüm
-
-```tsx
-<section className="section">
-  <div className="section-head">
-    <h2 className="section-title">Kararlar</h2>
-    <span className="section-note">A onaylar, Enter inceler.</span>
-  </div>
-  ...
-</section>
-```
-
-Bölüm başlığı çizgisi `--ink` (kalın), satır çizgileri `--rule` (ince).
-
-## Hazır sınıflar
+## Sınıf envanteri
 
 | İş | Sınıflar |
 |---|---|
-| Karar satırı | `.decision`, `.decision-mark`, `.decision-title`, `.decision-meta`, `.decision-summary`, `.decision-actions` |
-| Gün defteri (yalnız Bugün) | `.ledger`, `.ledger-cell`, `.ledger-label`, `.ledger-value`, `.ledger-note` |
-| Motor satırı | `.engine-row`, `.engine-quota`, `.engine-quota.is-high` |
-| Basit satır | `.rows`, `.row`, `.row-title`, `.row-meta`, `.row-side` |
-| Düğme | `.btn`, `.btn--primary`, `.btn--accent`, `.btn--quiet`, `.btn--danger`, `.btn-row` |
-| Seçenek (radio) | `.choices`, `.choice`, `.choice.is-picked`, `.choice-mark`, `.choice-label`, `.choice-note` |
-| Kapsam listesi | `.scope`, `.scope-item`, `.scope-item.is-on`, `.scope-check`, `.scope-label`, `.scope-note` |
-| Ayar satırı | `.switch-row`, `.switch-text`, `.switch-title`, `.switch-note` |
-| Form | `.field`, `.field-label`, `.input`, `.input--area` |
-| Sakin bölüm satırı | `.section-quiet`, `.section-actions` |
-| Ölçü | `.meter`, `.meter--wide`, `.bar`, `.bar-fill`, `.bar-fill.is-high` |
-| Diff | `.diff`, `.diff-head`, `.diff-count`, `.dline`, `.dline--add`, `.dline--del`, `.dline-sign`, `.dline-text` |
-| Yorum | `.comment`, `.comment-meta`, `.comment-text` |
-| Boş durum | `.empty`, `.empty-title`, `.empty-text` |
-| Klavye ipucu | `.hints`, `.hints-item`, `.key` |
-| Görev eylem çubuğu | `.task-actions`, `.task-actions-note` |
-| Brief adımı | `.step-line`, `.step-dot`, `.step-dot.is-on`, `.step-dot.is-now`, `.answers`, `.answer` |
-| Kapsam grubu | `.scope-group`, `.scope-group-head`, `.scope-group-title`, `.scope-group-note` |
-| Durum kelimesi | `.t-attention` (yalnız gerçekten insan bekleyen), `.t-ok`, `.t-mute` |
+| Kabuk | `.shell`, `.sidebar`, `.brand`, `.brand-mark`, `.brand-name`, `.brand-sub`, `.side-label`, `.side-foot` |
+| Proje listesi | `.project-list`, `.project-card`, `.is-active`, `.project-name`, `.project-meta`, `.project-dot`, `.is-running/.is-waiting/.is-done`, `.project-bar`, `.project-bar-fill`, `.new-project` |
+| Kota | `.quota`, `.quota-row`, `.quota-bar`, `.quota-bar-fill` |
+| Üst çubuk | `.workspace`, `.topbar`, `.topbar-main`, `.project-title`, `.project-path`, `.phase-chip`, `.is-waiting`, `.is-done`, `.topbar-actions`, `.icon-btn`, `.is-on`, `.progress`, `.progress-fill`, `.progress-label` |
+| Sahne | `.stage`, `.is-chat-closed`, `.is-done` |
+| Ofis | `.office`, `.office-head`, `.office-title`, `.office-note`, `.desks`, `.desk`, `.is-architect`, `.desk-top`, `.desk-avatar`, `.desk-name`, `.desk-role`, `.desk-status`, `.status-dot`, `.is-working`, `.is-thinking`, `.is-waiting`, `.desk-task`, `.desk-bar`, `.desk-bar-fill`, `.tone-violet/.tone-cyan/.tone-green/.tone-amber/.tone-pink` |
+| Ofis günlüğü | `.office-log`, `.log-row`, `.is-warn`, `.log-time` |
+| Sohbet | `.chat`, `.is-wide`, `.chat-head`, `.chat-who`, `.chat-name`, `.chat-status`, `.chat-actions`, `.chat-scroll`, `.msg`, `.is-user`, `.msg-body`, `.msg-meta`, `.msg-attachments`, `.attach-chip`, `.chat-empty`, `.composer`, `.composer-box`, `.composer-input`, `.composer-hint`, `.send-btn` |
+| Ayarlar | `.sheet-backdrop`, `.side-panel`, `.panel-head`, `.panel-title`, `.panel-body`, `.panel-section`, `.panel-label`, `.setting-row`, `.setting-text`, `.setting-title`, `.setting-note`, `.switch`, `.is-on`, `.switch-knob`, `.segmented`, `.segment`, `.is-active` |
+| Sihirbaz | `.modal-backdrop`, `.wizard`, `.wizard-head`, `.wizard-brand`, `.wizard-dots`, `.dot`, `.is-on`, `.wizard-step`, `.wizard-question`, `.wizard-sub`, `.choice-grid`, `.choice-card`, `.is-picked`, `.choice-check`, `.choice-label`, `.choice-note`, `.wizard-foot`, `.wizard-note`, `.field`, `.field-label`, `.input`, `.input--area` |
+| Ortak | `.btn`, `.btn--primary`, `.btn--ghost`, `.btn--danger`, `.btn-row`, `.empty`, `.empty-title`, `.empty-text`, `.kbd`, `.hint-line`, `.spinner` |
 
-Satır içi `style` yalnız dinamik genişlik için (`style={{ width: ... }}`). Başka satır içi stil yok.
+Satır içi `style` yalnız dinamik değer için: yüzde genişliği (`width`) ve masa konumu
+(`left`, `top`). Başka satır içi stil yok.
 
-## Dil ve içerik
+## Dil
 
-- Türkçe, sade cümle düzeni (sentence case). Başlık dışında büyük harf yok.
-- Her dize gerçek bilgi taşır: sayı, ad, durum. Süs etiketi, `//` kicker, `A · B · C` meta
-  dizimi, "yakında" yok.
-- Standart eylemler standart kelimelerle: Onayla, Reddet, İncele, Duraklat, Sürdür, Geri al.
-- Veri uydurma: ekranda ne varsa `snapshot` içinden gelir. Örnek metin gerekirse `snapshot`'taki
-  gerçek alanı kullan.
-
-## Hareket
-
-Animasyon yok denecek kadar az: yalnız düğme/çizgi renk geçişi (120 ms). `prefers-reduced-motion`
-zaten global.
+- Türkçe, sade cümle düzeni. Ekran başlıkları bir işi anlatır, süs değildir.
+- Her dize `state`/`project` içinden gelir; uydurma veri yok. Örnek metin gerekiyorsa
+  var olan alanı kullan.
+- Standart eylemler: "Yeni proje", "Duraklat", "Sürdür", "Proje ayarları", "Gönder".
+- Emoji yok. İkon yalnız `lucide-react` (16–18 px, `strokeWidth={1.8}`).
 
 ## Sınırlar
 
-- Ajan yalnız kendi görünüm dosyasına yazar. `src/styles/*`, `src/api/*`, `src/App.tsx`,
-  `src/components/**`, `src/config/**` dokunulmaz.
-- `npm install`, `npm run dev`, `npm run build` çalıştırılmaz. `npm run typecheck` serbesttir.
-- Git komutu yok.
+- Ajan yalnız kendi dosyasına yazar. `src/styles/*`, `src/api/*`, `src/App.tsx`,
+  `src/components/layout/*`, `src/views/WorkspaceView.tsx` dokunulmaz.
+- `npm install`, `npm run dev`, `npm run build` çalıştırılmaz. `npm run typecheck` serbest.
+- Git komutu yok. Türkçe dışında metin yok.

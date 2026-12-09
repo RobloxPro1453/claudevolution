@@ -1,38 +1,32 @@
 import { useEffect, useState } from "react";
 import { client } from "./api/client";
-import type { Snapshot, Toast, ViewId } from "./api/types";
+import type { State, Toast } from "./api/types";
 import { AppShell } from "./components/layout/AppShell";
 import { ToastHost } from "./components/common/ToastHost";
-import { Sheet } from "./components/common/Sheet";
-import { viewById } from "./config/viewsRegistry";
-
-const VIEW_IDS: ViewId[] = ["today", "brief", "task", "fleet", "settings"];
-
-function initialView(): ViewId {
-  const requested = new URLSearchParams(window.location.search).get("v");
-  return requested && VIEW_IDS.includes(requested as ViewId) ? (requested as ViewId) : "today";
-}
+import { WorkspaceView } from "./views/WorkspaceView";
+import { NewProjectWizard } from "./views/NewProjectView";
 
 export default function App() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<ViewId>(initialView);
+  const [wizardOpen, setWizardOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("open") === "new",
+  );
+  const [chatOpen, setChatOpen] = useState(true);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const toast = (text: string, undo = false) => {
+  const toast = (text: string) => {
     const id = `t-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    setToasts((all) => [...all, { id, text, undo }]);
-    window.setTimeout(
-      () => setToasts((all) => all.filter((t) => t.id !== id)),
-      undo ? 8000 : 4200,
-    );
+    setToasts((all) => [...all, { id, text }]);
+    window.setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), 4200);
   };
 
   const load = async () => {
     try {
       setError(null);
-      const next = await client.getSnapshot();
-      setSnapshot(next);
+      const wanted = new URLSearchParams(window.location.search).get("p");
+      const fresh = await client.getState();
+      setState(wanted ? await client.selectProject(wanted) : fresh);
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     }
@@ -42,63 +36,66 @@ export default function App() {
     void load();
   }, []);
 
-  const apply = async (promise: Promise<Snapshot>) => {
-    try {
-      setSnapshot(await promise);
-    } catch (e) {
-      toast(String((e as Error)?.message ?? e));
-    }
-  };
-
   if (error) {
     return (
-      <div className="page">
-        <Sheet index="00" kicker="Hata">
-          <h1 className="page-title">Ofis açılamadı.</h1>
-          <p className="page-lede">{error}</p>
-          <div className="btn-row" style={{ marginTop: 24 }}>
-            <button className="btn btn--primary" onClick={() => void load()}>
-              Yeniden dene
-            </button>
-          </div>
-        </Sheet>
+      <div className="boot">
+        <div className="boot-card">
+          <div className="boot-title">Ofis açılamadı</div>
+          <div className="boot-text">{error}</div>
+          <button className="btn" onClick={() => void load()}>
+            Yeniden dene
+          </button>
+        </div>
       </div>
     );
   }
 
-  if (!snapshot) {
+  if (!state) {
     return (
-      <div className="page">
-        <Sheet index="00" kicker="Yükleniyor">
-          <h1 className="page-title">Ofis hazırlanıyor.</h1>
-          <p className="page-lede">Projeler, motorlar ve bekleyen kararlar okunuyor.</p>
-        </Sheet>
+      <div className="boot">
+        <div className="boot-card">
+          <span className="spinner" aria-hidden="true" />
+          <div className="boot-title">Ofis hazırlanıyor</div>
+          <div className="boot-text">Projeler, ajanlar ve bekleyen kararlar okunuyor.</div>
+        </div>
       </div>
     );
   }
-
-  const Current = viewById(view).component;
 
   return (
     <>
       <AppShell
-        snapshot={snapshot}
-        activeView={view}
-        onNavigate={setView}
-        onSelectProject={(id) => void apply(client.selectProject(id))}
+        state={state}
+        onSelectProject={(id) => {
+          void client.selectProject(id).then(setState);
+        }}
+        onNewProject={() => setWizardOpen(true)}
       >
-        <Current
-          snapshot={snapshot}
-          onSnapshot={setSnapshot}
-          navigate={setView}
+        <WorkspaceView
+          state={state}
+          onState={setState}
           toast={toast}
+          chatOpen={chatOpen}
+          toggleChat={() => setChatOpen((open) => !open)}
         />
       </AppShell>
+
+      {wizardOpen ? (
+        <NewProjectWizard
+          engines={state.engines}
+          onClose={() => setWizardOpen(false)}
+          onCreate={async (input) => {
+            const fresh = await client.createProject(input);
+            setState(fresh);
+            setWizardOpen(false);
+            toast(`${input.name} başladı; Mirza planı kuruyor.`);
+          }}
+        />
+      ) : null}
 
       <ToastHost
         toasts={toasts}
         onDismiss={(id) => setToasts((all) => all.filter((t) => t.id !== id))}
-        onUndo={() => void apply(client.undoSen())}
       />
     </>
   );

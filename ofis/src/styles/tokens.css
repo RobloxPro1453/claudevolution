@@ -1,22 +1,41 @@
-/* Swiss: beyaz/nötr yüzey, tek sans ailesi, tek vurgu, 1 px saç teli kurallar. */
+/* Ofis — koyu cam (glassmorphism) tasarım değişkenleri. */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  --paper: #f7f7f8;
-  --surface: #ffffff;
-  --ink: #111112;
-  --ink-2: #46464c;
-  --ink-3: #66666e;
-  --rule: #dcdcdf;
-  --rule-2: #b6b6bc;
-  --accent: #e4002b;
-  --accent-wash: #fdf0f2;
+  --bg: #07080c;
+  --glass: rgba(255, 255, 255, 0.05);
+  --glass-strong: rgba(255, 255, 255, 0.085);
+  --glass-deep: rgba(10, 12, 20, 0.55);
+  --stroke: rgba(255, 255, 255, 0.1);
+  --stroke-2: rgba(255, 255, 255, 0.17);
 
-  --header: 56px;
-  --rail: 208px;
-  --measure: 880px;
+  --text: #eef1f7;
+  --text-2: rgba(238, 241, 247, 0.66);
+  --text-3: rgba(238, 241, 247, 0.52);
 
-  --font: "Helvetica Neue", "Segoe UI", "Segoe UI Variable", Arial, sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --accent: #8b7cff;
+  --accent-2: #45d6e8;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+
+  --radius-sm: 12px;
+  --radius: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+
+  --blur: 24px;
+  --shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.7);
+  --shadow-soft: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --sidebar: 272px;
+  --chat: 348px;
+
+  --font:
+    "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "Cascadia Mono", Consolas, monospace;
 }

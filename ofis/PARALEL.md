@@ -1,19 +1,20 @@
 # Paralel çalışma notu
 
-Bu turda arayüz `evrim/ofis-swiss` dalında, dört paralel ajan ve tek orkestratörle yazıldı.
+Bu tur `evrim/ofis-swiss` dalında, dört paralel ajan ve tek orkestratörle yazıldı; arayüz
+Swiss'ten koyu cam (glassmorphism) yönüne çevrildi.
 
 ## Dosya sahipliği
 
 | Kim | Yalnız yazdığı |
 |---|---|
-| Orkestratör | `src/api/*`, `src/styles/*`, `src/App.tsx`, `src/components/**`, `src/config/**`, `src/views/TodayView.tsx`, `DESIGN.md` |
-| Ajan 1 | `src/views/BriefView.tsx` |
-| Ajan 2 | `src/views/TaskView.tsx` |
-| Ajan 3 | `src/views/FleetView.tsx` |
-| Ajan 4 | `src/views/SettingsView.tsx` |
+| Orkestratör | `src/api/*`, `src/styles/*`, `src/App.tsx`, `src/components/layout/*`, `src/views/WorkspaceView.tsx`, `src/components/common/*`, `DESIGN.md` |
+| Ajan 1 | `src/components/office/OfficeFloor.tsx` |
+| Ajan 2 | `src/components/chat/ChatPanel.tsx` |
+| Ajan 3 | `src/views/NewProjectView.tsx` |
+| Ajan 4 | `src/components/settings/ProjectSettings.tsx` |
 
-Ortak dosyalar önce bitti ve donduruldu; ajanlar `app.css`'e, tiplere ve istemciye dokunmadı.
-Böylece çakışma olmadı, birleştirme tek elden yapıldı.
+Ortak dosyalar (tipler, istemci, stil, kabuk) önce bitti ve donduruldu; ajanlar bunlara
+dokunmadı. Böylece çakışma olmadı, birleştirme ve rötuş tek elden yapıldı.
 
 ## Doğrulama
 
@@ -24,6 +25,7 @@ npm.cmd run build
 cd src-tauri; cargo build
 ```
 
-Ayrıca uygulama tarayıcıda açılıp Lighthouse ile denetlendi: erişilebilirlik 100, en iyi
-uygulamalar 100, konsol hatası yok. Renk/gölge/yarıçap denetimi: yalnız beş renk, sıfır gölge,
-sıfır gradyan, sıfır yuvarlama.
+Tarayıcıda Lighthouse: erişilebilirlik 100, en iyi uygulamalar 100, konsol hatası yok.
+Üretim önizlemesi (`vite preview`) ayrı portta açılıp akışlar denendi: proje seçme, mesaj yazma,
+yeni proje sihirbazı (5 adım), ayarlar paneli, beklemedeki projeye cevap verince çalışmaya dönme,
+biten projede geniş özet sohbeti.

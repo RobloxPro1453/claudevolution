@@ -1,398 +1,359 @@
 import type {
-  ActivityEvent,
-  ArchiveEntry,
-  BriefState,
-  Engine,
+  Agent,
+  Attachment,
+  ChatMessage,
+  NewProjectInput,
   OfficeApi,
   Project,
-  Quota,
-  Settings,
-  Snapshot,
-  Task,
-  Verdict,
+  ProjectEvent,
+  ProjectSettings,
+  State,
 } from "./types";
 
-/** Demo verisi tek yerde durur; gerçek motor bağlanınca yalnız client.ts değişir. */
+/** Demo verisi: tek yerde durur, gerçek motor bağlanınca yalnız client.ts değişir. */
 
-const wait = (ms = 180) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const wait = (ms = 220) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+const now = (): string => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+const uid = (p = "id"): string => `${p}-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+
+const defaultSettings: ProjectSettings = {
+  autonomy: "otomatik",
+  engine: "claude",
+  quotaPolicy: "wait",
+  notifyDone: true,
+  notifyBlocked: true,
+  keepAwake: true,
+};
+
+const agents = {
+  kasa: [
+    {
+      id: "a-mirza",
+      name: "Mirza",
+      role: "Başmimar",
+      engine: "Claude Code",
+      status: "thinking",
+      task: "Teslim planını ve açık kararları güncelliyor",
+      progress: 46,
+      tone: "violet",
+      x: 50,
+      y: 15,
+      lead: true,
+    },
+    {
+      id: "a-deniz",
+      name: "Deniz",
+      role: "Kod",
+      engine: "Claude Code",
+      status: "working",
+      task: "Fatura kalemine KDV oranı seçicisini bağlıyor",
+      progress: 72,
+      tone: "cyan",
+      x: 28,
+      y: 48,
+    },
+    {
+      id: "a-ada",
+      name: "Ada",
+      role: "Test",
+      engine: "Codex",
+      status: "working",
+      task: "Fatura ve ödeme testlerini genişletiyor",
+      progress: 51,
+      tone: "green",
+      x: 28,
+      y: 83,
+    },
+    {
+      id: "a-efe",
+      name: "Efe",
+      role: "Arayüz",
+      engine: "Antigravity",
+      status: "waiting",
+      task: "Sırada: para birimi seçici ve boş durum ekranı",
+      progress: 24,
+      tone: "amber",
+      x: 72,
+      y: 83,
+    },
+    {
+      id: "a-can",
+      name: "Can",
+      role: "İnceleme",
+      engine: "OpenCode",
+      status: "working",
+      task: "Ödeme hatırlatma diff'ini okuyor",
+      progress: 33,
+      tone: "pink",
+      x: 72,
+      y: 48,
+    },
+  ] as Agent[],
+  yordam: [
+    {
+      id: "b-mirza",
+      name: "Mirza",
+      role: "Başmimar",
+      engine: "Claude Code",
+      status: "waiting",
+      task: "Sana bir soru sordu: üç çift bağlantı hangi hedefe gitsin?",
+      progress: 42,
+      tone: "violet",
+      x: 50,
+      y: 15,
+      lead: true,
+    },
+    {
+      id: "b-deniz",
+      name: "Deniz",
+      role: "Kod",
+      engine: "Codex",
+      status: "idle",
+      task: "Yönlendirme tablosunu bekliyor",
+      progress: 18,
+      tone: "cyan",
+      x: 30,
+      y: 52,
+    },
+    {
+      id: "b-ada",
+      name: "Ada",
+      role: "Test",
+      engine: "Codex",
+      status: "idle",
+      task: "Bağlantı taraması hazır, kuyrukta",
+      progress: 30,
+      tone: "green",
+      x: 50,
+      y: 83,
+    },
+    {
+      id: "b-efe",
+      name: "Efe",
+      role: "Arayüz",
+      engine: "Antigravity",
+      status: "waiting",
+      task: "404 sayfası taslağı onay bekliyor",
+      progress: 55,
+      tone: "amber",
+      x: 70,
+      y: 52,
+    },
+  ] as Agent[],
+  saha: [
+    {
+      id: "c-mirza",
+      name: "Mirza",
+      role: "Başmimar",
+      engine: "Claude Code",
+      status: "idle",
+      task: "Özet yazıldı, proje arşivde",
+      progress: 100,
+      tone: "violet",
+      x: 50,
+      y: 15,
+      lead: true,
+    },
+    {
+      id: "c-deniz",
+      name: "Deniz",
+      role: "Kod",
+      engine: "Codex",
+      status: "idle",
+      task: "İş emri listesi ve imza akışı",
+      progress: 100,
+      tone: "cyan",
+      x: 30,
+      y: 52,
+    },
+    {
+      id: "c-ada",
+      name: "Ada",
+      role: "Test",
+      engine: "Codex",
+      status: "idle",
+      task: "34 test, hepsi geçti",
+      progress: 100,
+      tone: "green",
+      x: 50,
+      y: 83,
+    },
+    {
+      id: "c-efe",
+      name: "Efe",
+      role: "Arayüz",
+      engine: "Antigravity",
+      status: "idle",
+      task: "Saha formu tek elle kullanılabilir",
+      progress: 100,
+      tone: "amber",
+      x: 70,
+      y: 52,
+    },
+  ] as Agent[],
+};
+
+const kasaChat: ChatMessage[] = [
+  {
+    id: "k1",
+    from: "architect",
+    text: "Kasa açıldı. Bugünün sırası: KDV oranı seçimi, ödeme hatırlatması, CSV dışa aktarma. İlk ikisi bitince seni durdurmadan ilerliyorum.",
+    at: "09:12",
+  },
+  {
+    id: "k2",
+    from: "user",
+    text: "Hatırlatma e-postasında ikinci ton fazla sert olmasın, müşteriyi korkutmasın.",
+    at: "09:20",
+  },
+  {
+    id: "k3",
+    from: "architect",
+    text: "Not aldım. “Gecikti” tonunu “yeni bir ödeme tarihi belirleyebiliriz” diye yumuşattım; metinler görev notunda duruyor.",
+    at: "09:21",
+  },
+  {
+    id: "k4",
+    from: "architect",
+    text: "Efe para birimi seçicide bekliyor, Deniz'in işi bitince sıraya girecek. Bu arada Ada testleri genişletiyor.",
+    at: "10:02",
+  },
+];
+
+const yordamChat: ChatMessage[] = [
+  {
+    id: "y1",
+    from: "architect",
+    text: "42 eski bağlantıyı yeni yapıya eşledim. Üçü iki ayrı hedefe gidiyor: /eski/yardim, /eski/yardim/sss ve /eski/destek.",
+    at: "09:48",
+  },
+  {
+    id: "y2",
+    from: "architect",
+    text: "Hangisine yönlendireyim? “Hepsi /destek” dersen üçünü de oraya alır, kalan 39'a dokunmam.",
+    at: "09:49",
+  },
+];
+
+const sahaChat: ChatMessage[] = [
+  {
+    id: "s1",
+    from: "architect",
+    text: "Saha bitti. İş emri listesi, tek elle imza akışı ve çevrimdışı kuyruk çalışıyor. Tip denetimi temiz, 34 testin tamamı geçti.",
+    at: "Dün 17:40",
+  },
+  {
+    id: "s2",
+    from: "architect",
+    text: "İlk sürümde olmayan tek şey harita görünümü. Onu sonraki tura bıraktım, brief'e not düştüm.",
+    at: "Dün 17:41",
+  },
+  {
+    id: "s3",
+    from: "user",
+    text: "Harita sonraki tura kalsın, iyi iş.",
+    at: "Dün 18:02",
+  },
+  {
+    id: "s4",
+    from: "architect",
+    text: "Aldım. Proje arşivde; devam etmek istersen buraya yazman yeter, kaldığımız yerden açarım.",
+    at: "Dün 18:03",
+  },
+];
+
+const kasaEvents: ProjectEvent[] = [
+  { id: "e1", at: "10:32", text: "Deniz: KDV seçici bağlandı, test bekliyor", tone: "info" },
+  { id: "e2", at: "10:14", text: "Ada: 6 yeni fatura testi eklendi", tone: "ok" },
+  { id: "e3", at: "09:58", text: "Can: ödeme hatırlatma diff'i incelendi, 1 not", tone: "info" },
+  { id: "e4", at: "09:41", text: "Mirza: yarınki teslim için iki karar çıkardı", tone: "warn" },
+];
+
+const yordamEvents: ProjectEvent[] = [
+  { id: "f1", at: "09:49", text: "Mirza senden karar bekliyor: üç bağlantı", tone: "warn" },
+  { id: "f2", at: "09:31", text: "Ada: 42 bağlantının taraması bitti", tone: "ok" },
+];
 
 const projects: Project[] = [
   {
     id: "kasa",
     name: "Kasa",
-    path: "~/code/kasa",
+    path: "~/projeler/kasa",
     phase: "running",
-    openDecisions: 0,
-    lastActivity: "12 dk önce",
+    progress: 64,
+    days: 3,
+    agents: clone(agents.kasa),
+    chat: clone(kasaChat),
+    settings: { ...defaultSettings },
+    events: clone(kasaEvents),
   },
   {
     id: "yordam",
     name: "Yordam",
-    path: "~/code/yordam",
-    phase: "running",
-    openDecisions: 0,
-    lastActivity: "1 saat önce",
+    path: "~/projeler/yordam",
+    phase: "waiting",
+    progress: 31,
+    days: 2,
+    agents: clone(agents.yordam),
+    chat: clone(yordamChat),
+    settings: { ...defaultSettings, engine: "codex", quotaPolicy: "api" },
+    events: clone(yordamEvents),
   },
   {
     id: "saha",
     name: "Saha",
-    path: "~/code/saha",
-    phase: "brief",
-    openDecisions: 0,
-    lastActivity: "dün",
+    path: "~/projeler/saha",
+    phase: "done",
+    progress: 100,
+    days: 12,
+    agents: clone(agents.saha),
+    chat: clone(sahaChat),
+    settings: { ...defaultSettings, engine: "codex" },
+    events: [
+      { id: "g1", at: "Dün 17:40", text: "Proje tamamlandı, 34 test geçti", tone: "ok" },
+      { id: "g2", at: "Dün 16:22", text: "Çevrimdışı kuyruk son kez denendi", tone: "ok" },
+    ],
   },
 ];
 
-const engines: Engine[] = [
-  {
-    id: "claude",
-    name: "Claude Code",
-    vendor: "Anthropic",
-    status: "working",
-    taskTitle: "Fatura kalemlerinde KDV oranı seçimi",
-    quotaFive: 62,
-    quotaWeek: 41,
-    quotaReset: "14:20",
-    spendToday: 2.4,
-  },
-  {
-    id: "codex",
-    name: "Codex",
-    vendor: "OpenAI",
-    status: "idle",
-    quotaFive: 18,
-    quotaWeek: 12,
-    quotaReset: "13:05",
-    spendToday: 0.6,
-  },
-  {
-    id: "antigravity",
-    name: "Antigravity",
-    vendor: "Google",
-    status: "waiting",
-    taskTitle: "Eski bağlantıları yönlendir",
-    quotaFive: 98,
-    quotaWeek: 94,
-    quotaReset: "16:00",
-    spendToday: 0,
-  },
-  {
-    id: "opencode",
-    name: "OpenCode",
-    vendor: "Açık kaynak",
-    status: "paused",
-    quotaFive: 0,
-    quotaWeek: 0,
-    quotaReset: "—",
-    spendToday: 0,
-  },
-];
-
-const tasks: Task[] = [
-  {
-    id: "T-105",
-    projectId: "kasa",
-    title: "Ödeme hatırlatma e-postası",
-    status: "review",
-    engineId: "claude",
-    summary:
-      "Gecikme gününe göre üç ton seçen hatırlatma üretildi. Kapanmış faturalar artık mektup almıyor; testler 6/6 geçti.",
-    requestedAt: "09:41",
-    checks: [
-      { label: "Tip denetimi", ok: true },
-      { label: "Birim testleri (6/6)", ok: true },
-      { label: "Metinlerin Türkçesi", ok: true },
-    ],
-    comments: [
-      {
-        id: "c1",
-        author: "Sen",
-        text: "Gecikmiş fatura için “son uyarı” ifadesi fazla sert; ikinci tonu yumuşat.",
-        at: "dün 17:20",
-      },
-    ],
-    files: [
-      {
-        path: "src/mail/reminders.ts",
-        additions: 18,
-        deletions: 5,
-        lines: [
-          { kind: "context", text: "import type { Invoice } from \"../billing/types\";" },
-          { kind: "context", text: "import { daysUntil } from \"../time\";" },
-          { kind: "del", text: "export function buildReminder(invoice: Invoice): Mail {" },
-          { kind: "del", text: "  return {" },
-          { kind: "del", text: "    to: invoice.customer.email," },
-          { kind: "del", text: "    body: \"Ödemeniz gecikti.\"" },
-          { kind: "del", text: "  };" },
-          { kind: "add", text: "type Tone = \"late\" | \"soon\" | \"calm\";" },
-          { kind: "add", text: "" },
-          { kind: "add", text: "const subjects: Record<Tone, (i: Invoice) => string> = {" },
-          { kind: "add", text: "  late: (i) => `Fatura ${i.no} hâlâ ödenmedi`," },
-          { kind: "add", text: "  soon: (i) => `Fatura ${i.no} üç gün içinde`," },
-          { kind: "add", text: "  calm: (i) => `Fatura ${i.no} hatırlatması`" },
-          { kind: "add", text: "};" },
-          { kind: "add", text: "" },
-          { kind: "add", text: "export function buildReminder(invoice: Invoice): Mail {" },
-          { kind: "add", text: "  const due = daysUntil(invoice.dueDate);" },
-          { kind: "add", text: "  const tone: Tone = due < 0 ? \"late\" : due <= 3 ? \"soon\" : \"calm\";" },
-          { kind: "add", text: "  return { to: invoice.customer.email, subject: subjects[tone](invoice), body: bodyFor(tone, invoice) };" },
-          { kind: "add", text: "}" },
-        ],
-      },
-      {
-        path: "src/mail/copy.ts",
-        additions: 9,
-        deletions: 0,
-        lines: [
-          { kind: "add", text: "export function bodyFor(tone: Tone, invoice: Invoice): string {" },
-          { kind: "add", text: "  if (tone === \"late\") return `Fatura ${invoice.no} için yeni bir ödeme tarihi belirleyebiliriz.`;" },
-          { kind: "add", text: "  if (tone === \"soon\") return `Fatura ${invoice.no} bu hafta içinde ödenebilir.`;" },
-          { kind: "add", text: "  return `Fatura ${invoice.no} bilginize.`;" },
-          { kind: "add", text: "}" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "T-108",
-    projectId: "yordam",
-    title: "Eski bağlantıları yeni adreslere yönlendir",
-    status: "review",
-    engineId: "antigravity",
-    summary:
-      "42 eski bağlantı yeni yapıya eşlendi. Üç tanesi birden çok hedefe gittiği için tabloda işaretli; yönlendirme kuralı sıraya göre çalışıyor.",
-    requestedAt: "10:12",
-    checks: [
-      { label: "Bağlantı taraması (42/42)", ok: true },
-      { label: "Çift hedef kontrolü", ok: false },
-    ],
-    comments: [],
-    files: [
-      {
-        path: "src/routing/redirects.ts",
-        additions: 26,
-        deletions: 2,
-        lines: [
-          { kind: "context", text: "export const redirects: Record<string, string> = {" },
-          { kind: "del", text: "  \"/eski/giris\": \"/giris\"," },
-          { kind: "add", text: "  \"/eski/giris\": \"/giris\"," },
-          { kind: "add", text: "  \"/eski/belge/:id\": \"/belgeler/:id\"," },
-          { kind: "add", text: "  \"/eski/ayar\": \"/ayarlar\"," },
-          { kind: "add", text: "  \"/eski/ekip\": \"/ekip\"," },
-          { kind: "add", text: "  \"/eski/yardim\": \"/destek\"," },
-          { kind: "add", text: "  \"/eski/yardim/sss\": \"/destek\"," },
-          { kind: "context", text: "};" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "T-104",
-    projectId: "kasa",
-    title: "Fatura kalemlerinde KDV oranı seçimi",
-    status: "running",
-    engineId: "claude",
-    summary: "Kalem satırına oran seçici ekleniyor; %20, %10 ve %1 arasında geçiş yapılacak.",
-    requestedAt: "11:02",
-    checks: [],
-    comments: [],
-    files: [],
-  },
-  {
-    id: "T-103",
-    projectId: "kasa",
-    title: "Ayarlar ekranında para birimi",
-    status: "done",
-    engineId: "codex",
-    summary: "TRY, USD ve EUR arasında seçim; seçim fatura toplamlarına anında yansıyor.",
-    requestedAt: "08:05",
-    checks: [{ label: "Birim testleri (9/9)", ok: true }],
-    comments: [],
-    files: [],
-  },
-  {
-    id: "T-106",
-    projectId: "kasa",
-    title: "CSV dışa aktarma",
-    status: "done",
-    engineId: "claude",
-    summary: "Müşteri listesi, fatura listesi ve kalem dökümü ayrı sayfalar hâlinde indirilebiliyor.",
-    requestedAt: "dün 16:40",
-    checks: [{ label: "Birim testleri (4/4)", ok: true }],
-    comments: [],
-    files: [],
-  },
-  {
-    id: "T-107",
-    projectId: "saha",
-    title: "Saha formu: çevrimdışı kuyruk",
-    status: "queued",
-    summary: "Brief kilitlenince ilk sıraya girecek.",
-    requestedAt: "—",
-    checks: [],
-    comments: [],
-    files: [],
-  },
-];
-
-const brief: BriefState = {
-  projectId: "saha",
-  step: 2,
-  mode: "new",
-  locked: false,
-  questions: [
-    {
-      id: "q1",
-      text: "Bu uygulamayı gün içinde kim açacak?",
-      answer: "teknisyen",
-      options: [
-        { id: "teknisyen", label: "Sahadaki teknisyen", note: "Tek elle, eldivenle, güneş altında" },
-        { id: "ofis", label: "Ofisteki koordinatör", note: "Müşteri kaydını takip eden kişi" },
-        { id: "ikisi", label: "İkisi de aynı ekrandan" },
-      ],
-    },
-    {
-      id: "q2",
-      text: "Teknisyen için iş ne zaman “bitti” sayılır?",
-      options: [
-        { id: "imza", label: "Müşteri imzayı attığında", note: "Fotoğraflar sonradan eklenebilir" },
-        { id: "foto", label: "Son fotoğraf yüklendiğinde" },
-        { id: "gonder", label: "Form ofise gönderildiğinde" },
-      ],
-    },
-    {
-      id: "q3",
-      text: "Bağlantı kesilince ne olsun?",
-      options: [
-        { id: "kuyruk", label: "Kayıt kuyruğa girsin, ekran devam etsin", note: "Bağlantı gelince kendiliğinden gönderilir" },
-        { id: "hata", label: "Kırmızı uyarı çıksın, kayıt beklesin" },
-      ],
-    },
-  ],
-  scope: [
-    { id: "s1", label: "İş emri listesi", note: "Bugünün işleri, en yakın önce", selected: true },
-    { id: "s2", label: "İş emri detayı", note: "Müşteri, adres, yapılacaklar", selected: true },
-    { id: "s3", label: "Fotoğraf ekleme", note: "Kamera ve galeri", selected: true },
-    { id: "s4", label: "Müşteri imzası", note: "Parmakla, ekranda", selected: true },
-    { id: "s5", label: "Çevrimdışı kuyruk", note: "Bağlantı kesilince kayıt beklemez", selected: false },
-    { id: "s6", label: "Harita üzerinde işler", selected: false },
-    { id: "s7", label: "Gün sonu özeti bildirimi", selected: false },
-  ],
-};
-
-const events: ActivityEvent[] = [
-  {
-    id: "e5",
-    at: "11:03",
-    text: "Saha için üç soruluk brief hazır",
-    projectId: "saha",
-    kind: "note",
-  },
-  {
-    id: "e4",
-    at: "10:12",
-    text: "Yordam: 42 bağlantı yönlendirmesi onaya sunuldu",
-    projectId: "yordam",
-    kind: "review",
-  },
-  {
-    id: "e3",
-    at: "09:41",
-    text: "Kasa: ödeme hatırlatma e-postası onaya sunuldu",
-    projectId: "kasa",
-    kind: "review",
-  },
-  {
-    id: "e2",
-    at: "08:05",
-    text: "Kasa: CSV dışa aktarma tamamlandı",
-    projectId: "kasa",
-    kind: "done",
-  },
-  {
-    id: "e1",
-    at: "07:50",
-    text: "Claude Code güne KDV oranı göreviyle başladı",
-    projectId: "kasa",
-    kind: "start",
-  },
-];
-
-const quota: Quota = {
-  five: 62,
-  week: 41,
-  fiveReset: "14:20",
-  weekReset: "Cuma 09:00",
-  spendToday: 2.4,
-  dailyCap: 5,
-};
-
-const settings: Settings = {
-  quotaPolicy: "wait",
-  notifyOnDone: true,
-  keepAwake: true,
-};
-
-const archive: ArchiveEntry[] = [
-  { id: "a3", at: "Dün 18:20", title: "Kota politikası “bekle” oldu", note: "Haftalık kota %80'i geçince yeni iş başlatılmıyor." },
-  { id: "a2", at: "Dün 15:02", title: "Ayarlar testi Codex'e devredildi", note: "Claude kotası %90'daydı." },
-  { id: "a1", at: "8 Aralık", title: "v1.0.33 yayınlandı", note: "Ölçüm takımı 12/12 geçti." },
-];
-
-const state: Snapshot = {
-  appName: "Akıllı Ofis",
-  folio: 147,
-  today: "9 Aralık 2026, Salı",
+const state: State = {
+  user: { name: "Yasin", initials: "Y" },
   projects: clone(projects),
   activeProjectId: "kasa",
-  engines: clone(engines),
-  tasks: clone(tasks),
-  brief: clone(brief),
-  events: clone(events),
-  quota: { ...quota },
-  settings: { ...settings },
-  archive: clone(archive),
-  selectedTaskId: "T-105",
+  engines: [
+    { id: "claude", name: "Claude Code", vendor: "Anthropic" },
+    { id: "codex", name: "Codex", vendor: "OpenAI" },
+    { id: "antigravity", name: "Antigravity", vendor: "Google" },
+    { id: "opencode", name: "OpenCode", vendor: "Açık kaynak" },
+  ],
+  quota: { five: 62, week: 41, spendToday: 2.4, dailyCap: 5 },
 };
 
-let lastSnapshot: Snapshot | null = null;
-
-function stamp(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-function countDecisions(): void {
-  for (const project of state.projects) {
-    project.openDecisions = state.tasks.filter(
-      (t) => t.projectId === project.id && t.status === "review",
-    ).length;
-  }
-}
-
-function pushEvent(text: string, projectId: string, kind: ActivityEvent["kind"]): void {
-  state.events = [{ id: `e-${Date.now()}`, at: stamp(), text, projectId, kind }, ...state.events].slice(0, 8);
-}
-
-function snapshot(): Snapshot {
-  countDecisions();
+function snapshot(): State {
   return clone(state);
 }
 
-function remember(): void {
-  lastSnapshot = clone(state);
+function active(): Project | undefined {
+  return state.projects.find((p) => p.id === state.activeProjectId);
 }
 
-/** Onay/red sonrası kuyruğun bir sonraki maddesine geçmek için kullanılır. */
-function findNextReview(excludeId: string): string | null {
-  const next = state.tasks.find((t) => t.status === "review" && t.id !== excludeId);
-  return next ? next.id : null;
+function pushChat(project: Project, message: ChatMessage): void {
+  project.chat.push(message);
+}
+
+function pushEvent(project: Project, text: string, tone: ProjectEvent["tone"]): void {
+  project.events.unshift({ id: uid("e"), at: now(), text, tone });
 }
 
 export const mockClient: OfficeApi = {
-  async getSnapshot() {
-    await wait(220);
+  async getState() {
+    await wait(320);
     return snapshot();
   },
 
@@ -402,134 +363,161 @@ export const mockClient: OfficeApi = {
     return snapshot();
   },
 
-  async answerQuestion(questionId, optionId) {
-    await wait(120);
-    const q = state.brief?.questions.find((item) => item.id === questionId);
-    if (q) q.answer = optionId;
-    if (state.brief && state.brief.questions.every((item) => item.answer) && !state.brief.locked) {
-      state.brief.step = 3;
-    }
-    return snapshot();
-  },
-
-  async toggleScope(itemId) {
-    await wait(80);
-    const item = state.brief?.scope.find((s) => s.id === itemId);
-    if (item) item.selected = !item.selected;
-    return snapshot();
-  },
-
-  async lockBrief() {
-    await wait(260);
-    if (!state.brief) return snapshot();
-    remember();
-    state.brief.locked = true;
-    const project = state.projects.find((p) => p.id === state.brief?.projectId);
-    if (project) {
-      project.phase = "running";
-      project.lastActivity = "şimdi";
-    }
-    state.tasks = state.tasks.map((t) =>
-      t.projectId === state.brief?.projectId && t.status === "queued"
-        ? { ...t, status: "running", engineId: "codex", requestedAt: stamp() }
-        : t,
-    );
-    const engine = state.engines.find((e) => e.id === "codex");
-    if (engine) {
-      engine.status = "working";
-      engine.taskTitle = "Saha formu: çevrimdışı kuyruk";
-    }
-    pushEvent("Saha brief'i kilitlendi, ilk görev Codex'e verildi", "saha", "start");
-    return snapshot();
-  },
-
-  async openTask(taskId) {
-    await wait(70);
-    state.selectedTaskId = taskId;
-    return snapshot();
-  },
-
-  async reviewTask(taskId, verdict: Verdict, comment) {
-    await wait(200);
-    remember();
-    const task = state.tasks.find((t) => t.id === taskId);
-    if (!task) return snapshot();
-    task.status = verdict === "approve" ? "done" : "rejected";
-    if (comment && comment.trim()) {
-      task.comments = [
-        ...task.comments,
-        { id: `c-${Date.now()}`, author: "Sen", text: comment.trim(), at: stamp() },
-      ];
-    }
-    if (verdict === "approve") {
-      pushEvent(`${task.title} onaylandı`, task.projectId, "done");
-      const project = state.projects.find((p) => p.id === task.projectId);
-      if (project) project.lastActivity = "şimdi";
-      const engine = state.engines.find((e) => e.id === task.engineId);
-      if (engine && engine.status === "waiting") engine.status = "idle";
-    } else {
-      pushEvent(`${task.title} reddedildi, not eklendi`, task.projectId, "review");
-    }
-    const next = findNextReview(taskId);
-    if (next) state.selectedTaskId = next;
-    return snapshot();
-  },
-
-  async setEngineStatus(engineId, status) {
-    await wait(140);
-    const engine = state.engines.find((e) => e.id === engineId);
-    if (!engine) return snapshot();
-    const turnOff = status === "pause";
-    engine.status = turnOff ? "paused" : engine.quotaWeek > 90 ? "waiting" : "idle";
-    if (turnOff) engine.taskTitle = undefined;
-    pushEvent(
-      `${engine.name} ${turnOff ? "duraklatıldı" : "çalışmaya hazır"}`,
-      state.activeProjectId,
-      "note",
-    );
-    return snapshot();
-  },
-
-  async updateSettings(patch) {
-    await wait(120);
-    Object.assign(state.settings, patch);
-    return snapshot();
-  },
-
-  async undoSen() {
-    await wait(120);
-    if (lastSnapshot) {
-      Object.assign(state, clone(lastSnapshot));
-      lastSnapshot = null;
-    }
-    return snapshot();
-  },
-
-  async startProject(name, mode) {
-    await wait(200);
-    remember();
-    const id = `p-${Date.now()}`;
-    state.projects = [
-      ...state.projects,
-      {
-        id,
-        name,
-        path: `~/code/${name.toLowerCase().replace(/\s+/g, "-")}`,
-        phase: "brief",
-        openDecisions: 0,
-        lastActivity: "şimdi",
-      },
-    ];
-    state.activeProjectId = id;
-    state.brief = {
-      ...clone(brief),
-      projectId: id,
-      step: mode === "new" ? 1 : 2,
-      mode,
-      locked: false,
-      questions: clone(brief.questions).map((q, i) => (i === 0 && mode === "adopt" ? { ...q, answer: undefined } : q)),
+  async createProject(input: NewProjectInput) {
+    await wait(420);
+    const chosen = Object.values(input.answers);
+    const project: Project = {
+      id: uid("p"),
+      name: input.name.trim(),
+      path: input.path.trim() || `~/projeler/${input.name.trim().toLowerCase()}`,
+      phase: "running",
+      progress: 4,
+      days: 0,
+      agents: [
+        {
+          id: uid("a"),
+          name: "Mirza",
+          role: "Başmimar",
+          engine: "Claude Code",
+          status: "thinking",
+          task: "Kapsamı üç işe böldü, sırayı kuruyor",
+          progress: 12,
+          tone: "violet",
+          x: 50,
+          y: 15,
+          lead: true,
+        },
+        {
+          id: uid("a"),
+          name: "Deniz",
+          role: "Kod",
+          engine: "Codex",
+          status: "working",
+          task: "İlk dilimi yazıyor",
+          progress: 20,
+          tone: "cyan",
+          x: 28,
+          y: 48,
+        },
+        {
+          id: uid("a"),
+          name: "Ada",
+          role: "Test",
+          engine: "Codex",
+          status: "idle",
+          task: "İlk teste hazırlanıyor",
+          progress: 8,
+          tone: "green",
+          x: 50,
+          y: 83,
+        },
+        {
+          id: uid("a"),
+          name: "Efe",
+          role: "Arayüz",
+          engine: "Antigravity",
+          status: "idle",
+          task: "Ekran taslağını çıkaracak",
+          progress: 6,
+          tone: "amber",
+          x: 72,
+          y: 48,
+        },
+      ],
+      chat: [
+        {
+          id: uid("m"),
+          from: "architect",
+          text: `${input.name.trim()} için kapsamı çıkardım. ${chosen[0] ? `Hedef kitle: ${chosen[0]}.` : ""} ${chosen[1] ? `İlk sürüm: ${chosen[1]}.` : ""} Klasörü ve planı hazırladım; Deniz ilk dilimi yazıyor.`,
+          at: now(),
+        },
+        ...(input.note?.trim()
+          ? [
+              {
+                id: uid("m"),
+                from: "architect" as const,
+                text: `Notunu plana ekledim: “${input.note.trim()}”. İş sırasını buna göre güncelledim.`,
+                at: now(),
+              },
+            ]
+          : []),
+      ],
+      settings: { ...defaultSettings },
+      events: [
+        { id: uid("e"), at: now(), text: "Proje oluşturuldu, ilk dilim başladı", tone: "ok" },
+      ],
     };
-    pushEvent(`${name} için brief açıldı`, id, "note");
+    state.projects = [project, ...state.projects];
+    state.activeProjectId = project.id;
+    return snapshot();
+  },
+
+  async sendMessage(projectId, text: string, attachments?: Attachment[]) {
+    await wait(260);
+    const project = state.projects.find((p) => p.id === projectId);
+    if (!project) return snapshot();
+
+    pushChat(project, {
+      id: uid("m"),
+      from: "user",
+      text,
+      at: now(),
+      attachments: attachments?.length ? attachments : undefined,
+    });
+
+    const answer = ((): string => {
+      if (project.phase === "done") {
+        return "Ekledim. Proje arşivde ama bu notu bir sonraki turun başına aldım; devam dediğinde ilk bu maddeyle açacağım.";
+      }
+      if (project.phase === "paused") {
+        return "Notu kuyruğa aldım. Proje duraklatılmış durumda; sürdürdüğünde ilk bu maddeye bakacağım.";
+      }
+      if (project.phase === "waiting") {
+        project.phase = "running";
+        project.progress = Math.min(99, project.progress + 4);
+        return "Anlaşıldı, yönü buna göre düzeltiyorum. Seni durdurmadan devam ediyorum; iş bitince özet geçeceğim.";
+      }
+      const lower = text.toLowerCase();
+      project.progress = Math.min(99, project.progress + 1);
+      if (lower.includes("durdur") || lower.includes("bekle")) {
+        project.phase = "paused";
+        return "Durdurdum. Açık işler güvenli noktada bekliyor; devam dediğinde kaldığı yerden sürerim.";
+      }
+      if (lower.includes("hız") || lower.includes("acele")) {
+        return "Sırayı sıkıştırdım: arayüz işini öne aldım, testleri paralel koşturuyorum.";
+      }
+      return "Not aldım. En yakın işin kabul ölçütlerine ekledim; sonuç çıkınca burada göreceksin.";
+    })();
+
+    pushChat(project, { id: uid("m"), from: "architect", text: answer, at: now() });
+    pushEvent(project, "Sen bir not bıraktın, plan güncellendi", "info");
+    return snapshot();
+  },
+
+  async setProjectPhase(projectId, phase) {
+    await wait(160);
+    const project = state.projects.find((p) => p.id === projectId);
+    if (!project || project.phase === "done") return snapshot();
+    if (phase === "pause" && project.phase !== "paused") {
+      project.phase = "paused";
+      pushEvent(project, "Proje duraklatıldı", "warn");
+    }
+    if (phase === "resume" && project.phase === "paused") {
+      project.phase = "running";
+      pushEvent(project, "Proje sürdürüldü", "ok");
+    }
+    return snapshot();
+  },
+
+  async updateSettings(projectId, patch) {
+    await wait(120);
+    const project = state.projects.find((p) => p.id === projectId);
+    if (project) project.settings = { ...project.settings, ...patch };
     return snapshot();
   },
 };
+
+/** Eski sürümden kalan yardımcı: aktif projeyi dışa açmak gerekirse. */
+export function activeProject(): Project | undefined {
+  return active();
+}
