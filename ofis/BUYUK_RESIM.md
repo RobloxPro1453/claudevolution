@@ -352,6 +352,10 @@ içi faz 6'da dolar, ekranlar değişmez.
   sol panel sade profilde varsayılan açık (asıl kapı tabLayout dikey varsayılanı +
   kabuk zorlaması; `sidebar.opened` legacy alanmış). E2E yardımcıları/spec'leri
   sade profile uyarlandı. Çekimler: `kanitlar/2026-12-09-beta/04-06`.
+  Splash takılması kök sebebi bulundu ve düzeltildi: gömülü CLI dal adından kanal
+  türetip `service-<dal>.json` yazıyordu, masaüstü `service.json` arıyordu (buluşamama
+  döngüsü); CLI artık beta kanalıyla derleniyor + servis portu Ofis'e özel (0x70e1).
+  Ekran kanıtı: `kanitlar/2026-12-09-beta/08-10` (sol panel, Ofis menüsü, Kararlar).
   Başlık fontu (sahip geri bildirimi): upstream Inter/Arial hissi reddedildi;
   başlık artık **DM Sans** (OFL, repoya gömülü woff2, 500 ağırlık, clamp 32-48px) —
   fork `dc4d1511`, çekim `07-acilis-dm-sans.png`. Exe teslimi: masaüstünde
