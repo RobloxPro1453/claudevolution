@@ -498,3 +498,67 @@ test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki
     eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
     eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
 });
+
+// ---------------------------------------------------------------- cycle diyeti (C10)
+test("cycle diyeti C10: varsayılan diyet; --all/env/config eski tam listeye döner", async () => {
+    const { cycleDietMode } = await import("../core/autonomy/cycle.js");
+    // Çözücü: yeni varsayılan diyet; öncelik --all/--diet > env > config > varsayılan.
+    eq(cycleDietMode({}, {}, {}), "diyet", "varsayılan artık diyet (eskiden tasksız tam liste)");
+    eq(cycleDietMode({}, { all: true }, { CV_CYCLE_DIET: "diyet" }), "tum", "--all her şeyi yener");
+    eq(cycleDietMode({}, { "no-diet": true }, {}), "tum", "--no-diet eski davranış");
+    eq(cycleDietMode({}, { diet: "tum" }, { CV_CYCLE_DIET: "diyet" }), "tum", "tek çağrılık bayrak env'i yener");
+    eq(cycleDietMode({ evolution: { cycleDiet: "tum" } }, {}, { CV_CYCLE_DIET: "diyet" }), "diyet", "env config'i yener");
+    eq(cycleDietMode({ evolution: { cycleDiet: "tum" } }, {}, {}), "tum", "config ile eski davranış");
+    eq(cycleDietMode({ autonomy: { cycleDiet: false } }, {}, {}), "tum", "config takma adı da çalışır");
+    eq(cycleDietMode({ evolution: { cycleDiet: "bilinmeyen" } }, {}, {}), "diyet", "bilinmeyen değer uyanışı öldürmez, varsayılana düşer");
+
+    const prevDiet = process.env.CV_CYCLE_DIET;
+    delete process.env.CV_CYCLE_DIET;
+    try {
+        process.env.CV_STATE_HOME = path.join(tmpDir("cycdiet"), "home");
+        const cfg = project("cycdiet");
+        const aut = path.join(cfg.root, ".evrim/otonom");
+        fs.appendFileSync(path.join(aut, "DERSLER.md"), "- yerel ders alpha korunsun\n- yerel ders beta korunsun\n- yerel ders omega korunsun\n");
+        const uni = Array.from({ length: 19 }, (_, i) => `- evrensel ders ${i + 1}`).concat(["- evrensel elma dersi"]);
+        writeText(path.join(cfg.root, ".evrim/evrensel.md"), uni.join("\n") + "\n");
+        const resetJournal = () => writeText(path.join(aut, "GUNLUK.md"), "## kayıt\n" + Array.from({ length: 8 }, (_, i) => `gunluk satir ${i + 1}`).join("\n") + "\n");
+        let seq = 0;
+        const now = at("2026-11-17T15:00:00Z");
+        const round = (extra = {}) => { seq++; const id = "diyet" + seq; const b = begin(cfg, { five: "10", week: "10", session: id, ...extra }, now); end(cfg, { id, five: "11", week: "10" }, now); return b.lines.join("\n"); };
+
+        // Varsayılan (görev yok): yerel dersler tam, evrensel havuz seçili, günlük son 5 satır.
+        resetJournal();
+        const def = round();
+        ok(def.includes("- yerel ders alpha korunsun") && def.includes("- yerel ders omega korunsun"), "diyet yerel dersleri düşürmemeli");
+        ok(!def.includes("evrensel ders 19") && !def.includes("EVRENSEL DERSLER"), "varsayılan evrensel listeyi tam dökmemeli: " + def);
+        ok(def.includes("gunluk satir 8") && !def.includes("gunluk satir 1"), "diyet günlüğü son 5 satıra kesmeli");
+        ok(def.includes("diyet varsayılanı"), "diyet notu görünmeli");
+
+        // Görevli diyet eskisi gibi: ilgili evrensel ders sıralamada ilk 12'ye girer.
+        resetJournal();
+        const tasked = round({ task: "elma" });
+        ok(tasked.includes("evrensel elma dersi"), "görevli priming ilgili dersi bulmalı: " + tasked);
+        ok(!tasked.includes("gunluk satir 1"), "görevli diyet günlüğü kesmeli");
+
+        // Env ile eski tam liste.
+        process.env.CV_CYCLE_DIET = "tum";
+        resetJournal();
+        const viaEnv = round();
+        ok(viaEnv.includes("evrensel ders 19") && viaEnv.includes("gunluk satir 1"), "CV_CYCLE_DIET=tum eski tam listeyi geri getirmeli");
+        delete process.env.CV_CYCLE_DIET;
+
+        // Config ile eski tam liste.
+        cfg.evolution.cycleDiet = "tum";
+        resetJournal();
+        const viaCfg = round();
+        ok(viaCfg.includes("evrensel ders 19") && viaCfg.includes("gunluk satir 1"), "evolution.cycleDiet=tum eski tam listeyi geri getirmeli");
+        delete cfg.evolution.cycleDiet;
+
+        // --all tek çağrıda eski tam liste.
+        resetJournal();
+        const viaAll = round({ all: true });
+        ok(viaAll.includes("EVRENSEL DERSLER") && viaAll.includes("gunluk satir 1"), "--all eski tam listeyi geri getirmeli");
+    } finally {
+        if (prevDiet === undefined) delete process.env.CV_CYCLE_DIET; else process.env.CV_CYCLE_DIET = prevDiet;
+    }
+});
