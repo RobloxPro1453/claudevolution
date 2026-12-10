@@ -1,7 +1,8 @@
 // One autonomous cycle: begin (lock, turn, gate, memory digest) and end (journal, counters, unlock).
 // The skill calls these two commands; all arithmetic and bookkeeping lives here so the skill stays short.
+import fs from "node:fs";
 import path from "node:path";
-import { git, nowIso, num, readJson, stamp, writeJson } from "../lib/util.js";
+import { appendText, git, lines, nowIso, num, readJson, readText, stamp, writeJson } from "../lib/util.js";
 import { autonomyDir, stateDir } from "../lib/config.js";
 import { gate, pace, sameWindow, weekStartIso } from "./gates.js";
 import { acquire, lockInfo, release } from "./lock.js";
@@ -176,6 +177,9 @@ export function begin(cfg, args = {}, now = new Date(), opts = {}) {
     if (q.answered.length) out.push("", "CEVAPLANMIS SORULAR:", ...q.answered.map((a) => `  ${a.question} → ${a.answer}`));
     // The owner's declared statements come right after the answered questions and before the task diet:
     // they stay visible even when --task filters the lessons (a declaration outranks a diet).
+    // C7: replay candidates parked in the outbox by earlier turns first, so a recovered candidate is
+    // already part of this opening's summary.
+    out.push(...replayStatementOutbox(cfg, now).lines);
     out.push(...statementBlock(cfg).lines);
     // Wake-up diet: with a known task the cycle reads only the lessons that match it and the last 5 journal
     // lines (each cycle's output goes into the main model's context; the whole list cost Opus quota every
@@ -303,6 +307,11 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
         });
     }
 
+    // C7: no candidate proposed this turn stays unwritten at close. statementCandidate already tries
+    // to write immediately; this last flush catches anything parked earlier (healed failures, events
+    // enqueued by the harness without a flush attempt) before the cycle locks are released.
+    const candidateFlush = flushStatementCandidates(cfg, now);
+
     const out = [
         `KAPANDI: ${sleepOnly ? "uyku çevrimi" : `çevrim ${state.total}, ${commits} commit`}`,
         ...(fallbackGate ? [`KOTA_KAYNAGI: local-blocks (${quota})`] : []),
@@ -310,7 +319,8 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
         `SONRAKI_KAPI: ${finalCheck.done ? `BITTI (${finalCheck.reason})` : `${g.decision} (${g.reason})`}`,
         ...(finalCheck.done ? [`DELIVERABLE: ${finalCheck.deliverablePath}`] : []),
         ...(g.pace && g.pace.summary ? [`TEMPO: ${g.pace.summary}`] : []),
-        ...tune.lines
+        ...tune.lines,
+        ...candidateFlush.lines
     ];
     if (cycleBurn !== null) {
         const gates = cfg.autonomy.gates;
@@ -318,6 +328,156 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
         else if (cycleBurn > gates.cycleShareMax) out.push(`UYARI: bu çevrim pencerenin %${cycleBurn}'ini yedi (hedef ≤ %${gates.cycleShareMax}); sonraki çevrimi küçült`);
     }
     return out;
+}
+
+// --- statement.candidate event + outbox replay (C7) -------------------------------------------
+// Faz5 contract (BUYUK_RESIM §4/Faz5): during a turn the harness proposes a statement candidate; the
+// motor records the event durably, writes it to the ledger (statements.appendStatement, the one write
+// path, idempotent by canonical id) before the turn closes, and parks failures in an outbox queue.
+// At the next cycle opening the queue is replayed (begin wiring above), so a candidate produced in a
+// turn that died mid-write is not lost. Event shape: { type: "statement.candidate", id, kind, text,
+// actor, status, supersedes, source: { oturum, tur, kanal }, confidence, at }. The id is the ledger
+// id (statements.idOf), so the same candidate can never become two ledger lines. Status on the event
+// is "aday" (proposed, not yet in the ledger); the ledger itself derives etkin/eski on read and never
+// stores a status.
+// C6 merge seam: if statements.js grows enqueueOutbox/drainOutbox, those are preferred here and the
+// local queue file below stays untouched. Until then the queue is .evrim/beyan-outbox.jsonl next to
+// the ledger, owned by this block alone — swap the two helpers at merge time, nothing else changes.
+const statementOutboxFile = (root) => path.join(root, ".evrim", "beyan-outbox.jsonl");
+const normSupersedes = (v) => [...new Set((Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean))];
+const normTur = (v) => v === undefined || v === null || v === "" ? null : (Number.isFinite(Number(v)) && /^-?\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : v);
+const isoOf = (now) => (now instanceof Date ? now.toISOString() : now ? String(now) : new Date().toISOString());
+
+// Build one statement.candidate event (pure; no file IO). ctx supplies defaults the harness does not
+// know: the open cycle's id/turn (oturum/tur), the actor, and the clock (opts.now in statementCandidate).
+export function statementCandidateEvent(input = {}, ctx = {}) {
+    const kind = String(input.kind || "karar").trim().toLocaleLowerCase("tr");
+    if (!statements.KINDS.includes(kind)) throw new Error(`geçersiz kind: ${input.kind} (karar | kural | tercih | red olmalı)`);
+    const confidence = String(input.confidence || "aday").trim().toLocaleLowerCase("tr");
+    if (!statements.CONFIDENCES.includes(confidence)) throw new Error(`geçersiz confidence: ${input.confidence} (beyan | aday olmalı)`);
+    const text = statements.normText(input.text);
+    if (!text) throw new Error("beyan adayı metni boş olamaz");
+    if (text.length > statements.MAX_TEXT) throw new Error(`beyan adayı en çok ${statements.MAX_TEXT} karakter olabilir (gelen: ${text.length})`);
+    const supersedes = normSupersedes(input.supersedes);
+    const src = input.source && typeof input.source === "object" ? input.source : {};
+    const oturum = input.oturum ?? src.oturum ?? ctx.oturum ?? null;
+    const kanal = input.kanal ?? src.kanal ?? ctx.kanal ?? "sohbet";
+    return {
+        type: "statement.candidate",
+        id: statements.idOf(kind, text, supersedes),
+        kind,
+        text,
+        actor: String(input.actor ?? ctx.actor ?? "harness"),
+        status: "aday",
+        supersedes,
+        source: {
+            oturum: oturum === null || oturum === "" ? null : String(oturum),
+            tur: normTur(input.tur ?? src.tur ?? ctx.tur ?? null),
+            kanal: kanal ? String(kanal) : "sohbet"
+        },
+        confidence,
+        at: isoOf(ctx.now)
+    };
+}
+
+function outboxEnqueue(root, event) {
+    if (typeof statements.enqueueOutbox === "function") { statements.enqueueOutbox(root, event); return; }
+    const f = statementOutboxFile(root);
+    const raw = readText(f, "");
+    appendText(f, (raw && !raw.endsWith("\n") ? "\n" : "") + JSON.stringify(event) + "\n");
+}
+
+function outboxRead(root) {
+    const events = [], torn = [];
+    for (const l of lines(readText(statementOutboxFile(root), ""))) {
+        if (!l.trim()) continue;
+        try {
+            const e = JSON.parse(l);
+            if (e && typeof e === "object" && typeof e.id === "string" && typeof e.text === "string") events.push(e);
+            else torn.push(l);
+        } catch (_) { torn.push(l); }
+    }
+    return { events, torn };
+}
+
+// Rewrite the local queue with what is still parked. Torn lines are kept verbatim (never silently
+// dropped, the ledger's own rule); an empty queue removes the file so "no outbox" stays the norm.
+function outboxRewrite(root, events, torn) {
+    const f = statementOutboxFile(root);
+    const kept = [...events.map((e) => JSON.stringify(e)), ...torn];
+    if (!kept.length) { try { fs.unlinkSync(f); } catch (_) { /* already gone */ } return; }
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, kept.join("\n") + "\n", "utf8");
+}
+
+// Drain the queue once: every parked candidate is offered to the ledger; written and duplicate
+// candidates leave the queue, failures stay parked with their reason. Returns { written, kept,
+// errors, lines } — lines are empty when the queue was empty, so a normal opening/closing gains
+// no noise.
+export function flushStatementCandidates(cfg, now = new Date()) {
+    const delegated = typeof statements.drainOutbox === "function";
+    const { events, torn } = delegated
+        ? { events: (statements.drainOutbox(cfg.root) || []).filter((e) => e && typeof e === "object" && typeof e.id === "string" && typeof e.text === "string"), torn: [] }
+        : outboxRead(cfg.root);
+    const written = [], kept = [], errors = [];
+    for (const event of events) {
+        try {
+            const r = statements.appendStatement(cfg.root, {
+                kind: event.kind,
+                text: event.text,
+                supersedes: event.supersedes || [],
+                source: event.source || {},
+                confidence: event.confidence || "aday",
+                actor: event.actor || "harness",
+                now: event.at || now
+            });
+            written.push({ event, entry: r.entry, duplicate: r.duplicate });
+        } catch (e) {
+            kept.push(event);
+            errors.push(`${event.id}: ${e.message}`);
+        }
+    }
+    if (delegated) { for (const ev of kept) outboxEnqueue(cfg.root, ev); }
+    else outboxRewrite(cfg.root, kept, torn);
+    const lines = [
+        ...written.map((w) => `${w.duplicate ? "BEYAN_TEKRAR" : "BEYAN_YAZILDI"}: ${w.event.id} [${w.event.kind}] ${w.event.text}`),
+        ...errors.map((e) => `BEYAN_KUYRUKTA: ${e}`)
+    ];
+    return { written, kept, errors, lines };
+}
+
+// Opening replay is the same drain, named for the begin() wiring above.
+export const replayStatementOutbox = (cfg, now = new Date()) => flushStatementCandidates(cfg, now);
+
+// Propose a candidate mid-turn: record the event in the outbox first (durable even if this process
+// dies right after), then try to write it to the ledger right away. A failed write (privacy refusal,
+// IO) never throws into the turn — the event stays queued and replay retries it at the next opening,
+// and end() flushes once more before close. Returns { event, written, duplicate, queued, entry,
+// error, lines }; invalid kind/confidence/blank or over-long text throw (programmer error, like
+// appendStatement).
+export function statementCandidate(cfg, input = {}, opts = {}) {
+    const now = opts.now || new Date();
+    const state = loadState(cfg);
+    const open = state.open || {};
+    const event = statementCandidateEvent(input, {
+        now,
+        oturum: opts.oturum ?? open.id ?? null,
+        tur: opts.tur ?? (open.id ? state.total + 1 : null),
+        actor: opts.actor
+    });
+    outboxEnqueue(cfg.root, event);
+    const flushed = flushStatementCandidates(cfg, now);
+    const mine = flushed.written.find((w) => w.event.id === event.id) || null;
+    const stillQueued = flushed.kept.some((e) => e.id === event.id);
+    return {
+        event,
+        written: Boolean(mine && !mine.duplicate),
+        duplicate: Boolean(mine && mine.duplicate),
+        queued: stillQueued,
+        entry: mine ? mine.entry : null,
+        error: stillQueued ? (flushed.errors.find((e) => e.startsWith(event.id + ":")) || null) : null,
+        lines: flushed.lines
+    };
 }
 
 export function markDistilled(cfg, now = new Date()) {

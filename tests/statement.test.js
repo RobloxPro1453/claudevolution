@@ -9,7 +9,7 @@ import { loadConfig } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
 import * as statements from "../core/autonomy/statements.js";
 import { run as statementRun } from "../core/cli/statement.js";
-import { begin, end, prime } from "../core/autonomy/cycle.js";
+import { begin, end, prime, statementCandidate, statementCandidateEvent, flushStatementCandidates, replayStatementOutbox } from "../core/autonomy/cycle.js";
 
 const NOW = new Date("2026-12-10T10:00:00Z");
 const later = (min) => new Date(NOW.getTime() + min * 60000);
@@ -290,4 +290,97 @@ test("çevrim: açılış (begin) VISION kararlar bölümünü defterden türeti
     ok(vis.includes(e.text) && vis.includes(e.id), "begin sonrası bölümde beyan");
     ok(vis.slice(vis.indexOf("## Sahibinin kararları"), vis.indexOf("## Bitiş çizgisi")).includes(e.text), "beyan yalnız kararlar bölümünde");
     end(cfg, { id: "sb-vision", did: "vision çevrim testi", five: "11", week: "10" }, NOW);
+});
+
+// --- C7: statement.candidate olayı + outbox replay --------------------------------------------
+// Faz5 biçimi: { type, id, kind, text, actor, status, supersedes, source{oturum,tur,kanal},
+// confidence, at }; id defter kimliğidir (idOf), status olayda "aday" — defterde statü türetilir.
+const outboxFileOf = (root) => path.join(root, ".evrim", "beyan-outbox.jsonl");
+
+test("C7 olay biçimi: statementCandidateEvent Faz5 alanlarını taşır, defter kimliğini kullanır", () => {
+    const ev = statementCandidateEvent(
+        { kind: "KARAR", text: "  Raporlar   tek sayfa olsun  ", supersedes: "s-a,s-a,s-b", source: { oturum: "o1", tur: "3" } },
+        { now: NOW }
+    );
+    eq(ev.type, "statement.candidate");
+    eq(ev.kind, "karar", "kind küçük harfe iner");
+    eq(ev.text, "Raporlar tek sayfa olsun", "metin normalize edilir");
+    eq(ev.id, statements.idOf("karar", "Raporlar tek sayfa olsun", ["s-a", "s-b"]), "id defter kimliği olmalı");
+    eq(ev.actor, "harness", "varsayılan aktör harness önerisi");
+    eq(ev.status, "aday", "olay statüsü: henüz deftere yazılmadı");
+    eq(ev.supersedes, ["s-a", "s-b"], "supersedes tekilleştirilir");
+    eq(ev.source, { oturum: "o1", tur: 3, kanal: "sohbet" }, "source{oturum,tur,kanal}, tur sayıya döner");
+    eq(ev.confidence, "aday", "aday varsayılanı");
+    eq(ev.at, NOW.toISOString());
+    throws(() => statementCandidateEvent({ kind: "bilinmez", text: "bir şey" }, { now: NOW }), /geçersiz kind/, "geçersiz kind reddedilir");
+    throws(() => statementCandidateEvent({ text: "   " }, { now: NOW }), /boş olamaz/, "boş metin reddedilir");
+});
+
+test("C7 tur içi aday: olay kayda geçer, deftere anında yazılır, tekrarı ikinci satır olmaz", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("c7-tur-ici"), "home");
+    const cfg = project("c7-turistic"); commitAll(cfg.root);
+    const b = begin(cfg, { five: "10", week: "10", session: "sc1" }, NOW);
+    eq(b.decision, "GO", b.lines.join(" / "));
+    const r = statementCandidate(cfg, { kind: "tercih", text: "Tur içinde önerilen aday tercih kaydı" }, { now: NOW });
+    ok(r.written && !r.queued && !r.duplicate, "anında yazılmalı: " + JSON.stringify(r));
+    eq(r.event.source.oturum, "sc1", "kaynak oturumu açık çevrimden gelir");
+    eq(r.event.source.tur, 1, "kaynak turu açık çevrimin sıra numarası");
+    eq(r.entry.id, r.event.id, "defter satırı olay kimliğini taşır");
+    eq(statements.load(cfg.root).map((e) => [e.confidence, e.actor]), [["aday", "harness"]]);
+    ok(!fs.existsSync(outboxFileOf(cfg.root)), "yazılan aday kuyrukta kalmamalı");
+    const again = statementCandidate(cfg, { kind: "tercih", text: "Tur içinde önerilen aday tercih kaydı" }, { now: later(1) });
+    ok(again.duplicate && !again.written, "aynı aday tekrar yazılmamalı");
+    eq(statements.load(cfg.root).length, 1, "defterde tek satır");
+    ok(r.lines.some((l) => l.startsWith("BEYAN_YAZILDI:") && l.includes(r.event.id)), "yazma satırı dönmeli");
+    end(cfg, { id: "sc1", did: "c7 tur içi testi", five: "11", week: "10" }, NOW);
+});
+
+test("C7 başarısız yazma kuyruğa düşer, turu düşürmez; replay ve end flush'ı kuyruğu boşaltır", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("c7-kuyruk"), "home");
+    const cfg = project("c7-kuyruk"); commitAll(cfg.root);
+    const secret = "sk-" + "xY9".repeat(9);
+    const bad = statementCandidate(cfg, { text: `anahtar ${secret} bunu sakla` }, { now: NOW, oturum: "oturum-dis", tur: 2 });
+    ok(bad.queued && !bad.written, "gizlilik reddi kuyruğa düşmeli, fırlatılmamalı");
+    ok(bad.error && bad.error.includes("gizlilik reddi"), "ret nedeni dönmeli: " + bad.error);
+    eq(statements.load(cfg.root).length, 0, "reddedilen aday deftere girmemeli");
+    ok(readText(outboxFileOf(cfg.root)).includes(bad.event.id), "olay outbox'ta kalmalı");
+    // İyi aday + yırtık satır aynı kuyrukta: flush iyiyi yazar, zehirli ve yırtığı bırakır.
+    const good = statementCandidateEvent({ text: "Kuyruktan yazılacak iyi aday kaydı", confidence: "beyan" }, { now: NOW, oturum: "oturum-dis", tur: 3 });
+    appendText(outboxFileOf(cfg.root), JSON.stringify(good) + "\n");
+    appendText(outboxFileOf(cfg.root), '{"id":"s-yarim","text":"yarı');
+    const flushed = flushStatementCandidates(cfg, later(30));
+    eq(flushed.written.map((w) => w.event.id), [good.id], "yalnız iyi aday yazılmalı");
+    eq(flushed.kept.map((e) => e.id), [bad.event.id], "zehirli aday kuyrukta kalmalı");
+    const raw = readText(outboxFileOf(cfg.root));
+    ok(raw.includes(bad.event.id) && raw.includes("yarı"), "kuyrukta kalanlar ve yırtık satır korunmalı: " + raw);
+    ok(!raw.includes(good.id), "yazılan aday kuyruktan düşmeli");
+    // Açılış replay'i: kuyrukta yalnız zehirli kaldı; satır görünür, defter büyümez.
+    const b = begin(cfg, { five: "10", week: "10", session: "sc2" }, later(31));
+    eq(b.decision, "GO", b.lines.join(" / "));
+    ok(b.lines.some((l) => l.startsWith("BEYAN_KUYRUKTA:") && l.includes(bad.event.id)), "açılışta kuyruk satırı: " + b.lines.join(" / "));
+    ok(b.lines.includes("KARARLAR (1):") && b.lines.join("\n").includes("Kuyruktan yazılacak"), "replay'lenmiş beyan açılış özetine girmeli");
+    const e = end(cfg, { id: "sc2", did: "c7 kuyruk testi", five: "11", week: "10" }, later(32));
+    ok(e.some((l) => l.startsWith("BEYAN_KUYRUKTA:")), "kapanış flush'ı da kuyruğu yoklamalı");
+    eq(statements.load(cfg.root).length, 1, "defterde yalnız iyi aday");
+});
+
+test("C7 açılış replay'i: önceki turdan kalan aday begin'de yazılır ve özet öncesi görünür", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("c7-replay"), "home");
+    const cfg = project("c7-replay"); commitAll(cfg.root);
+    const ev = statementCandidateEvent(
+        { kind: "kural", text: "Açılış replay adayının kuralı", confidence: "beyan", actor: "owner" },
+        { now: NOW, oturum: "onceki-oturum", tur: 7 }
+    );
+    appendText(outboxFileOf(cfg.root), JSON.stringify(ev) + "\n");
+    const b = begin(cfg, { five: "10", week: "10", session: "sc3" }, later(5));
+    eq(b.decision, "GO", b.lines.join(" / "));
+    const joined = b.lines.join("\n");
+    ok(b.lines.some((l) => l.startsWith("BEYAN_YAZILDI:") && l.includes(ev.id)), "replay satırı açılışta: " + joined);
+    ok(joined.includes("KARARLAR (1):") && joined.includes("Açılış replay adayının kuralı"), "replay aday özet bloğunda");
+    ok(b.lines.findIndex((l) => l.startsWith("BEYAN_YAZILDI:")) < b.lines.findIndex((l) => l.startsWith("KARARLAR")), "replay özetten önce koşmalı");
+    eq(statements.load(cfg.root).map((x) => [x.id, x.actor, x.source]), [[ev.id, "owner", { oturum: "onceki-oturum", tur: 7, kanal: "sohbet" }]], "kaynak olaydan aynen taşınmalı");
+    ok(!fs.existsSync(outboxFileOf(cfg.root)), "boşalan kuyruk dosyası kalkmalı");
+    const again = replayStatementOutbox(cfg, later(6));
+    eq(again.lines, [], "kuyruk boşken replay sessiz no-op");
+    end(cfg, { id: "sc3", did: "c7 replay testi", five: "11", week: "10" }, later(7));
 });
