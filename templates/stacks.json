@@ -24,11 +24,12 @@
     }
   ],
   "craftLibs": {
-    "_comment": "Sürüm: deneme projesinde doğrulanmadan şablona girmez. v0.1.0 = egui 0.36 (ui, settings, quit, atomic, print); diğerleri main'de, tam rev ile sabitlenir.",
+    "_comment": "Karar (D6/H39-H42): storytold/craft-libs crates.io'da YOK (craft-control/craft-mcp-server/craft-testkit 404); crates.io 'craft-ui' adı başka repo (aphrody-labs, egui 0.36) — KULLANMA. Git etiketi de yok (0.1.0 workspace sürümü). Yol: tek tam rev pin + opsiyonel feature (docking/control/mcp, varsayılan kapalı); testkit yalnız dev-dependency. main izlenmez (E17); rev, iskelet Cargo.toml ile birlikte bilinçli yükseltilir. Yeni crate şablona deneme projesinde cargo check/kur ile doğrulanmadan feature'a girmez.",
     "git": "https://github.com/storytold/craft-libs",
-    "tag": "v0.1.0",
+    "rev": "da315232d3b0606d9fee4e30e053d5b6a380821d",
+    "decision": "git tam-rev pin + opsiyonel feature kapıları (crates.io yolu yok: yayınlanmamış + ad çakışması); varsayılan derleme craft'sız kalır, testkit dev-dependency",
     "needs": {
-      "panel düzeni / sekmeler / sürükle-bırak (Obsidian sınıfı)": "craft-ui (docking, panes)",
+      "panel düzeni / sekmeler / sürükle-bırak (Obsidian sınıfı)": "craft-ui (docking feature, opsiyonel; varsayılan kapalı)",
       "çökmede bozulmayan kayıt": "craft-atomic",
       "yorumları koruyan ayar dosyası, taşınabilir yol, bozuk dosya kurtarma": "craft-settings",
       "kaydedilmemişken kapanış sorusu": "craft-quit",
@@ -41,8 +42,9 @@
       "yazdırma": "craft-print",
       "yazım denetimi": "craft-proof",
       "zip": "craft-zip",
-      "çalışan uygulamayı dışarıdan sürme (test)": "craft-control (main rev)",
-      "uygulamaya MCP sunucusu": "craft-mcp-server (main rev)"
+      "çalışan uygulamayı dışarıdan sürme (test)": "craft-control (control feature, opsiyonel; varsayılan kapalı)",
+      "uygulamaya MCP sunucusu": "craft-mcp-server (mcp feature, opsiyonel; varsayılan kapalı)",
+      "test desteği (düşmanca girdi, süre aşımı)": "craft-testkit (dev-dependency; ürüne girmez)"
     }
   }
 }
