@@ -170,3 +170,192 @@ test("migrate: cv update önizler, --apply yedekleyip uygular, --rollback geri a
     eq(readText(path.join(root, ".evrim/version")).trim(), "1.0.24");
     ok(readText(path.join(root, ".gitignore"), "").includes(".evrim/backups/"), "yedek klasörü git dışı");
 });
+
+// ---- D10: gerçek guncelle uyumluluk kaniti (MOTOR_V2_PLAN §2 D7, §3 D10, §4 madde 2).
+// The blocks above drive migrate() and only skim the CLI. These build an old-shaped project inside the
+// test (version 1.0.20, a small owner config, owner data, an old skill copy, no Codex/Antigravity copies)
+// and run the real `cv update` path end to end: preview writes nothing, --apply keeps every owner byte
+// and value while adding skills/commands/config keys, --rollback restores the backed-up files.
+const D10_OWNER = [".evrim/otonom/DERSLER.md", ".evrim/otonom/GUNLUK.md", ".evrim/metrics.jsonl",
+    "docs/tasks/T-999.md", "docs/benim-notum.md", "AGENTS.md", ".claude/skills/benim-becerim/SKILL.md"];
+
+function d10Project(label) {
+    const root = tmpDir(label);
+    const put = (rel, text) => writeText(path.join(root, rel), text);
+    put(".evrim/version", "1.0.20\n");
+    put(".evrim/config.json", JSON.stringify({
+        schema: 1, project: "eski-fixture", lang: "tr", baseBranch: "main", kurulum: "tamam",
+        build: ["eski", "derle"], test: null, buildMinutes: 9, testMinutes: 11,
+        codePaths: ["src/"],
+        forbiddenWrite: ["^\\.git(/|$)", "^\\.evrim/", "^\\.claude/", "^gizli-veri/"],
+        delegate: { dailyBudget: 7.25, providers: { deepseek: { model: "eski-model-adi" } } },
+        autonomy: { gates: { fiveHourNoNewStep: 70, fiveHourExit: 77 } }
+    }, null, 2) + "\n");
+    put(".evrim/otonom/DERSLER.md", "# Dersler\n\n- Kaydetmeden önce yedek al: eski ders satırı.\n");
+    put(".evrim/otonom/GUNLUK.md", "# Günlük\n\neski gün kaydı\n");
+    put(".evrim/metrics.jsonl", "{\"tur\":1,\"eski\":true}\n");
+    put("docs/tasks/T-999.md", "# T-999 eski tarif\n");
+    put("docs/benim-notum.md", "sahibinin notu\n");
+    put("AGENTS.md", "# Eski proje\nsahibinin agents metni\n");
+    put(".claude/skills/benim-becerim/SKILL.md", "---\nname: benim-becerim\n---\n# Benim becerim\n");
+    put(".claude/skills/durum/SKILL.md", "---\nname: durum\ndescription: eski\n---\n# Durum (eski)\n\n<!-- claudevolution 1.0.20 -->\n");
+    put(".gitignore", "node_modules/\n");
+    git(["init", "-q", "-b", "main"], root);
+    git(["config", "user.email", "t@example.com"], root);
+    git(["config", "user.name", "t"], root);
+    git(["add", "-A"], root);
+    git(["commit", "-qm", "1.0.20 project"], root);
+    return root;
+}
+
+async function d10Cli(args) {
+    const logs = [], errs = [], origLog = console.log, origErr = console.error;
+    console.log = (...a) => logs.push(a.join(" "));
+    console.error = (...a) => errs.push(a.join(" "));
+    let code;
+    try { code = await cliMain(args); } finally { console.log = origLog; console.error = origErr; }
+    return { code, out: logs.join("\n"), err: errs.join("\n") };
+}
+
+const d10Get = (o, p) => p.split(".").reduce((a, k) => (a == null ? undefined : a[k]), o);
+
+test("migrate(D10): eski fixture'da gerçek cv update --apply veri/ayarı korur, yeni beceri/komut/anahtar ekler, --rollback geri getirir", async () => {
+    const root = d10Project("d10-eski");
+    const before = snapshot(root);
+    const plan = planUpdate(root);
+    eq([plan.blocked, plan.from, plan.to], [null, "1.0.20", VERSION]);
+    const cfgItem = plan.items.find((i) => i.rel === ".evrim/config.json");
+    ok(cfgItem && cfgItem.kind === "onarım", "eski config onarım olarak planlanmalı");
+    for (const k of ["projectMode", "licensePolicy", "finalForm", "delegate.contextBudget", "autonomy.office"])
+        ok(cfgItem.added.includes(k), `yeni ayar eklenmeli: ${k}`);
+    eq(cfgItem.repaired.map((r) => r.id), ["forbidden-platform-dirs", "forbidden-scripts-lesson-30"]);
+    ok(!plan.items.some((i) => D10_OWNER.includes(i.rel)), "sahibin verisi planda olmamalı");
+    ok(plan.kept.includes("docs/") && plan.kept.some((k) => k.includes("benim-becerim")), "sahibin verileri korunanlarda görünmeli");
+
+    // Preview through the real CLI: exit 0, and not one byte written.
+    const preview = await d10Cli(["update", "--dir", root]);
+    eq(preview.code, 0);
+    ok(/Proje sürümü 1\.0\.20/.test(preview.out) && /Verileriniz silinmez/.test(preview.out), "önizleme sürüm ve korumayı söylemeli");
+    ok(/\+ yeni ayar: projectMode/.test(preview.out), "önizleme yeni anahtarları listelemeli");
+    eq(snapshot(root), before, "önizleme hiçbir şey yazmamalı");
+
+    // Apply through the real CLI (backup -> migrate -> shims/gitignore/evrensel).
+    const applied = await d10Cli(["update", "--apply", "--dir", root]);
+    eq(applied.code, 0, applied.err);
+    ok(/Uygulandı: \d+ dosya/.test(applied.out) && /Yedek: \.evrim\/backups\/pre-1\.0\.20-to-/.test(applied.out) && /config geçerli/.test(applied.out), "uygulama yedeği ve denetimi bildirmeli");
+    eq(readText(path.join(root, ".evrim/version")).trim(), VERSION);
+
+    // Owner data: byte for byte untouched.
+    const afterApply = snapshot(root);
+    for (const rel of D10_OWNER) eq(afterApply[rel], before[rel], `korunmalı: ${rel}`);
+    // Only package-owned files changed (.gitignore gains the CLI's own ignore lines); nothing was removed.
+    eq(Object.keys(afterApply).filter((k) => k in before && afterApply[k] !== before[k]).sort(),
+        [".claude/skills/durum/SKILL.md", ".evrim/config.json", ".evrim/version", ".gitignore"],
+        "değişenler yalnız paket dosyaları olmalı");
+    eq(Object.keys(before).filter((k) => !(k in afterApply)), [], "hiçbir dosya silinmemeli");
+
+    // Owner settings survive; every planned new key arrives with its default.
+    const own = readJson(path.join(root, ".evrim/config.json"));
+    eq([own.project, own.kurulum, own.build, own.delegate.dailyBudget, own.delegate.providers.deepseek.model,
+        own.autonomy.gates.fiveHourExit, own.autonomy.gates.fiveHourNoNewStep, own.codePaths],
+        ["eski-fixture", "tamam", ["eski", "derle"], 7.25, "eski-model-adi", 77, 70, ["src/"]],
+        "sahibin değerleri aynen kalmalı (model adı dahil)");
+    for (const k of cfgItem.added) ok(d10Get(own, k) !== undefined, `eklenen anahtar config'te olmalı: ${k}`);
+    eq([own.projectMode, own.licensePolicy, own.autonomy.office.maxLanes], ["greenfield", "auto", 4], "yeni bloklar varsayılanlarıyla");
+    for (const r of ["^\\.git(/|$)", "^\\.evrim/", "^\\.claude/", "^gizli-veri/"]) ok(own.forbiddenWrite.includes(r), `yasak liste daralmamalı: ${r}`);
+    for (const r of ["^\\.codex/", "^\\.agent/", "^scripts/"]) ok(own.forbiddenWrite.includes(r), `yasak liste büyümeli: ${r}`);
+    eq(validate(loadConfig(root)).errors, [], "göç sonrası config geçerli");
+
+    // New skills on every platform (old copy refreshed, owner skill kept), loop workflow, knowledge copy.
+    for (const base of [".claude/skills", ".codex/skills", ".agent/skills"]) {
+        for (const skill of ["durum", "otonom", "cv-init"]) {
+            const rel = `${base}/${skill}/SKILL.md`;
+            ok(fs.existsSync(path.join(root, rel)), `beceri yazılmalı: ${rel}`);
+            ok(readText(path.join(root, rel)).includes(`claudevolution ${VERSION}`), `beceri güncel sürümle damgalı: ${rel}`);
+        }
+    }
+    ok(!readText(path.join(root, ".claude/skills/durum/SKILL.md")).includes("<!-- claudevolution 1.0.20 -->"), "eski beceri kopyası yenilenmeli");
+    ok(fs.existsSync(path.join(root, ".agent/workflows/loop.md")), "Antigravity loop iş akışı eklenmeli");
+    ok(readText(path.join(root, ".evrim/knowledge.jsonl")).includes("Kaydetmeden önce yedek al: eski ders satırı"),
+        "DERSLER satırı bilgi deposuna kopyalanmalı (dosyanın kendisi yukarıda korundu)");
+
+    // The commands themselves: the CLI writes the project shims and the universal lessons file.
+    ok(readText(path.join(root, ".evrim/cv.cmd"), "").includes("cv.js"), ".evrim/cv.cmd başlatıcısı yazılmalı");
+    ok(fs.existsSync(path.join(root, ".evrim/cv")) && fs.existsSync(path.join(root, ".evrim/local.json")), "shim ve local.json yazılmalı");
+    ok(readText(path.join(root, ".evrim/evrensel.md"), "").includes("# Evrensel dersler"), "evrensel dersler yenilenmeli");
+    ok(readText(path.join(root, ".gitignore"), "").includes(".evrim/backups/"), "yedek klasörü gitignore'a girmeli");
+
+    // Backup: one, from the old version, holding the pre-update config bytes.
+    const backups = listBackups(root);
+    eq(backups.length, 1);
+    eq([backups[0].manifest.from, backups[0].manifest.to], ["1.0.20", VERSION]);
+    eq(readText(path.join(backups[0].dir, "files/.evrim/config.json")),
+        Buffer.from(before[".evrim/config.json"], "base64").toString("utf8"), "yedekte eski config birebir olmalı");
+
+    // Idempotent: the plan is empty and a second --apply says so, without a new backup.
+    eq(planUpdate(root).items, [], "ikinci güncelleme boş olmalı");
+    const again = await d10Cli(["update", "--apply", "--dir", root]);
+    eq(again.code, 0, again.err);
+    ok(/Güncel/.test(again.out), "güncel projede ikinci --apply boş geçmeli");
+    eq(listBackups(root).length, 1, "ikinci --apply yeni yedek açmamalı");
+
+    // Rollback through the real CLI: every backed-up file returns byte for byte, every file the
+    // update created (plan scope) is removed. The CLI's own machine files live outside the backup
+    // manifest by construction: the gitignored shims/local.json/evrensel.md stay, and .gitignore
+    // keeps the lines --apply added (asserted exactly below; see the D10 report).
+    const rolled = await d10Cli(["update", "--rollback", "--dir", root]);
+    eq(rolled.code, 0, rolled.err);
+    ok(/Geri alındı/.test(rolled.out) && /Sürüm: 1\.0\.20/.test(rolled.out), "geri alma eski sürümü bildirmeli");
+    const afterRollback = snapshot(root);
+    eq(readText(path.join(root, ".evrim/version")).trim(), "1.0.20");
+    for (const rel of Object.keys(before)) {
+        if (rel === ".gitignore") continue; // CLI ignore lines are outside the backup manifest (below).
+        eq(afterRollback[rel], before[rel], `geri alma birebir getirmeli: ${rel}`);
+    }
+    eq(Object.keys(before).filter((k) => !(k in afterRollback)), [], "geri alma hiçbir eski dosyayı kaybetmemeli");
+    eq(Object.keys(afterRollback).filter((k) => !(k in before)).sort(),
+        [".evrim/cv", ".evrim/cv.cmd", ".evrim/evrensel.md", ".evrim/local.json"],
+        "geri alma sonrası kalanlar yalnız CLI'ın makineye özgü dosyaları olmalı");
+    eq(Object.keys(before).filter((k) => k in afterRollback && afterRollback[k] !== before[k]), [".gitignore"],
+        "geri alma sonrası değişen tek eski dosya .gitignore olmalı");
+    ok(readText(path.join(root, ".gitignore")).includes("node_modules/") &&
+        readText(path.join(root, ".gitignore")).includes(".evrim/backups/"), ".gitignore eski satırı ve yeni satırları taşımalı");
+    for (const rel of [".codex/skills/durum/SKILL.md", ".agent/skills/otonom/SKILL.md", ".agent/workflows/loop.md",
+        ".evrim/README.md", ".evrim/knowledge.jsonl", ".claude/settings.json"])
+        ok(!fs.existsSync(path.join(root, rel)), `güncellemenin eklediği kaldırılmalı: ${rel}`);
+    ok(listBackups(root)[0].manifest.rolledBackAt, "yedek geri alındı olarak işaretlenmeli");
+});
+
+test("migrate(D10): bozuk ya da daha yeni şemalı config gerçek cv update'i durdurur, hiçbir şey yazılmaz", async () => {
+    const brokenRoot = d10Project("d10-bozuk");
+    const cfgPath = path.join(brokenRoot, ".evrim/config.json");
+    writeText(cfgPath, readText(cfgPath).slice(0, 120));
+    const brokenSnap = snapshot(brokenRoot);
+    const preview = await d10Cli(["update", "--dir", brokenRoot]);
+    eq(preview.code, 1, "bozuk config önizlemede de 1 dönmeli");
+    ok(/bozuk JSON/.test(preview.out), "önizleme bozukluğu söylemeli");
+    const applied = await d10Cli(["update", "--apply", "--dir", brokenRoot]);
+    eq(applied.code, 1, "bozuk config --apply'de 1 dönmeli");
+    eq(snapshot(brokenRoot), brokenSnap, "bozuk config'li projede hiçbir şey yazılmamalı");
+    eq(listBackups(brokenRoot), [], "bozuk config için yedek açılmamalı");
+
+    const newerRoot = d10Project("d10-yenisema");
+    const newerPath = path.join(newerRoot, ".evrim/config.json");
+    writeText(newerPath, readText(newerPath).replace('"schema": 1', '"schema": 9'));
+    const newerSnap = snapshot(newerRoot);
+    const newer = await d10Cli(["update", "--apply", "--dir", newerRoot]);
+    eq(newer.code, 1, "daha yeni şema --apply'de 1 dönmeli");
+    ok(/en yeni|paketi güncelleyin/.test(newer.out + newer.err), "daha yeni şema açıkça reddedilmeli");
+    eq(snapshot(newerRoot), newerSnap, "daha yeni şemalı projede hiçbir şey yazılmamalı");
+});
+
+test("migrate(D10): beceri kopyasında commit edilmemiş değişiklik varken gerçek cv update --apply durur", async () => {
+    const root = d10Project("d10-kirli");
+    writeText(path.join(root, ".claude/skills/durum/SKILL.md"), "sahibin yerel beceri değişikliği\n");
+    const dirtySnap = snapshot(root);
+    const applied = await d10Cli(["update", "--apply", "--dir", root]);
+    eq(applied.code, 1, "kirli beceri kopyası --apply'i 1 ile durdurmalı");
+    ok(/commit edilmemiş/.test(applied.err + applied.out), "durma nedeni açıkça söylenmeli");
+    eq(snapshot(root), dirtySnap, "kirli kopya varken hiçbir şey yazılmamalı");
+    eq(listBackups(root), [], "kirli kopya için yedek açılmamalı");
+});
