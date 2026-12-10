@@ -1,0 +1,142 @@
+/*
+ * ui-kit tokenları — yalnız token, bileşen değil (buton/kart sınıfı yok).
+ * Sayılar: skills/tr/desktop-design/SKILL.md tek ölçeği (yazı 26/18/16, 15, 14, 13, 12;
+ * boşluk 2/4/8/12/16/24/32; köşe 4/6/8; kontrol 24/32/40/48; satır yüksekliği 1.45).
+ * Renk çıpaları repo'daki mevcut değerlerdir: nötrler core/reference/ref.js
+ * (--bg/--fg/--line: açık #fff/#1a1a1a/#ddd, koyu #161616/#eee/#333), açık canvas
+ * #f4f1ea (skills/library/frontend-design-anthropic), birincil/danger tonları
+ * #6d5ef8/#8b7cff/#fb7185 (ofis arşiv prototipinin mevcut tokenları).
+ * Ara adımlar yeni ton değil, aynı rampanın kontrast adımıdır: koyu muted/border
+ * #aaaaaa, açık danger-text #be123c (#fb7185 rose tonunun metin adımı).
+ *
+ * Kontrast (WCAG göreli parlaklıkla hesaplandı, göz kararı değil):
+ * - Metin: text/muted/danger-text her yüzeyde >= 4.5:1
+ *   (açık en düşük muted/field 6.04, koyu en düşük muted/field 5.44).
+ * - Odak halkası ve kontrol kenarı: her yüzeyde >= 3:1
+ *   (açık focus en düşük 3.93, koyu focus en düşük 3.87; border açık 3.86, koyu 5.44).
+ * - Dolgu çiftleri: primary-foreground/primary acik 4.56, koyu 5.32;
+ *   danger-foreground/danger iki temada 6.47.
+ * Kullanım sınırı: --primary dolgu rengidir, küçük metin olarak kullanılmaz
+ * (açık canvas/field üzerinde 4.04/3.93 kalır); metinde --text veya
+ * --danger-text, dolguda --primary-foreground/--danger-foreground kullanılır.
+ * --line dekoratif ayraçtır (kontrol kenarı değildir); kenarda --border.
+ *
+ * Tema: varsayılan açık; [data-theme="dark"|"light"] explicit seçimdir ve
+ *    prefers-color-scheme'i ezer; explicit yoksa sistem tercihi geçerlidir.
+ */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Yüzeyler: canvas < card < field (koyuda açılır, açıkta field içe dönüktür) */
+  --canvas: #f4f1ea;
+  --card: #ffffff;
+  --field: #eeeeee;
+
+  /* Metin ve kenar */
+  --text: #1a1a1a;
+  --text-muted: #595959;
+  --border: #777777;
+  --line: #dddddd;
+
+  /* Roller: birincil (ekranın tek asıl işi) ve danger (geri alınamaz iş) */
+  --primary: #6d5ef8;
+  --primary-foreground: #ffffff;
+  --danger: #fb7185;
+  --danger-foreground: #1a1a1a;
+  --danger-text: #be123c;
+
+  /* Klavye odağı: her kontrolde görünür halka */
+  --focus-ring: #6d5ef8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --canvas: #161616;
+    --card: #1a1a1a;
+    --field: #333333;
+
+    --text: #eeeeee;
+    --text-muted: #aaaaaa;
+    --border: #aaaaaa;
+    --line: #333333;
+
+    --primary: #8b7cff;
+    --primary-foreground: #1a1a1a;
+    --danger: #fb7185;
+    --danger-foreground: #1a1a1a;
+    --danger-text: #fb7185;
+
+    --focus-ring: #8b7cff;
+  }
+}
+
+/* Explicit koyu seçim media sorgusundan sonra: sistem tercihini ezer. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #161616;
+  --card: #1a1a1a;
+  --field: #333333;
+
+  --text: #eeeeee;
+  --text-muted: #aaaaaa;
+  --border: #aaaaaa;
+  --line: #333333;
+
+  --primary: #8b7cff;
+  --primary-foreground: #1a1a1a;
+  --danger: #fb7185;
+  --danger-foreground: #1a1a1a;
+  --danger-text: #fb7185;
+
+  --focus-ring: #8b7cff;
+}
+
+/* Geometri ve tipografi: tek ölçek, ekranda sayı yazılmaz. */
+:root {
+  /* Yazı aileleri: Windows'ta Segoe UI gövde / Consolas kod (desktop-design). */
+  --font-ui: "Segoe UI", system-ui, sans-serif;
+  --font-mono: Consolas, "Segoe UI", monospace;
+
+  /* Yazı boyutları (px): başlık 26/18/16, gövde 15, küçük 14, etiket 13, açıklama 12.
+     12'nin altı yalnız yoğun listelerde. */
+  --text-heading-l: 26px;
+  --text-heading-m: 18px;
+  --text-heading-s: 16px;
+  --text-body: 15px;
+  --text-small: 14px;
+  --text-label: 13px;
+  --text-caption: 12px;
+
+  /* Satır yüksekliği: paragraf 1.45x (desktop-design). */
+  --leading-body: 1.45;
+  --leading-heading: 1.25;
+
+  /* Boşluk ölçeği (4/8 ızgarası). */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  /* Köşe yarıçapı: liste satırı, kontrol, kart/pencere. */
+  --radius-row: 4px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+
+  /* Kontrol yüksekliği: araç çubuğu, varsayılan, ana alan, ekranın asıl işi. */
+  --control-toolbar: 24px;
+  --control-default: 32px;
+  --control-main: 40px;
+  --control-primary: 48px;
+
+  /* Odak halkası kalınlığı/boşluğu; rengi --focus-ring (>= 3:1, yukarıda). */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+}
