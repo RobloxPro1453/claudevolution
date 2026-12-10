@@ -16,7 +16,7 @@ import {
 } from "../core/metrics/usage.js";
 import { acquire, release } from "../core/lib/filelock.js";
 import { checkReservoir } from "../core/delegate/slots.js";
-import { verdict, isSafeShell } from "../core/autonomy/guard.js";
+import { verdict, isSafeShell, level } from "../core/autonomy/guard.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -190,12 +190,30 @@ test("checkReservoir: eşzamanlı çağrılar limiti aşamaz (temp dir, çoklu s
     eq([r.allowed, r.remaining], [true, 3], "pencere geçti: hepsi boş");
 });
 
-// ---------------------------------------------------------------- 4. guard.js — SAFE_SHELL bypass
-test("kabuk güvenliği: zincir/ikame içeren komut güvenli sayılmaz; sade git/cv/echo geçer", () => {
-    for (const bad of ["echo $(rm -rf .)", "git status && rm -rf .", "cv cycle end; rm -rf .", "echo x | sh", "git status > out", "echo `id`", "git status\nrm -rf .", "cv gate || rm -rf ."]) {
+// ---------------------------------------------------------------- 4. guard.js — subcommand allowlist
+test("kabuk güvenliği: zincir/ikame ve iş başlatan alt komut güvenli sayılmaz; bitirme/ölçüm geçer", () => {
+    for (const bad of [
+        "echo $(rm -rf .)", "git status && rm -rf .", "cv cycle end; rm -rf .", "echo x | sh", "git status > out", "echo `id`",
+        "git status\nrm -rf .", "cv gate || rm -rf .",
+        // Work starters / non-allowlisted subcommands (F4c):
+        "cv delegate run T-001", "cv delegate ask soru", "cv delegate batch T-001", "cv cycle begin", "cv cycle prime",
+        "cv watch", "cv bench", "cv evolve", "cv round start", "cv lesson ders", "cv check",
+        "git reset --hard", "git push", "git checkout -b x", "git",
+        // Global-flag smuggling: -c/--config (and any other global flag) before the subcommand:
+        "git -c alias.x=!id status", "git -c alias.x=!id diff", "git --config alias.x=!id status", "git --config=alias.x=!id status",
+        "git --exec-path=/tmp/x status",
+        "cv", "cv bilinmeyenkomut", "mycv status", "gitk status", "rm -rf ."
+    ]) {
         eq(isSafeShell(bad), false, `reddedilmeli: ${bad}`);
     }
-    for (const good of ["git status", "git commit -m WIP", "cv gate", ".evrim/cv cycle end --id x", "C:\\tools\\cv.cmd status", "echo ok", "ls -la", "pwd"]) {
+    for (const good of [
+        "git status", "git diff", "git log --oneline -3", "git show HEAD", "git add -A", "git commit -m WIP", 'git commit -m "WIP: kayit"',
+        "git -C repo status", "git --no-pager log --oneline",
+        "cv gate", "cv status", "cv doctor", "cv cycle end --id x", "cv cycle sleep --reason yorgunluk",
+        "cv lock status", "cv delegate status", "cv delegate stop 2", "cv round show",
+        ".evrim/cv cycle end --id x", ".evrim/cv.cmd cycle end --id x", "C:\\tools\\cv.cmd status", "C:/tools/cv.cmd status",
+        "echo ok", "ls -la", "pwd"
+    ]) {
         eq(isSafeShell(good), true, `kabul edilmeli: ${good}`);
     }
     eq(isSafeShell(""), false, "boş komut yeni iş sayılır");
@@ -205,7 +223,28 @@ test("kabuk güvenliği: zincir/ikame içeren komut güvenli sayılmaz; sade git
     eq(verdict(cik, { ...base, command: "echo $(rm -rf .)" }).exit, 2, "atlatma engellenir");
     eq(verdict(cik, { ...base, command: "git status && rm -rf ." }).exit, 2, "atlatma engellenir");
     eq(verdict(cik, { ...base, command: "cv cycle end; rm -rf ." }).exit, 2, "atlatma engellenir");
+    eq(verdict(cik, { ...base, command: "cv delegate run T-001" }).exit, 2, "iş başlatan cv engellenir");
+    eq(verdict(cik, { ...base, command: "git reset --hard" }).exit, 2, "allowlist dışı git engellenir");
     eq(verdict(cik, { ...base, command: "git status" }).exit, 0, "commit/kayıt açık");
     eq(verdict(cik, { ...base, command: "cv gate" }).exit, 0, "cv açık");
     eq(verdict(cik, { ...base, command: "echo ok" }).exit, 0, "echo açık");
+});
+
+test("guard level: bilinmeyen hafta 0 sayılmaz; yalnız 5s eşiği uygulanır", () => {
+    const now = new Date("2026-11-21T10:30:00Z");
+    eq(level({ five: 92, week: null }, {}, now).level, "cik", "five çıkış çizgisinde: hafta bilinmese de cik");
+    eq(level({ five: 87, week: null }, {}, now).level, "kucuk", "five yeni iş çizgisinde: kucuk");
+    const okLv = level({ five: 10, week: null }, {}, now);
+    eq(okLv.level, "ok", "five düşükken bilinmeyen hafta tek başına ok u bozmaz");
+    ok(/bilinmiyor/.test(okLv.reason), `gerekçe hafta bilinmiyor der: ${okLv.reason}`);
+    ok(!/haftalık %0/.test(okLv.reason), "bilinmeyen hafta %0 diye yazılmaz");
+    eq(level({ five: 10, week: "unknown" }, {}, now).level, "ok", "sayısal olmayan hafta da bilinmiyor");
+    eq(level({ five: 10, week: undefined }, {}, now).level, "ok", "eksik hafta da bilinmiyor");
+    eq(level({ five: 10, week: NaN }, {}, now).level, "ok", "NaN hafta da bilinmiyor");
+
+    // Known week still applies its ceiling, and a real 0 is reported as 0.
+    eq(level({ five: 10, week: 95 }, {}, now).level, "cik", "bilinen hafta tavanı aşarsa cik");
+    const zero = level({ five: 10, week: 0 }, {}, now);
+    eq(zero.level, "ok");
+    ok(/haftalık %0 /.test(zero.reason), `gerçek %0 ayrıca yazılır: ${zero.reason}`);
 });

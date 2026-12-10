@@ -20,14 +20,80 @@ export const NEW_WORK_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Wo
 // Shell commands that only save, record or measure (allowed even at the exit line). A prefix check alone
 // let `echo $(rm -rf .)`, `git status && rm -rf .` and `echo x | sh` through: the shell acts on those
 // metacharacters, not on the command name. So a safe command must be ONE simple, unchained, unsubstituted
-// command first (no ; && || | $() backtick redirection newline), and only then may its leading word be one
-// of git/cv/echo/cat/ls/pwd.
+// command first (no ; && || | $() backtick redirection newline), and then its SUBCOMMAND must be on an
+// allowlist: git may only read/stage/commit (status/diff/log/show/add/commit, and no -c/--config global
+// flag, which could smuggle an alias like `git -c alias.x=!id status` past the name check); cv may only
+// finish or measure (status/doctor/gate/..., cycle end, lock status, ...), never start work (delegate
+// run/ask/batch, cycle begin, watch, bench, evolve stay new work). echo/cat/ls/pwd pass as before.
 export const SHELL_METACHAR = /[;&|`$<>(){}\n\r]/;
-export const SAFE_SHELL = /^\s*(?:(?:\S*[\\/])?(?:git|cv(?:\.cmd)?)|(?:\S*[\\/])?\.evrim[\\/]cv(?:\.cmd)?|echo|cat|ls|pwd)(?:\s|$)/;
+
+// Simple quote-aware split (single/double quotes; backslash escapes only inside double quotes, so Windows
+// paths like C:\tools\cv.cmd stay one token). Returns null on an unterminated quote: fail safe.
+function shellTokens(s) {
+    const out = [];
+    let cur = null, quote = null;
+    for (let i = 0; i < s.length; i++) {
+        const c = s[i];
+        if (quote) {
+            if (c === quote) { quote = null; continue; }
+            if (quote === '"' && c === "\\" && (s[i + 1] === '"' || s[i + 1] === "\\")) { cur += s[++i]; continue; }
+            cur += c;
+            continue;
+        }
+        if (c === "'" || c === '"') { quote = c; if (cur === null) cur = ""; continue; }
+        if (c === " " || c === "\t") { if (cur !== null) { out.push(cur); cur = null; } continue; }
+        if (cur === null) cur = "";
+        cur += c;
+    }
+    if (quote) return null;
+    if (cur !== null) out.push(cur);
+    return out;
+}
+
+// Program identity by basename, extension stripped: .evrim/cv, bin/cv.cmd and C:\tools\cv.cmd are all "cv".
+function programBase(token) {
+    const parts = String(token || "").split(/[\\/]+/).filter(Boolean);
+    return (parts[parts.length - 1] || "").toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
+}
+
+const GIT_SUBCOMMANDS = new Set(["status", "diff", "log", "show", "add", "commit"]);
+function isSafeGit(tokens) {
+    let i = 1;
+    // Global flags before the subcommand: only -C <dir> and --no-pager. Anything else (-c/--config,
+    // --exec-path, --git-dir, ...) may redirect or extend git itself, so it is not safe shell.
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+        const t = tokens[i];
+        if (t === "-C") { if (i + 1 >= tokens.length) return false; i += 2; }
+        else if (t === "--no-pager" || (t.startsWith("-C") && t.length > 2)) i += 1;
+        else return false;
+    }
+    return GIT_SUBCOMMANDS.has(tokens[i]);
+}
+
+// cv commands that only finish or measure. Two-word entries are matched on the second token too.
+const CV_SINGLE = new Set(["status", "doctor", "gate", "guard", "usage", "version", "--version", "help", "--help", "-h"]);
+const CV_PAIRS = new Map([
+    ["cycle", new Set(["end", "sleep"])],
+    ["lock", new Set(["status", "release"])],
+    ["delegate", new Set(["status", "stop"])],
+    ["round", new Set(["end", "add", "show", "table"])]
+]);
+function isSafeCv(tokens) {
+    if (CV_SINGLE.has(tokens[1])) return true;
+    const subs = CV_PAIRS.get(tokens[1]);
+    return !!subs && subs.has(tokens[2]);
+}
+
 export function isSafeShell(command) {
     const s = String(command || "");
     if (!s.trim() || SHELL_METACHAR.test(s)) return false;
-    return SAFE_SHELL.test(s);
+    const tokens = shellTokens(s);
+    if (!tokens || !tokens.length) return false;
+    const prog = programBase(tokens[0]);
+    if (prog === "git") return isSafeGit(tokens);
+    if (prog === "cv") return isSafeCv(tokens);
+    // echo/cat/ls/pwd: bare names only, as before (a path-prefixed lookalike is not trusted).
+    return (prog === "echo" || prog === "cat" || prog === "ls" || prog === "pwd") && !/[\\/]/.test(tokens[0]);
 }
 
 const G = { fiveHourNoNewStep: 85, fiveHourExit: 90, weeklyBase: 60, weeklySlope: 30, weeklyMargin: 5 };
@@ -38,18 +104,21 @@ export function level(q, gates = {}, now = new Date(), weeklyReset = { weekdayUt
     if (!q || typeof q.five !== "number") return { level: "bilinmiyor", reason: "kota okunamadı" };
     const f = weekFraction(now, weeklyReset, q.weekResetsAt || null);
     const ceiling = Math.round(weeklyCeiling(f, g) * 10) / 10;
-    const week = typeof q.week === "number" ? q.week : 0;
+    // Unknown week (null/"unknown"/missing) is NOT 0: gates.gate() cannot take it either (any missing
+    // number makes it answer KUCUK, even at five >= exit), so the weekly checks are skipped here and the
+    // five-hour thresholds alone decide. The ceiling is still computed for display.
+    const week = typeof q.week === "number" && Number.isFinite(q.week) ? q.week : null;
     if (q.five >= g.fiveHourExit) return { level: "cik", ceiling, reason: `5 saatlik pencere %${q.five} (çıkış çizgisi %${g.fiveHourExit})` };
-    if (week >= ceiling) return { level: "cik", ceiling, reason: `haftalık %${week}, bugünkü tavan %${ceiling}` };
+    if (week !== null && week >= ceiling) return { level: "cik", ceiling, reason: `haftalık %${week}, bugünkü tavan %${ceiling}` };
     if (q.five >= g.fiveHourNoNewStep) return { level: "kucuk", ceiling, reason: `5 saatlik pencere %${q.five} (yeni iş çizgisi %${g.fiveHourNoNewStep})` };
-    if (week >= ceiling - g.weeklyMargin) return { level: "kucuk", ceiling, reason: `haftalık %${week}, tavana ${Math.round((ceiling - week) * 10) / 10} puan` };
+    if (week !== null && week >= ceiling - g.weeklyMargin) return { level: "kucuk", ceiling, reason: `haftalık %${week}, tavana ${Math.round((ceiling - week) * 10) / 10} puan` };
     // Tempo: the burn since the window opened, carried to its end, passes the exit line.
     if (typeof q.projectedPct === "number" && q.projectedPct >= g.fiveHourExit && q.five >= 30 && q.minutesLeft > 0) {
         const perMin = (q.projectedPct - q.five) / q.minutesLeft;
         const toExit = perMin > 0 ? Math.max(1, Math.round((g.fiveHourExit - q.five) / perMin)) : null;
         return { level: "tempo", ceiling, toExit, reason: `bu hızla 5 saatlik pencere ~${toExit} dk içinde %${g.fiveHourExit}'a varır (sıfırlanmaya ${q.minutesLeft} dk var)` };
     }
-    return { level: "ok", ceiling, reason: `5s %${q.five}, haftalık %${week} / tavan %${ceiling}` };
+    return { level: "ok", ceiling, reason: week === null ? `5s %${q.five}, haftalık bilinmiyor (yalnız 5s eşiği) / tavan %${ceiling}` : `5s %${q.five}, haftalık %${week} / tavan %${ceiling}` };
 }
 
 // What to do with one hook event. ctx: { event: "pre"|"post", tool, command, autonomous, lastWarnAt, now,
