@@ -1,6 +1,6 @@
 {
   "name": "claudevolution",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Self-evolving operating system for Claude Code projects: rules and memory docs, cheap-model delegation, unattended limit-aware autonomy, and a local + universal learning loop.",
   "type": "module",
   "private": true,
