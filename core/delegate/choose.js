@@ -36,11 +36,6 @@ export function hasCli(cmd, env = process.env, opts = {}) {
     return out;
 }
 
-export function detectSecondaryClis(opts = {}, env = process.env) {
-    const list = Array.isArray(opts.clis) ? opts.clis : SECONDARY_CLIS;
-    return list.filter((cmd) => hasCli(cmd, env, opts).ok);
-}
-
 export function workerPool(cfg, env = process.env, opts = {}) {
     const d = (cfg && cfg.delegate) || {}, p = d.providers && d.providers[d.provider];
     const apiAvailable = Boolean(p && env[p.keyEnv]);

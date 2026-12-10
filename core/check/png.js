@@ -9,11 +9,6 @@ export const MAX_PIXELS = 40e6; // bigger than any screen; refuses absurd header
 
 export function isPng(buf) { return Buffer.isBuffer(buf) && buf.length > 8 && buf.subarray(0, 8).equals(SIG); }
 
-export function pngSize(buf) {
-    if (!isPng(buf) || buf.toString("latin1", 12, 16) !== "IHDR") throw new Error("not a PNG");
-    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-}
-
 export function decodePng(input) {
     const buf = Buffer.from(input);
     if (!isPng(buf)) throw new Error("not a PNG (bad signature)");

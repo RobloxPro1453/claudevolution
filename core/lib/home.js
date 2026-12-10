@@ -10,13 +10,11 @@
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { readJson, writeJson } from "./util.js";
+import { readJson } from "./util.js";
 
-export const REPO = "https://github.com/RobloxPro1453/claudevolution";
 export const homeDir = (env = process.env) => env.CLAUDEVRIM_HOME || path.join(env.USERPROFILE || env.HOME || os.homedir(), ".claudevrim");
 export const homeFile = (env = process.env) => path.join(homeDir(env), "kurulum.json");
 export const readHome = (env = process.env) => readJson(homeFile(env), null);
-export const writeHome = (data, env = process.env) => writeJson(homeFile(env), { repo: REPO, ...data });
 export const userUniversal = (kind = "ders", env = process.env) => path.join(homeDir(env), "evrensel", kind === "hata" ? "HATALAR.md" : "DERSLER.md");
 
 // Lessons go to the package (branch, measure, push) only on a developer machine, or where claudevrim was

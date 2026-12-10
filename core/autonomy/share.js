@@ -52,5 +52,3 @@ export function charge(root, now = new Date()) {
     p.lastCycleAt = nowIso(now);
     writeJson(registry(), reg);
 }
-
-export const listProjects = () => Object.values(load(null).projects);

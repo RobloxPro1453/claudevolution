@@ -7,9 +7,8 @@
 // evidence canonical ids, H13): the same fact never becomes two entries, on any machine.
 import crypto from "node:crypto";
 import path from "node:path";
-import { appendText, exists, lines, readText, writeText } from "../lib/util.js";
+import { exists, lines, readText, writeText } from "../lib/util.js";
 
-export const TYPES = ["lesson", "gotcha", "decision", "pattern", "rejected-hypothesis", "kept-hypothesis"];
 export const file = (root) => path.join(root, ".evrim", "knowledge.jsonl");
 const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
 const normFact = (t) => String(t || "").replace(/^\s*-\s+/, "").replace(/\s+/g, " ").trim();
@@ -113,4 +112,3 @@ export function retrieve(root, { files = [], text = "", limit = 8 } = {}) {
 }
 
 export function note(root, entry) { return add(root, [makeEntry(entry)]); }
-export function appendRaw(root, entry) { appendText(file(root), JSON.stringify(entry) + "\n"); }
