@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // claudevolution CLI. Each command lives in core/cli/<name>.js and exports run(args, ctx) -> exit code.
 // Runs on Node >= 18 or Deno 2 (bin/cv.cmd, bin/cv.ps1 and bin/cv pick whichever is installed).
+import fs from "node:fs";
 import process from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,5 +61,37 @@ export async function main(argv) {
     }
 }
 
-const self = fileURLToPath(import.meta.url);
-if (process.argv[1] && path.resolve(process.argv[1]) === self) process.exit(await main(process.argv.slice(2)));
+// Path-resolution boundaries for the main-module check:
+// - argv[1] may be relative, absolute, or mix separators: path.resolve normalizes both sides
+//   against the cwd, and realpath then follows symlinks/junctions, so a link in another folder
+//   and the real bin/cv.js compare equal (before, that was a silent no-run, exit 0).
+// - Case: realpath preserves the given case on Windows, so case-variants are settled by file
+//   identity (dev+ino), not by lowercasing: the same file in different case matches, a distinct
+//   file that differs only by case (case-sensitive volume) does not. Lowercase comparison is
+//   only a fallback when a path does not exist at all, and only on win32/darwin.
+// - Imported instead of run (claudevrim.js loads main): argv[1] is that other file, no match.
+function canonicalPath(p) {
+    let abs = path.resolve(p), real = false;
+    try { abs = fs.realpathSync(abs); real = true; } catch (_) { /* not there: keep the lexical path */ }
+    return { p: abs.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, ""), real };
+}
+function sameFile(a, b) {
+    try {
+        const sa = fs.statSync(a, { bigint: true }), sb = fs.statSync(b, { bigint: true });
+        return !!sa.ino && sa.ino === sb.ino && sa.dev === sb.dev;
+    } catch (_) { return false; }
+}
+export function samePath(a, b) {
+    if (!a || !b) return false;
+    const ca = canonicalPath(a), cb = canonicalPath(b);
+    if (ca.p === cb.p) return true;
+    if (sameFile(ca.p, cb.p)) return true;
+    if ((!ca.real || !cb.real) && (process.platform === "win32" || process.platform === "darwin"))
+        return ca.p.toLowerCase() === cb.p.toLowerCase();
+    return false;
+}
+export function isMainModule(argv1 = process.argv[1], selfPath = fileURLToPath(import.meta.url)) {
+    return !!argv1 && samePath(argv1, selfPath);
+}
+
+if (isMainModule()) process.exit(await main(process.argv.slice(2)));

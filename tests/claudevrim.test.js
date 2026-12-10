@@ -104,3 +104,113 @@ test("claudevrim sync: reset --hard yok, fetch zaman aşımı sinyaline sahip", 
     ok(syncSrc.includes('"tar"') && syncSrc.includes("timeout: 120000"), "tar çağrısı 120 sn zaman aşımı taşır");
     ok(syncSrc.includes('".yeni-"') && syncSrc.includes("process.pid"), "geçici ad PID bileşenli, sabit değil");
 });
+
+// E3: launcher path resolution (bin/cv.js main check + bin/cv shell) — symlink/junction,
+// relative vs absolute, and case edges. Normal paths must stay byte-identical in behavior.
+test("claudevrim başlatıcı: cv.js ana-modül denetimi symlink/göreli/harf sınırlarında doğru eşleşir", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { pathToFileURL } = await import("node:url");
+    const { samePath, isMainModule } = await import("../bin/cv.js");
+    const real = path.join(PKG_ROOT, "bin", "cv.js");
+    const runNode = (file, args = [], opts = {}) => spawnSync(process.execPath, [file, ...args], { encoding: "utf8", ...opts });
+    const viaReal = runNode(real, ["version"]);
+    eq(viaReal.status, 0, "gerçek yol version");
+    const version = viaReal.stdout.trim();
+    ok(version.length > 0, "version çıktısı");
+    // Relative / dot-segment / absolute forms of the same file.
+    const rel = path.relative(process.cwd(), real);
+    eq(samePath(rel, real), true, "göreli == absolute");
+    eq(samePath(path.join(PKG_ROOT, "bin", "..", "bin", "cv.js"), real), true, "./.. bileşenleri");
+    eq(isMainModule(real, real), true, "ana modül");
+    eq(isMainModule("", real), false, "boş argv[1]");
+    eq(isMainModule(path.join(PKG_ROOT, "bin", "claudevrim.js"), real), false, "başka dosya (import durumu)");
+    eq(samePath(path.join(PKG_ROOT, "bin", "yok.js"), real), false, "olmayan dosya");
+    if (process.platform === "win32") {
+        eq(samePath(real.split(path.sep).join("/"), real), true, "karışık ayraç /");
+        eq(samePath(path.join(PKG_ROOT, "BIN", "Cv.js"), real), true, "harf farkı aynı dosya (win)");
+    } else if (process.platform !== "darwin") {
+        // Case-sensitive FS: a different-case name is a different (here: missing) file, never a match.
+        eq(samePath(path.join(PKG_ROOT, "BIN", "Cv.js"), real), false, "harf farkı linux'ta eşleşmez");
+    }
+    // Spawned via relative dot-dot path from the package root (normal path regression guard).
+    const viaRel = runNode("./bin/../bin/cv.js", ["version"], { cwd: PKG_ROOT });
+    eq(viaRel.status, 0, "göreli çalıştırma durumu");
+    eq(viaRel.stdout.trim(), version, "göreli çalıştırma aynı çıktı");
+    // Spawned via a symlink (POSIX) or a directory junction (Windows, no privilege needed).
+    // Before E3 this was a silent no-run: exit 0, empty output.
+    const dir = tmpDir("baslatici-link");
+    let via = path.join(dir, "cv.js");
+    try { fs.symlinkSync(real, via, "file"); }
+    catch (_) {
+        const jdir = path.join(dir, "bin-link");
+        fs.symlinkSync(path.join(PKG_ROOT, "bin"), jdir, process.platform === "win32" ? "junction" : "dir");
+        via = path.join(jdir, "cv.js");
+    }
+    const viaLink = runNode(via, ["version"]);
+    eq(viaLink.status, 0, "symlink/junction yolundan version durumu");
+    eq(viaLink.stdout.trim(), version, "symlink/junction yolundan aynı çıktı");
+    // Imported through that link it must NOT run main (fresh process, argv[1] is not the link).
+    const imp = spawnSync(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(pathToFileURL(via).href)}); console.log("yüklendi")`], { encoding: "utf8" });
+    eq(imp.status, 0, "linkten import durumu");
+    ok(imp.stdout.includes("yüklendi"), "linkten import main koşmaz");
+    // Different-case directory/stem on Windows (extension kept lower: node rejects ".JS" itself).
+    if (process.platform === "win32") {
+        const viaCase = runNode(path.join(PKG_ROOT, "BIN", "Cv.js"), ["version"]);
+        eq(viaCase.status, 0, "harf farkı yolundan version durumu");
+        eq(viaCase.stdout.trim(), version, "harf farkı yolundan aynı çıktı");
+    }
+});
+
+test("claudevrim başlatıcı: bin/cv symlink zincirini izler, normal sıra aynı kalır", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const src = readText(path.join(PKG_ROOT, "bin", "cv"));
+    ok(src.includes('[ -L "$self" ]') && src.includes("readlink"), "dosya symlink zinciri izlenir");
+    ok(src.includes("-lt 40"), "zincir sınırı var (döngüsel link sonsuz dönmez)");
+    ok(src.includes('command -v "$self"'), "PATH adı (eğik çizgisiz $0) çözülür");
+    ok(src.includes("pwd -P"), "dizin symlink'i fiziksel yola çözülür");
+    ok(src.includes("${1%/*}") && !src.includes("$(dirname"), "dizin kabuk genişlemesiyle (çıplak sh'de dirname yoksa da çözülür)");
+    ok(src.includes('exec node "$dir/cv.js" "$@"'), "normal yol: node $dir/cv.js birebir");
+    const realVersion = spawnSync(process.execPath, [path.join(PKG_ROOT, "bin", "cv.js"), "version"], { encoding: "utf8" }).stdout.trim();
+    if (process.platform !== "win32") {
+        // File symlink in another folder must land on the real bin/cv.js.
+        const dir = tmpDir("cv-link");
+        const link = path.join(dir, "cv");
+        fs.symlinkSync(path.join(PKG_ROOT, "bin", "cv"), link);
+        const viaLink = spawnSync("sh", [link, "version"], { encoding: "utf8" });
+        eq(viaLink.status, 0, "bin/cv symlink üzerinden version durumu");
+        eq(viaLink.stdout.trim(), realVersion, "bin/cv symlink üzerinden aynı çıktı");
+        // Relative invocation from the package root (normal path regression guard).
+        const viaRel = spawnSync("sh", ["bin/cv", "version"], { cwd: PKG_ROOT, encoding: "utf8" });
+        eq(viaRel.status, 0, "bin/cv göreli version durumu");
+        eq(viaRel.stdout.trim(), realVersion, "bin/cv göreli aynı çıktı");
+        // Bare PATH name: a copy of the launcher in a real dir (cv.js symlinked beside it),
+        // itself reached through a PATH-dir symlink, invoked as just `cv`.
+        const realBin = tmpDir("cv-real"), pathDir = tmpDir("cv-path");
+        fs.copyFileSync(path.join(PKG_ROOT, "bin", "cv"), path.join(realBin, "cv"));
+        fs.chmodSync(path.join(realBin, "cv"), 0o755);
+        fs.symlinkSync(path.join(PKG_ROOT, "bin", "cv.js"), path.join(realBin, "cv.js"));
+        fs.symlinkSync(path.join(realBin, "cv"), path.join(pathDir, "cv"));
+        const env = { ...process.env, PATH: pathDir + path.delimiter + (process.env.PATH || "") };
+        const viaPath = spawnSync("sh", ["-c", "cv version"], { encoding: "utf8", env });
+        eq(viaPath.status, 0, "PATH üzerinden çıplak cv version durumu");
+        eq(viaPath.stdout.trim(), realVersion, "PATH üzerinden çıplak cv aynı çıktı");
+    } else {
+        // Windows: where Git Bash sh + node are available, a junction to bin/ must resolve
+        // (pwd -P); otherwise the static checks above are what this machine can prove.
+        const cand = [path.join(process.env.ProgramFiles || "", "Git", "usr", "bin", "sh.exe"),
+                      path.join(process.env.ProgramFiles || "", "Git", "bin", "bash.exe"), "sh"];
+        const shExe = cand.find((c) => c === "sh" || fs.existsSync(c));
+        const probe = shExe ? spawnSync(shExe, ["-c", "command -v node"], { encoding: "utf8" }) : null;
+        if (probe && !probe.error && probe.status === 0) {
+            const dir = tmpDir("cv-junction");
+            const jdir = path.join(dir, "bin-link");
+            fs.symlinkSync(path.join(PKG_ROOT, "bin"), jdir, "junction");
+            const toMsys = (p) => "/" + p[0].toLowerCase() + p.slice(2).replace(/\\/g, "/");
+            // Run the shell binary directly on the script: a bare Git sh.exe has no `sh`
+            // (nor coreutils) on its inherited PATH, which is exactly the edge dir_name covers.
+            const r = spawnSync(shExe, [toMsys(path.join(jdir, "cv")), "version"], { encoding: "utf8" });
+            eq(r.status, 0, "junction üzerinden bin/cv version durumu");
+            eq(r.stdout.trim(), realVersion, "junction üzerinden bin/cv aynı çıktı");
+        }
+    }
+});

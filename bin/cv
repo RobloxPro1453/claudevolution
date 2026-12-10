@@ -1,6 +1,41 @@
 #!/bin/sh
 # claudevolution CLI launcher (Linux/macOS/Git Bash). Uses Node if installed, otherwise Deno.
-dir=$(cd "$(dirname "$0")" && pwd)
+# Path boundaries: $0 may be a bare PATH name (no slash), a relative path, or a symlink to this
+# file from another folder. Follow the link chain (portable readlink loop, no readlink -f;
+# bounded so a symlink cycle stops instead of spinning) so cv.js is sought next to the real
+# script, not next to the link. `pwd -P` also resolves a symlinked directory. The directory
+# part is taken by shell expansion, not external dirname, so a bare sh whose PATH has no
+# coreutils (e.g. Git's sh.exe launched directly) still resolves. Case is left to the
+# filesystem: on case-insensitive volumes the lookup succeeds as-is; on case-sensitive ones
+# a wrong-case target simply is not found and node reports it (we do not guess case here).
+dir_name() {
+    case $1 in
+        */*)
+            d=${1%/*}
+            [ -n "$d" ] || d=/
+            printf '%s\n' "$d"
+            ;;
+        *) printf '%s\n' "." ;;
+    esac
+}
+self=$0
+case $self in
+    */*) ;;
+    *) found=$(command -v "$self" 2>/dev/null) && self=$found ;;
+esac
+n=0
+while [ -L "$self" ] && [ "$n" -lt 40 ]; do
+    target=$(readlink "$self") || break
+    case $target in
+        /*) self=$target ;;
+        *) self=$(dir_name "$self")/$target ;;
+    esac
+    n=$((n + 1))
+done
+dir=$(cd "$(dir_name "$self")" >/dev/null 2>&1 && pwd -P) || {
+    echo "claudevolution: baslatici yolu cozulemedi: $self" >&2
+    exit 127
+}
 if command -v node >/dev/null 2>&1; then exec node "$dir/cv.js" "$@"; fi
 if command -v deno >/dev/null 2>&1; then exec deno run -A --quiet "$dir/cv.js" "$@"; fi
 echo "claudevolution: Node ya da Deno bulunamadi." >&2
