@@ -17,6 +17,7 @@ import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
 import { repoMap } from "./repomap.js";
 import { spentToday, spentTotal, stateDirOf } from "./ledger.js";
 import { launchTarget } from "../lib/process.js";
+import { LockBusyError, withFileLock } from "../lib/filelock.js";
 
 // The code map for read-only passes (repomap.js); empty when the project has none or it cannot be built.
 const mapBlock = (cfg, deps = {}) => {
@@ -687,8 +688,46 @@ export const stateDir = stateDirOf;
 export { spentToday, spentTotal };
 export const laneDir = (cfg, lane) => path.join(expand(cfg.delegate.worktreeRoot, cfg.root, cfg.project), "lane-" + lane);
 export const branchOf = (cfg, task) => cfg.delegate.branchPrefix + task;
-const loadState = (cfg, task) => readJson(path.join(stateDir(cfg), task + ".json"), { task, runs: [], cost: 0 });
-const saveState = (cfg, state) => writeJson(path.join(stateDir(cfg), state.task + ".json"), state);
+const stateFileOf = (cfg, task) => path.join(stateDir(cfg), task + ".json");
+export const loadState = (cfg, task) => readJson(stateFileOf(cfg, task), { task, runs: [], cost: 0 });
+
+// Task-state read-modify-write (plan B7): foreground and a lane can finish the SAME task at overlapping
+// times. A snapshot loaded before the long model loop and blindly saved afterwards lets the second
+// writer undo the first (lost runs/cost, stale status), even though writeJson itself is atomic.
+// So mutations re-read the file INSIDE the filelock keyed by that task's own state file
+// (`<task>.json.lock`, see core/lib/filelock.js): writers on the same task serialize, writers on
+// different tasks use different files and never block each other. filelock.acquire already waits a
+// bounded time (30 s here; stale-owner takeover included) and then throws LockBusyError; we let it
+// propagate with task context instead of writing unlocked or dropping the update silently — a loud
+// failure beats lost state. Prefer updateState over saveState whenever the caller mutated a snapshot
+// it loaded earlier: saveState is a full-object write and takes the same lock, but a stale snapshot
+// would still re-impose its old runs/cost over a concurrent writer who saved in between.
+const STATE_LOCK_TIMEOUT_MS = 30000;
+export function updateState(cfg, task, mutate, opts = {}) {
+    if (!task) throw new Error("updateState: task is required");
+    if (typeof mutate !== "function") throw new Error("updateState: mutate must be a function");
+    const file = stateFileOf(cfg, task);
+    try {
+        return withFileLock(file, () => {
+            const fresh = loadState(cfg, task);
+            fresh.task = task;
+            if (!Array.isArray(fresh.runs)) fresh.runs = [];
+            if (typeof fresh.cost !== "number" || !Number.isFinite(fresh.cost)) fresh.cost = 0;
+            const next = mutate(fresh) || fresh;
+            next.task = task;
+            if (!Array.isArray(next.runs)) next.runs = [];
+            writeJson(file, next);
+            return next;
+        }, { timeoutMs: opts.timeoutMs ?? STATE_LOCK_TIMEOUT_MS });
+    } catch (e) {
+        if (e instanceof LockBusyError) e.message = `could not save state for task ${task} (${path.basename(file)}): ${e.message}; refusing to overwrite state without the lock`;
+        throw e;
+    }
+}
+export function saveState(cfg, state, opts = {}) {
+    if (!state || !state.task) throw new Error("saveState: state.task is required");
+    return updateState(cfg, state.task, () => state, opts);
+}
 
 // Spend ledger lives in ledger.js (readLedger/spentToday/spentTotal).
 
@@ -816,7 +855,6 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     const spec = readText(specPath);
     const budget = num((spec.match(/^Budget:\s*\$?([\d.]+)/m) || [])[1], cfg.delegate.defaultBudget);
     const maxSteps = num((spec.match(/^Steps:\s*(\d+)/m) || [])[1], cfg.delegate.defaultSteps);
-    const state = loadState(cfg, task);
     const before = (await ctx.git(["rev-parse", "HEAD"])).text.trim(), startedAt = new Date().toISOString();
     ctx.readRoot = ctx.wt;
     // Seen files live on ctx across passes (scout -> run -> fix): keep the map (adopting a track.seen
@@ -893,11 +931,16 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
 
     const files = (await ctx.git(["diff", "--numstat", before, head])).text.split(/\r?\n/).filter(Boolean).map((l) => l.split("\t")).filter((x) => x[2] && !x[2].endsWith(".report.md")).map((x) => `${x[2]} +${x[0]} -${x[1]}`);
     const summary = { files, tests: tests.split("\n")[0], testsBy, stop: r.stopReason, firstReportLine: finish.report.split(/\r?\n/).find((l) => l.trim()) || "" };
-    Object.assign(state, { cost: (state.cost || 0) + r.cost, status: finish.status, tests, summary, branch: branchOf(cfg, task), lane: ctx.lane, treeSha });
-    state.runs.push({ startedAt, at: timestamp, kind: feedbackFile ? "fix" : "first", before, after: head, treeSha, cost: r.cost, steps: r.steps, tokens: r.tokens, status: finish.status, stopReason: r.stopReason, testsBy, offpeak: offpeak(p, new Date(startedAt)) });
-    saveState(cfg, state);
+    // B7: re-read + mutate + write under this task's state-file lock (updateState). No snapshot is
+    // kept across the model loop: a foreground/lane writer may have saved meanwhile, and costing or
+    // appending from a stale copy here would silently undo that writer.
+    const savedState = updateState(cfg, task, (fresh) => {
+        Object.assign(fresh, { cost: (fresh.cost || 0) + r.cost, status: finish.status, tests, summary, branch: branchOf(cfg, task), lane: ctx.lane, treeSha });
+        fresh.runs.push({ startedAt, at: timestamp, kind: feedbackFile ? "fix" : "first", before, after: head, treeSha, cost: r.cost, steps: r.steps, tokens: r.tokens, status: finish.status, stopReason: r.stopReason, testsBy, offpeak: offpeak(p, new Date(startedAt)) });
+        return fresh;
+    });
     if (finish.status !== "done") writeFailureLog(cfg, task, { kind: feedbackFile ? "fix" : "first", stopReason: r.stopReason, apiKind: r.apiKind, steps: r.steps, cost: r.cost, tests, files, report: finish.report, at: timestamp });
-    ctx.log(`${task}: ${finish.status.toUpperCase()} (${r.stopReason}), tests (${testsBy || "-"}): ${tests.split("\n")[0]}, cost $${r.cost.toFixed(3)} (task total $${state.cost.toFixed(3)})\nchanged: ${files.join(", ") || "(nothing)"}`);
+    ctx.log(`${task}: ${finish.status.toUpperCase()} (${r.stopReason}), tests (${testsBy || "-"}): ${tests.split("\n")[0]}, cost $${r.cost.toFixed(3)} (task total $${savedState.cost.toFixed(3)})\nchanged: ${files.join(", ") || "(nothing)"}`);
     return { status: finish.status, stopReason: r.stopReason, apiKind: r.apiKind, tests, treeSha, buildOk, testOk };
 }
 
@@ -951,10 +994,12 @@ export async function scout(ctx, task, deps = {}) {
     const r = await loop(ctx, messages, key, ctx.kit.askTools, 80, 0.30, "answer", deps.chat, { effort: effortFor(cfg, "scout") });
     // Only real notes are kept: a scout stopped by the API or the step limit has nothing to pass on.
     if (r.stopReason === "finish") writeText(path.join(stateDir(cfg), task + ".scout.md"), r.finish.report.trim() + "\n");
-    const state = loadState(cfg, task);
-    state.cost = (state.cost || 0) + r.cost;
-    state.scout = { at: new Date().toISOString(), cost: r.cost, steps: r.steps, stop: r.stopReason };
-    saveState(cfg, state);
+    // B7: same locked read-modify-write as runTask (a run ending meanwhile keeps its cost/runs).
+    updateState(cfg, task, (fresh) => {
+        fresh.cost = (fresh.cost || 0) + r.cost;
+        fresh.scout = { at: new Date().toISOString(), cost: r.cost, steps: r.steps, stop: r.stopReason };
+        return fresh;
+    });
     ctx.log(`${task}: scout ${r.stopReason}, ${r.steps} steps, $${r.cost.toFixed(3)}`);
 }
 
