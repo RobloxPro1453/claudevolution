@@ -2,3 +2,4 @@
 - 2026-11-21 · m1-temel-hatalar · Kat A: 100/101 test
 - 2026-12-10 · temizlik-blokaj · Kat A: 0/0 test; Kat A: test sayısı azaldı (360 → 0)
 - 2026-12-10 · temizlik-blokaj · Kat A: 360/361 test
+- 2026-12-10 · temizlik-blokaj · Kat A: 360/361 test
