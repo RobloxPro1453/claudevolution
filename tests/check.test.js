@@ -301,3 +301,105 @@ test("check(D2): PE kapısı WebView2Loader varlığını denetler — yanınday
     eq(missed.passed, false);
     ok(/crt-static/.test(missed.note) && missed.note.includes("libunwind.dll"), missed.note);
 });
+
+// --- D3: kind:"web" (appended block; the coordinator merges this with D2's check.test.js block) ---
+const webCmd = (file) => [process.execPath, ...(process.versions.deno ? ["run", "-A"] : []), file];
+function webProject(label, files, tune) {
+    const dir = tmpDir(label);
+    git(["init", "-q", "-b", "main"], dir);
+    for (const [k, v] of [["user.email", "test@example.invalid"], ["user.name", "test"], ["commit.gpgsign", "false"]]) git(["config", k, v], dir);
+    init(dir, { name: label });
+    for (const [rel, text] of Object.entries(files)) writeText(path.join(dir, rel), text);
+    const cfgFile = path.join(dir, ".evrim/config.json"), c = readJson(cfgFile);
+    c.check = { ...c.check, kind: "web", program: null, runSeconds: 30 };
+    c.build = null; c.test = null;
+    c.finalForm = { deliverable: "dist/index.html", verifyCmd: null, criteria: [] };
+    if (tune) tune(dir, c);
+    writeJson(cfgFile, c);
+    git(["add", "-A"], dir); git(["commit", "-qm", "web app"], dir);
+    return loadConfig(dir);
+}
+const webPidFile = (root) => path.join(root, ".evrim/state/web-server.json");
+const pidDead = (pid) => { try { process.kill(pid, 0); return false; } catch (_) { return true; } };
+async function portClosed(url) { try { await fetch(url); return false; } catch (_) { return true; } }
+
+test("check D3: kind:web config'de kabul edilir, bilinmeyen kind reddedilir; health.js turu geçer ve saklanır", async () => {
+    const cfg = webProject("web-static", {
+        "dist/index.html": '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body>merhaba<script src="app.js"></script></body></html>\n',
+        "dist/app.js": "console.log(1);\n",
+        "dist/style.css": "body{margin:0}\n",
+    });
+    eq(validate(cfg).errors.filter((e) => /check\.kind/.test(e)), [], "kind:web validation'dan geçer");
+    ok(validate({ ...cfg, check: { ...cfg.check, kind: "webb" } }).errors.some((e) => /check\.kind/.test(e)), "bilinmeyen kind hâlâ reddedilir");
+    const r1 = await runChecks(cfg);
+    ok(r1.passed, summary(r1));
+    eq(r1.results.map((r) => r.id), ["web"], "web turu yalnız web sonucu verir (screenshot/self-test yok)");
+    ok(r1.results[0].claims.some((c) => c.title === "GET / 200" && c.passed), "health iddiaları tura girdi");
+    const r2 = await runChecks(cfg);
+    eq([r2.round, r2.kept, r2.passed], [2, 1, true], "hiçbir şey değişmedi: web turu da geçerli kalır");
+});
+
+test("check D3: health referans asset'i bulamazsa web turu kalır", async () => {
+    const cfg = webProject("web-missing-asset", {
+        "dist/index.html": '<!doctype html><html><body>x<script src="missing.js"></script></body></html>\n',
+    });
+    const r = await runChecks(cfg);
+    eq([r.passed, r.results.map((x) => x.id)], [false, ["web"]]);
+    ok(r.results[0].claims.some((c) => c.title === "referenced-assets" && !c.passed), summary(r));
+});
+
+test("check D3: check.program server'ı PORT ile başlar, verifyCmd CV_CHECK_URL ile sınar, tur sonunda süreç ve port sızıntısı kalmaz", async () => {
+    const server = [
+        'import fs from "node:fs";', 'import http from "node:http";', 'import path from "node:path";',
+        'const i = process.argv.indexOf("--pid-file"), pidFile = i < 0 ? null : process.argv[i + 1];',
+        'const port = Number(process.env.PORT || process.env.CV_CHECK_PORT);',
+        'if (pidFile) { fs.mkdirSync(path.dirname(pidFile), { recursive: true }); fs.writeFileSync(pidFile, JSON.stringify({ pid: process.pid, port, url: `http://127.0.0.1:${port}/` })); }',
+        'http.createServer((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><html><body>web-ok</body></html>"); }).listen(port, "127.0.0.1");',
+    ].join("\n") + "\n";
+    const verify = [
+        'const url = process.env.CV_CHECK_URL || ""; let ok = false, detail = "";',
+        'try { const r = await fetch(url); const b = await r.text(); ok = r.status === 200 && b.includes("web-ok"); detail = "HTTP " + r.status; } catch (e) { detail = String((e && e.message) || e); }',
+        'console.log(JSON.stringify({ ok, mode: "web", url, checks: [{ name: "GET / web-ok", ok, detail }] }));',
+        'process.exitCode = ok ? 0 : 1;',
+    ].join("\n") + "\n";
+    const cfg = webProject("web-server", { "server.mjs": server, "verify.mjs": verify }, (dir, c) => {
+        c.check.program = [...webCmd("server.mjs"), "--pid-file", webPidFile(dir)];
+        c.finalForm.verifyCmd = webCmd("verify.mjs");
+        c.finalForm.deliverable = null;
+    });
+    const r = await runChecks(cfg);
+    ok(r.passed, summary(r));
+    eq(r.results.map((x) => x.id), ["web"]);
+    ok(r.results[0].claims.some((c) => c.title === "GET / web-ok" && c.passed), summary(r));
+    const seen = readJson(webPidFile(cfg.root));
+    ok(seen && seen.pid && seen.port, "server pid/port dosyası yazdı");
+    eq(pidDead(seen.pid), true, "server süreci tur sonunda öldü (sızıntı yok)");
+    eq(await portClosed(seen.url), true, "server portu tur sonunda kapalı");
+});
+
+test("check D3: hiç cevap vermeyen server runSeconds ile sınırlanır ve yine de öldürülür", async () => {
+    const hang = [
+        'import fs from "node:fs";', 'import path from "node:path";',
+        'const i = process.argv.indexOf("--pid-file"), pidFile = i < 0 ? null : process.argv[i + 1];',
+        'const port = Number(process.env.PORT || process.env.CV_CHECK_PORT);',
+        'if (pidFile) { fs.mkdirSync(path.dirname(pidFile), { recursive: true }); fs.writeFileSync(pidFile, JSON.stringify({ pid: process.pid, port })); }',
+        'setInterval(() => {}, 1000);',
+    ].join("\n") + "\n";
+    const cfg = webProject("web-hang", { "server-hang.mjs": hang }, (dir, c) => {
+        c.check.program = [...webCmd("server-hang.mjs"), "--pid-file", webPidFile(dir)];
+        c.finalForm.deliverable = null;
+    });
+    cfg.check.runSeconds = 2; // runChecks sınırı doğrudan kullanır; validate en az 5 ister, o ayrı sözleşme
+    const started = Date.now();
+    const r = await runChecks(cfg);
+    const elapsed = Date.now() - started;
+    eq([r.passed, r.results[0].id], [false, "web"]);
+    ok(/did not answer within 2s/.test(r.results[0].note), r.results[0].note);
+    // The note above carries the 2s contract; this bound only guards an unbounded hang. It must stay loose:
+    // on a slow Windows box spawn+taskkill alone measured ~9s (2026-12-10 diag), while ignoring
+    // runSeconds would take the 90s default and blow past it.
+    ok(elapsed < 45000, `süre sınırı aşıldı: ${elapsed}ms`);
+    const seen = readJson(webPidFile(cfg.root));
+    ok(seen && seen.pid, "asılı server pid yazdı");
+    eq(pidDead(seen.pid), true, "asılı server da tur sonunda öldürüldü");
+});
