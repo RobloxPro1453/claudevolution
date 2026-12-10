@@ -3,3 +3,4 @@
 - 2026-12-10 · temizlik-blokaj · Kat A: 0/0 test; Kat A: test sayısı azaldı (360 → 0)
 - 2026-12-10 · temizlik-blokaj · Kat A: 360/361 test
 - 2026-12-10 · temizlik-blokaj · Kat A: 360/361 test
+- 2026-12-10 · temizlik-blokaj · gizlilik taraması: ofis/arsiv/2026-12-09-tauri-cam-prototip/src-tauri/tauri.conf.json:30 e-posta
