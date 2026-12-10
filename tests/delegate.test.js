@@ -150,6 +150,46 @@ test("iş dağıtımı: delegate.policy sahibinin seçimini uygular; eski fallba
     ok(validate({ ...base, delegate: { ...base.delegate, policy: "haiku" } }).errors.some((e) => e.includes("delegate.policy")), "geçersiz policy reddedilir");
 });
 
+test("filo vetosu: api kotası %85 üstündeyse politika dallarına düşülür; kota yoksa davranış aynı", () => {
+    const base = defaults();
+    const env = { DEEPSEEK_API_KEY: "x" };
+    const pol = (policy, opts = {}, e = env) => choose.choose({ ...base, delegate: { ...base.delegate, policy } }, e, { checkCmd: () => false, ...opts });
+    // Veto: api yerine mevcut bekle/subagent/self dalları + filo gerekçesi.
+    const bekle = pol("yalniz-api", { apiUsedPct: 90 });
+    eq(bekle.mode, "bekle", "yalniz-api vetoda bekler (filo master'ı seçilmez)");
+    ok(bekle.reason.includes("filo kotası %90 ≥ %85"), "veto gerekçesi: " + bekle.reason);
+    const sub = pol("api-yoksa-subagent", { apiUsedPct: 90 });
+    eq(sub.mode, "claude-subagent", "api-yoksa-subagent vetoda subagent");
+    ok(sub.reason.includes("filo kotası %90 ≥ %85"), "veto gerekçesi: " + sub.reason);
+    const self = pol("api-yoksa-kendisi", { apiUsedPct: 90 });
+    eq(self.mode, "self", "api-yoksa-kendisi vetoda self");
+    ok(self.reason.includes("filo kotası %90 ≥ %85"), "veto gerekçesi: " + self.reason);
+    // Veto yok: kota eşik altında ya da ölçülmemişse api dönüşü aynen.
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 50 }).mode, "api", "%50 vetosuz");
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 50 }).reason, "DEEPSEEK_API_KEY ortamda var", "api gerekçesi değişmez");
+    eq(pol("api-yoksa-kendisi").mode, "api", "kota opts'ta yoksa eski davranış");
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: null, planUsedPct: 99 }).mode, "api", "api kotası bilinmiyorsa veto yok");
+    eq(choose.choose({ ...base, delegate: { ...base.delegate } }, env).mode, "api", "opts hiç yoksa eski davranış");
+    // Politika üstte: kendisi veto öncesi, gerekçesine filo metni eklenmez.
+    const ken = pol("kendisi", { apiUsedPct: 90 });
+    eq(ken.mode, "self", "kendisi veto öncesi");
+    ok(!ken.reason.includes("filo kotası"), "kendisi gerekçesine veto eklenmez");
+    // Sınır: %85 tam eşiği vetolar, %84.99 vetolamaz.
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 85 }).mode, "self", "%85 vetolar");
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 84.99 }).mode, "api", "%84.99 vetolamaz");
+});
+
+test("filo satırı: fleetLine master skor/neden/kota gösterir; hepsi doluysa bekle satırı", () => {
+    const base = defaults();
+    const env = { DEEPSEEK_API_KEY: "x" };
+    const noCli = () => false;
+    eq(choose.fleetLine(base, env, { apiUsedPct: 50, planUsedPct: 10, checkCmd: noCli }),
+        "FILO: claude-subagent skor 51 neden top kota %10", "filo master satırı");
+    eq(choose.fleetLine(base, env, { apiUsedPct: 90, planUsedPct: 95, checkCmd: noCli }),
+        "FILO: tum motorlar %85 ustu; en az dolu: api %90 — yeni is baslatma (bekle)", "tükenen filo satırı");
+    ok(/^FILO: api skor 45 neden top kota %\?$/.test(choose.fleetLine(base, env, { checkCmd: noCli })), "kota bilinmiyor işareti");
+});
+
 test("yuva: makine çapında en çok n eşzamanlı build/test; bekleme bütçeden sayılmaz; bayat yuva temizlenir", async () => {
     const slots = await import("../core/delegate/slots.js");
     const dir = path.join(tmpDir("slot"), "slots");
