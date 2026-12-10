@@ -13,6 +13,9 @@ import * as memory from "../core/autonomy/memory.js";
 import { begin, end, loadState } from "../core/autonomy/cycle.js";
 import { find, fix } from "../core/autonomy/recover.js";
 import { powerSetting } from "../core/cli/doctor.js";
+import { CONFIG_FILE as TG_CONFIG_FILE } from "../core/autonomy/telegram.js";
+import { TELEGRAM_TOKEN_ENV, resolveTelegramSettings, run as telegramRun } from "../core/cli/telegram.js";
+import { run as watchRun } from "../core/cli/watch.js";
 
 function gitProject(label) {
     const dir = tmpDir(label);
@@ -667,4 +670,110 @@ test("A9 usage: ref/cycle önce doğrular, stderr + çıkış 2 (proje yüklemed
     try { await cycleRun({ _: [], dir: empty }); } catch (e) { caught = e; }
     ok(caught instanceof UsageError, "cycle UsageError fırlatır");
     eq([caught.usage, caught.exitCode], [true, 2], "UsageError sözleşmesi");
+});
+
+// ---------------------------------------------------------------- telegram (v2 A10: token env-only)
+const TG_FILE_TOKEN = "FAKE-FILE-TOKEN-do-not-use-111";
+const TG_ENV_TOKEN = "FAKE-ENV-TOKEN-for-test-222";
+async function captureLog(fn) {
+    const orig = console.log, lines = [];
+    console.log = (...a) => lines.push(a.join(" "));
+    try { return { ret: await fn(), lines }; } finally { console.log = orig; }
+}
+function telegramProject(label, file) {
+    const cfg = project(label);
+    writeJson(TG_CONFIG_FILE(cfg), file);
+    return cfg;
+}
+
+test("telegram A10: resolve yalnız ortam değişkeninden okur; dosya token'ı yok sayılır ve sızmaz", () => {
+    eq(TELEGRAM_TOKEN_ENV, "CV_TELEGRAM_TOKEN", "env adı kararı");
+    const cfg = telegramProject("tg-resolve", { chatId: "42", token: TG_FILE_TOKEN });
+    let s = resolveTelegramSettings(cfg, {});
+    eq([s.token, s.chatId, s.ready, s.fileTokenPresent], [null, "42", false, true], "env yokken dosya token'ı kullanılmaz");
+    s = resolveTelegramSettings(cfg, { CV_TELEGRAM_TOKEN: TG_ENV_TOKEN });
+    eq([s.token, s.chatId, s.ready, s.fileTokenPresent], [TG_ENV_TOKEN, "42", true, true], "env token'ı kazanır");
+    s = resolveTelegramSettings(cfg, { CV_TELEGRAM_TOKEN: "   " });
+    eq([s.token, s.ready], [null, false], "boş env token'ı yok sayılır");
+    ok(!JSON.stringify(resolveTelegramSettings(cfg, {})).includes(TG_FILE_TOKEN), "dosya token değeri sonuca girmez");
+    const cfg2 = telegramProject("tg-resolve-chat", {});
+    s = resolveTelegramSettings(cfg2, { CV_TELEGRAM_TOKEN: TG_ENV_TOKEN, CV_TELEGRAM_CHAT: "7" });
+    eq([s.token, s.chatId, s.ready, s.fileTokenPresent], [TG_ENV_TOKEN, "7", true, false], "chat env yedeği çalışır");
+});
+
+test("telegram A10: yalnız dosya token'ı varken test/poll/done ağa çıkmadan reddedilir, uyarı yolu gösterir, dosya temizlenir", async () => {
+    const cfg = telegramProject("tg-fileonly", { chatId: "42", token: TG_FILE_TOKEN });
+    let called = 0;
+    const fake = async () => { called++; return { handled: 0, ignored: 0, actions: [] }; };
+    const r = await captureLog(() => telegramRun({ _: ["test"], dir: cfg.root }, { env: {}, api: fake, poll: fake, notifyDone: fake }));
+    eq(r.ret, 1, "dosya token'ı hazır sayılmaz");
+    eq(called, 0, "hiçbir taşıma çağrılmadı (ağ yok)");
+    const out = r.lines.join("\n");
+    ok(out.includes("CV_TELEGRAM_TOKEN") && out.includes("kullanılmıyor"), "uç: " + out);
+    ok(!out.includes(TG_FILE_TOKEN), "token değeri çıktıda yok");
+    eq(readJson(TG_CONFIG_FILE(cfg)), { chatId: "42" }, "düz metin token dosyadan kaldırıldı, chat korundu");
+});
+
+test("telegram A10: setup --token saklamaz; hazır dosya token'ını da yazar, ikisinde de belirteç basılmaz", async () => {
+    const cfg = telegramProject("tg-setup-token", { chatId: "1" });
+    let r = await captureLog(() => telegramRun({ _: ["setup"], dir: cfg.root, chat: 42, token: TG_FILE_TOKEN }, { env: {} }));
+    eq(r.ret, 0);
+    eq(readJson(TG_CONFIG_FILE(cfg)), { chatId: "42" }, "--token dosyaya yazılmadı");
+    let out = r.lines.join("\n");
+    ok(out.includes("kaydedilmedi") && out.includes("CV_TELEGRAM_TOKEN") && !out.includes(TG_FILE_TOKEN), "uç: " + out);
+
+    const cfg2 = telegramProject("tg-setup-strip", { chatId: "1", token: TG_FILE_TOKEN, extra: "korunur" });
+    r = await captureLog(() => telegramRun({ _: ["setup"], dir: cfg2.root, chat: "43" }, { env: {} }));
+    eq(r.ret, 0);
+    eq(readJson(TG_CONFIG_FILE(cfg2)), { chatId: "43", extra: "korunur" }, "setup eski token'ı temizler, öteki anahtarlar korunur");
+    out = r.lines.join("\n");
+    ok(out.includes("kaldırıldı") && !out.includes(TG_FILE_TOKEN), "uç: " + out);
+});
+
+test("telegram A10: test/poll/done sahte taşımayla env token'ını kullanır; dosya token'ı asla kullanılmaz/basılmaz", async () => {
+    const cfg = telegramProject("tg-transport", { chatId: "42", token: TG_FILE_TOKEN });
+    const calls = [];
+    let r = await captureLog(() => telegramRun({ _: ["test"], dir: cfg.root }, {
+        env: { CV_TELEGRAM_TOKEN: TG_ENV_TOKEN },
+        api: async (token, method, body) => { calls.push(["api", token, method, body.chat_id]); },
+    }));
+    eq(r.ret, 0);
+    eq(calls, [["api", TG_ENV_TOKEN, "sendMessage", "42"]], "test yalnız env token'ı ile gider");
+    ok(!r.lines.join("\n").includes(TG_ENV_TOKEN) && !r.lines.join("\n").includes(TG_FILE_TOKEN), "çıktıda belirteç yok");
+    eq(readJson(TG_CONFIG_FILE(cfg)), { chatId: "42" });
+
+    const cfg2 = telegramProject("tg-poll-done", { chatId: "42", token: TG_FILE_TOKEN });
+    let pollEnvToken = null;
+    r = await captureLog(() => telegramRun({ _: ["poll"], dir: cfg2.root }, {
+        env: { CV_TELEGRAM_TOKEN: TG_ENV_TOKEN },
+        poll: async (_cfg, opts) => { pollEnvToken = opts.env && opts.env.CV_TELEGRAM_TOKEN; return { handled: 0, ignored: 0, actions: [] }; },
+    }));
+    eq([r.ret, pollEnvToken], [0, TG_ENV_TOKEN], "poll env token'ını alır");
+
+    writeText(path.join(cfg2.root, cfg2.docs.roadmap), "# Yol\n- [x] iş\n");
+    const cfgJsonPath = path.join(cfg2.root, ".evrim/config.json");
+    const cfgJson = readJson(cfgJsonPath); cfgJson.kurulum = "tamam"; writeJson(cfgJsonPath, cfgJson);
+    let doneEnvToken = null;
+    r = await captureLog(() => telegramRun({ _: ["done"], dir: cfg2.root }, {
+        env: { CV_TELEGRAM_TOKEN: TG_ENV_TOKEN },
+        notifyDone: async (_cfg, _info, opts) => { doneEnvToken = opts.env && opts.env.CV_TELEGRAM_TOKEN; return { sent: true }; },
+    }));
+    eq([r.ret, doneEnvToken], [0, TG_ENV_TOKEN], "done env token'ını alır");
+    ok(!r.lines.join("\n").includes(TG_ENV_TOKEN) && !r.lines.join("\n").includes(TG_FILE_TOKEN), "done çıktısında belirteç yok");
+    eq(readJson(TG_CONFIG_FILE(cfg2)), { chatId: "42" }, "poll ilk geçişte dosyayı temizledi; done da temiz buldu");
+});
+
+test("watch: STATUS çıktısı telegram belirteçlerini içermez (watch token okumaz)", async () => {
+    const cfg = telegramProject("tg-watch", { chatId: "42", token: TG_FILE_TOKEN });
+    const prev = process.env.CV_TELEGRAM_TOKEN;
+    process.env.CV_TELEGRAM_TOKEN = TG_ENV_TOKEN;
+    try {
+        const r = await captureLog(() => watchRun({ dir: cfg.root, once: true }));
+        eq(r.ret, 0);
+        const out = r.lines.join("\n");
+        ok(!out.includes(TG_FILE_TOKEN) && !out.includes(TG_ENV_TOKEN), "watch çıktısında token yok");
+        ok(fs.existsSync(path.join(cfg.root, ".evrim/STATUS.md")), "STATUS.md yazıldı");
+    } finally {
+        if (prev === undefined) delete process.env.CV_TELEGRAM_TOKEN; else process.env.CV_TELEGRAM_TOKEN = prev;
+    }
 });
