@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { test, tmpDir, eq, ok } from "./harness.js";
+import { test, tmpDir, eq, ok, throws } from "./harness.js";
+import { LockBusyError, acquire as acquireLock, release as releaseLock } from "../core/lib/filelock.js";
 import { run as delegateRun } from "../core/cli/delegate.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig, defaults, validate } from "../core/lib/config.js";
@@ -290,4 +291,52 @@ test("delegate ask: yoğun saatte başlamaz (çıkış 2, API çağrısı yok); 
         server.closeAllConnections?.();
         await new Promise((r) => server.close(r));
     }
+});
+
+// --- B7: saveState oku-değiştir-yaz kilidi (foreground + şerit aynı göreve yazarsa ezilme yok)
+test("saveState kilidi (B7): aynı görevin iki yazıcısı birbirini ezmez; koşular ve maliyet korunur", () => {
+    const cfg = { root: tmpDir("state"), delegate: { stateDir: ".evrim/state" } };
+    const file = path.join(cfg.root, cfg.delegate.stateDir, "T-001.json");
+    agent.saveState(cfg, { task: "T-001", runs: [], cost: 0 });
+    // İki yazıcı da aynı eski anlık görüntüyü yüklemiş olsun (ön plan + şerit, model döngüsü sırasında):
+    // eski desenle ikinci saveState ilkinin koşusunu/maliyetini sessizce geri alırdı.
+    const snapForeground = agent.loadState(cfg, "T-001"), snapLane = agent.loadState(cfg, "T-001");
+    eq([snapForeground.cost, snapLane.cost, snapForeground.runs.length, snapLane.runs.length], [0, 0, 0, 0], "ikisi de aynı bayat kopyadan başlıyor");
+    agent.updateState(cfg, "T-001", (fresh) => {
+        fresh.cost = (fresh.cost || 0) + 1.5;
+        fresh.runs.push({ id: "foreground", cost: 1.5 });
+        fresh.status = "done";
+        return fresh;
+    });
+    agent.updateState(cfg, "T-001", (fresh) => {
+        fresh.cost = (fresh.cost || 0) + 2.5;
+        fresh.runs.push({ id: "lane", cost: 2.5 });
+        fresh.scout = { by: "lane" };
+        return fresh;
+    });
+    const final = readJson(file);
+    eq([final.cost, final.runs.map((r) => r.id), final.status, final.scout.by], [4, ["foreground", "lane"], "done", "lane"], "iki yazının koşusu da maliyeti de kalmalı");
+    ok(!fs.existsSync(`${file}.lock`), "kilit her yazımdan sonra bırakılmalı");
+});
+
+test("saveState kilidi (B7): kilit alınamazsa açık hata ve dosya değişmez; başka görev bloklanmaz", () => {
+    const cfg = { root: tmpDir("state2"), delegate: { stateDir: ".evrim/state" } };
+    const file1 = path.join(cfg.root, cfg.delegate.stateDir, "T-001.json");
+    agent.saveState(cfg, { task: "T-001", runs: [{ id: "x" }], cost: 1 });
+    agent.saveState(cfg, { task: "T-002", runs: [], cost: 0 });
+    const held = acquireLock(file1); // T-001'in kendi state dosyasının kilidi tutulur
+    try {
+        let err = null;
+        try { agent.updateState(cfg, "T-001", (fresh) => { fresh.cost = 999; return fresh; }, { timeoutMs: 150 }); } catch (e) { err = e; }
+        ok(err instanceof LockBusyError, "dolu kilit LockBusyError olmalı: " + err);
+        ok(/could not save state for task T-001.*refusing to overwrite/.test(err.message), "açık hata metni: " + err.message);
+        throws(() => agent.saveState(cfg, { task: "T-001", runs: [], cost: 999 }, { timeoutMs: 150 }), /refusing to overwrite/, "saveState de kilitsiz ezmemeli");
+        eq(readJson(file1), { task: "T-001", runs: [{ id: "x" }], cost: 1 }, "kilitliyken dosya değişmemeli (sessiz ezme yok)");
+        // Kilit anahtarı görevin kendi state dosyası: T-002, T-001'in kilidinden etkilenmez.
+        agent.updateState(cfg, "T-002", (fresh) => { fresh.cost = 7; fresh.runs.push({ id: "y" }); return fresh; }, { timeoutMs: 150 });
+        eq([agent.loadState(cfg, "T-002").cost, agent.loadState(cfg, "T-002").runs.map((r) => r.id)], [7, ["y"]], "başka görev bloklanmamalı");
+    } finally { releaseLock(held); }
+    agent.updateState(cfg, "T-001", (fresh) => { fresh.cost = 2; return fresh; });
+    eq(agent.loadState(cfg, "T-001").cost, 2, "kilit bırakılınca yazım sürer");
+    ok(!fs.existsSync(`${file1}.lock`), "kilit kalıntısı olmamalı");
 });
