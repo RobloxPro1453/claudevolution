@@ -18,6 +18,7 @@ export const stateHome = () => process.env.CV_STATE_HOME || path.join(home(), ".
 export const machineLock = () => path.join(stateHome(), "lock");
 export const registryPath = () => path.join(stateHome(), "projects.json");
 export const registry = registryPath;
+export const listProjects = () => Object.values(load(null).projects);
 // Registry read-modify-write runs under the filelock directory (projects.json.lock) — a different file and
 // mechanism from the machine lock (autonomy/lock.js `wx` file, taken in cycle.begin before turn). Nothing
 // inside turn/charge takes the machine/project lock and no path takes registry before machine, so the
