@@ -1,7 +1,9 @@
 // The cheap-model agent with a scripted (offline) model: tools, forbidden paths, loop guard, pricing, lanes.
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { test, tmpDir, eq, ok } from "./harness.js";
+import { run as delegateRun } from "../core/cli/delegate.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig, defaults, validate } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
@@ -150,6 +152,46 @@ test("iş dağıtımı: delegate.policy sahibinin seçimini uygular; eski fallba
     ok(validate({ ...base, delegate: { ...base.delegate, policy: "haiku" } }).errors.some((e) => e.includes("delegate.policy")), "geçersiz policy reddedilir");
 });
 
+test("filo vetosu: api kotası %85 üstündeyse politika dallarına düşülür; kota yoksa davranış aynı", () => {
+    const base = defaults();
+    const env = { DEEPSEEK_API_KEY: "x" };
+    const pol = (policy, opts = {}, e = env) => choose.choose({ ...base, delegate: { ...base.delegate, policy } }, e, { checkCmd: () => false, ...opts });
+    // Veto: api yerine mevcut bekle/subagent/self dalları + filo gerekçesi.
+    const bekle = pol("yalniz-api", { apiUsedPct: 90 });
+    eq(bekle.mode, "bekle", "yalniz-api vetoda bekler (filo master'ı seçilmez)");
+    ok(bekle.reason.includes("filo kotası %90 ≥ %85"), "veto gerekçesi: " + bekle.reason);
+    const sub = pol("api-yoksa-subagent", { apiUsedPct: 90 });
+    eq(sub.mode, "claude-subagent", "api-yoksa-subagent vetoda subagent");
+    ok(sub.reason.includes("filo kotası %90 ≥ %85"), "veto gerekçesi: " + sub.reason);
+    const self = pol("api-yoksa-kendisi", { apiUsedPct: 90 });
+    eq(self.mode, "self", "api-yoksa-kendisi vetoda self");
+    ok(self.reason.includes("filo kotası %90 ≥ %85"), "veto gerekçesi: " + self.reason);
+    // Veto yok: kota eşik altında ya da ölçülmemişse api dönüşü aynen.
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 50 }).mode, "api", "%50 vetosuz");
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 50 }).reason, "DEEPSEEK_API_KEY ortamda var", "api gerekçesi değişmez");
+    eq(pol("api-yoksa-kendisi").mode, "api", "kota opts'ta yoksa eski davranış");
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: null, planUsedPct: 99 }).mode, "api", "api kotası bilinmiyorsa veto yok");
+    eq(choose.choose({ ...base, delegate: { ...base.delegate } }, env).mode, "api", "opts hiç yoksa eski davranış");
+    // Politika üstte: kendisi veto öncesi, gerekçesine filo metni eklenmez.
+    const ken = pol("kendisi", { apiUsedPct: 90 });
+    eq(ken.mode, "self", "kendisi veto öncesi");
+    ok(!ken.reason.includes("filo kotası"), "kendisi gerekçesine veto eklenmez");
+    // Sınır: %85 tam eşiği vetolar, %84.99 vetolamaz.
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 85 }).mode, "self", "%85 vetolar");
+    eq(pol("api-yoksa-kendisi", { apiUsedPct: 84.99 }).mode, "api", "%84.99 vetolamaz");
+});
+
+test("filo satırı: fleetLine master skor/neden/kota gösterir; hepsi doluysa bekle satırı", () => {
+    const base = defaults();
+    const env = { DEEPSEEK_API_KEY: "x" };
+    const noCli = () => false;
+    eq(choose.fleetLine(base, env, { apiUsedPct: 50, planUsedPct: 10, checkCmd: noCli }),
+        "FILO: claude-subagent skor 51 neden top kota %10", "filo master satırı");
+    eq(choose.fleetLine(base, env, { apiUsedPct: 90, planUsedPct: 95, checkCmd: noCli }),
+        "FILO: tum motorlar %85 ustu; en az dolu: api %90 — yeni is baslatma (bekle)", "tükenen filo satırı");
+    ok(/^FILO: api skor 45 neden top kota %\?$/.test(choose.fleetLine(base, env, { checkCmd: noCli })), "kota bilinmiyor işareti");
+});
+
 test("yuva: makine çapında en çok n eşzamanlı build/test; bekleme bütçeden sayılmaz; bayat yuva temizlenir", async () => {
     const slots = await import("../core/delegate/slots.js");
     const dir = path.join(tmpDir("slot"), "slots");
@@ -196,4 +238,56 @@ test("yuva: ajanın build/test komutu yuva alır, beklerken adım sayılmaz", as
     ok(/^exit 0/.test(r), "build koştu: " + r);
     eq(ctx.track.step, steps, "bekleme adım değil");
     eq(fs.readdirSync(dir).length, 0, "yuva bırakıldı");
+});
+
+test("delegate ask: yoğun saatte başlamaz (çıkış 2, API çağrısı yok); CV_PEAK_OK=1 ile geçer", async () => {
+    // Sahte sağlayıcı: yoğun saat pencereli yerel sunucu, her istek sayılır ve answer aracıyla yanıt verir.
+    let calls = 0;
+    const server = http.createServer((req, res) => {
+        calls++;
+        req.resume();
+        req.on("end", () => {
+            const body = JSON.stringify({
+                choices: [{ message: { content: "", tool_calls: [{ id: "c1", function: { name: "answer", arguments: JSON.stringify({ answer: "src/a.js:1 export const a = 1;" }) } }] } }],
+                usage: { prompt_tokens: 10, completion_tokens: 5, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 10 }
+            });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(body);
+        });
+    });
+    const cfg0 = project(), dir = cfg0.root;
+    const RealDate = globalThis.Date;
+    // Sabit Perşembe 02:30 UTC: hafta sonu/zaman farkı testi oynak yapmasın (peakUtc 01:00-04:00 açıkça içinde).
+    const fixedMs = RealDate.parse("2026-11-12T02:30:00Z");
+    class FakeDate extends RealDate {
+        constructor(...a) { super(...(a.length ? a : [fixedMs])); }
+        static now() { return fixedMs; }
+    }
+    const savedPeak = process.env.CV_PEAK_OK, savedKey = process.env.CV_FAKE_PEAK_KEY;
+    const logs = [], origLog = console.log;
+    try {
+        await new Promise((r) => server.listen(0, "127.0.0.1", r));
+        const cfgFile = path.join(dir, ".evrim/config.json"), c = readJson(cfgFile);
+        c.delegate.provider = "fakepeak";
+        c.delegate.providers = { fakepeak: { apiBase: `http://127.0.0.1:${server.address().port}`, model: "fake-model", keyEnv: "CV_FAKE_PEAK_KEY", price: { input: 0.3, cached: 0.006, output: 1.2 }, peakUtc: "01:00-04:00", offpeakFactor: 0.5 } };
+        writeJson(cfgFile, c);
+        process.env.CV_FAKE_PEAK_KEY = "test-anahtar";
+        globalThis.Date = FakeDate;
+        console.log = (...a) => logs.push(a.join(" "));
+        delete process.env.CV_PEAK_OK;
+        eq(await delegateRun({ _: ["ask", "src/a.js nedir?"], dir }), 2, "yoğun saat çıkışı 2 olmalı");
+        eq(calls, 0, "yoğun saatte API çağrısı yapılmamalı");
+        ok(logs.join("\n").includes("Yoğun saat"), "yoğun saat mesajı: " + logs.join("\n"));
+        process.env.CV_PEAK_OK = "1";
+        eq(await delegateRun({ _: ["ask", "src/a.js nedir?"], dir }), 0, "CV_PEAK_OK=1 ile ask geçmeli");
+        eq(calls, 1, "CV_PEAK_OK ile tam bir API çağrısı");
+        ok(logs.join("\n").includes("src/a.js:1"), "ask yanıtı dönmeli: " + logs.join("\n"));
+    } finally {
+        console.log = origLog;
+        globalThis.Date = RealDate;
+        if (savedPeak === undefined) delete process.env.CV_PEAK_OK; else process.env.CV_PEAK_OK = savedPeak;
+        if (savedKey === undefined) delete process.env.CV_FAKE_PEAK_KEY; else process.env.CV_FAKE_PEAK_KEY = savedKey;
+        server.closeAllConnections?.();
+        await new Promise((r) => server.close(r));
+    }
 });

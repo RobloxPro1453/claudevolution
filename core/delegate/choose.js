@@ -6,6 +6,10 @@ import path from "node:path";
 import process from "node:process";
 import { exists, isWindows, readJson, readText, run as sh, writeJson } from "../lib/util.js";
 import { forbiddenRegexes } from "../lib/config.js";
+// Filo katmanı delegate'in altında saf çekirdektir (fleet yalnız lib'e bakar, delegate'i import
+// etmez); master-brain'in chooseMaster'ı da band-decision'ın üstüne ince bir sarmalayıcıdır, döngü yok.
+import { HANDOFF_THRESHOLD } from "../fleet/band-decision.js";
+import { chooseMaster as fleetChooseMaster } from "../fleet/master-brain.js";
 
 export const FALLBACKS = ["claude-subagent", "self"];
 // delegate.policy: who may write delegated code. The owner picks it (cv-init asks); no policy = the old
@@ -36,11 +40,6 @@ export function hasCli(cmd, env = process.env, opts = {}) {
     return out;
 }
 
-export function detectSecondaryClis(opts = {}, env = process.env) {
-    const list = Array.isArray(opts.clis) ? opts.clis : SECONDARY_CLIS;
-    return list.filter((cmd) => hasCli(cmd, env, opts).ok);
-}
-
 export function workerPool(cfg, env = process.env, opts = {}) {
     const d = (cfg && cfg.delegate) || {}, p = d.providers && d.providers[d.provider];
     const apiAvailable = Boolean(p && env[p.keyEnv]);
@@ -58,8 +57,9 @@ export function workerPool(cfg, env = process.env, opts = {}) {
     };
 }
 
-// Filo motor listesi üreticisi (Adım 1: yalnız veri; choose() bunu ÇAĞIRMAZ,
-// filo bağlama Adım 3 vetosuyla ayrı turda). Saf: dosya/ağ/saat okumaz; tek
+// Filo motor listesi üreticisi (Adım 1: yalnız veri). Adım 3'te choose() bunu yalnız
+// api dalı öncesi band vetosu için çağırır; fleetLine da aynı listeden hesaplar.
+// Saf: dosya/ağ/saat okumaz; tek
 // "dış" işi workerPool'un CLI yoklamasıdır (testler checkCmd enjekte eder).
 // Kota yüzdeleri enjekte edilir (opts.apiUsedPct / opts.planUsedPct): spend
 // hesabını buraya gömmek import döngüsü riski yaratır, çağıran ölçer, bu üretir.
@@ -158,8 +158,18 @@ export function choose(cfg, env = process.env, opts = {}) {
     const d = cfg.delegate, p = d.providers && d.providers[d.provider], policy = policyOf(d);
     if (policy === "kendisi") return { mode: "self", name: "self", reason: "delegate.policy kendisi: iş dağıtılmaz" };
     const handoff = opts.ignoreHandoff ? null : readHandoff(cfg, opts.now);
-    if (p && env[p.keyEnv] && !handoff) return { mode: "api", name: d.provider, reason: `${p.keyEnv} ortamda var` };
-    const why = handoff ? handoffWhy(handoff) : p ? `${p.keyEnv} ortamda yok` : `"${d.provider}" sağlayıcısı tanımlı değil`;
+    // Filo band vetosu (Adım 3): politika üstte kalır, filo master'ı ayrıca SEÇİLMEZ;
+    // yalnız api dönüşü kota eşiğiyle vetolanır ve mevcut bekle/subagent/self dallarına
+    // düşülür. Kota çağıranda ölçülür: opts.apiUsedPct verilmezse (null/bilinmiyor) veto
+    // devreye girmez, eski davranış aynen kalır (mevcut çağıranlar opts geçmez).
+    let vetoWhy = null;
+    if (p && env[p.keyEnv] && !handoff && opts.apiUsedPct != null) {
+        const api = fleetEngines(cfg, env, opts).find((e) => e.id === "api");
+        const pct = api ? api.quotaUsedPct : null;
+        if (pct != null && pct >= HANDOFF_THRESHOLD) vetoWhy = `filo kotası %${pct} ≥ %${HANDOFF_THRESHOLD}`;
+    }
+    if (p && env[p.keyEnv] && !handoff && !vetoWhy) return { mode: "api", name: d.provider, reason: `${p.keyEnv} ortamda var` };
+    const why = vetoWhy || (handoff ? handoffWhy(handoff) : p ? `${p.keyEnv} ortamda yok` : `"${d.provider}" sağlayıcısı tanımlı değil`);
     if (policy === "yalniz-api") return { mode: "bekle", name: "bekle", reason: `${why}; delegate.policy yalniz-api: kod işi anahtar gelene kadar bekler` };
 
     const useLocalCli = Boolean(opts.allowLocalCli || opts.preferLocalCli || d.localCli);
@@ -177,6 +187,23 @@ export function choose(cfg, env = process.env, opts = {}) {
 
 // One line for skills and logs: "SAGLAYICI: <name> (<model>) - <reason>".
 export const line = (c) => `SAGLAYICI: ${c.name}${c.model ? ` (${c.model})` : ""} - ${c.reason}`;
+
+// `cv delegate which` FILO satırı: master-brain chooseMaster filo master'ını gösterir.
+// Politika seçimini değiştirmez (choose() yalnız api dönüşünü vetolar, master seçmez).
+// Saf: kota yüzdeleri opts'tan gelir; kullanılabilir motorlar üzerinden hesaplanır.
+export function fleetLine(cfg, env = process.env, opts = {}) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const engines = fleetEngines(cfg, env, o).filter((e) => e.available !== false);
+    const r = fleetChooseMaster(engines, { threshold: o.threshold ?? o.handoffThreshold, weights: o.weights });
+    if (!r.master) return "FILO: motor yok";
+    if (r.exhausted) {
+        const least = r.ranked.find((x) => x.id === r.master) || {};
+        const pct = least.quotaUsedPct ?? (r.engine ? r.engine.quotaUsedPct : null);
+        return `FILO: tum motorlar %${HANDOFF_THRESHOLD} ustu; en az dolu: ${r.master} %${pct} — yeni is baslatma (bekle)`;
+    }
+    const pct = r.engine ? r.engine.quotaUsedPct : null;
+    return `FILO: ${r.master} skor ${r.score} neden ${r.reason} kota %${pct == null ? "?" : pct}`;
+}
 
 // The brief a Claude subagent (or the main model) follows: the same rules, spec, forbidden paths and
 // checks the API agent gets, so the fallback is held to the same standard.

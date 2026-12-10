@@ -7,7 +7,7 @@ import process from "node:process";
 import { defaults, findRoot, loadConfig, stateDir, autonomyDir } from "../lib/config.js";
 import { isWindows, nowIso, readJson, writeText } from "../lib/util.js";
 import { launchTarget } from "../lib/process.js";
-import { chat as agentChat } from "../delegate/agent.js";
+import { chat as agentChat, costOf, peakUntil } from "../delegate/agent.js";
 import { LOCAL_CLIS, hasCli } from "../delegate/choose.js";
 import { estimateQuota } from "../metrics/blocks.js";
 
@@ -199,6 +199,51 @@ function quotaText(pool) {
     return parts.length ? parts.join(", ") : "kota verisi yok";
 }
 
+// Peak window of the engines this council would actually spend on: the configured primary provider
+// first, then every API provider with a key in the pool. Null outside peak hours (and on weekends,
+// where agent.js never treats a window as peak). Same peakUntil/costOf source as delegate, so no new
+// import edge is created (this module already imports chat from agent.js).
+function councilPeakUntil(cfg, pool, opts = {}) {
+    const providers = (cfg && cfg.delegate && cfg.delegate.providers) || {};
+    const specs = [];
+    const primary = cfg && cfg.delegate && cfg.delegate.provider ? providers[cfg.delegate.provider] : null;
+    if (primary) specs.push(primary);
+    for (const name of (pool && pool.availableApis) || []) {
+        const spec = providers[name] || KNOWN_API_PROVIDERS[name];
+        if (spec && !specs.includes(spec)) specs.push(spec);
+    }
+    const now = opts.now instanceof Date ? opts.now : new Date();
+    for (const spec of specs) {
+        try { const until = peakUntil(spec, now); if (until) return until; } catch (_) { /* a spec without peak settings is never peak */ }
+    }
+    return null;
+}
+
+// Anthropic seats do not go through agent.chat, so their response carries no cost: price the real
+// usage when the API returns it, otherwise estimate from the request cap (max_tokens output plus a
+// chars/4 input estimate) with the provider's own price table (providerSpec.price via costOf).
+// An estimate is never written to the spend ledger: it would overstate spentToday, and the API
+// seats that do go through agent.chat already ledger-write there exactly once.
+function anthropicSeatCost(providerSpec, messages, usage, maxTokens) {
+    const u = usage && typeof usage === "object" ? usage : {};
+    const estInput = Math.max(1, Math.ceil(messages.reduce((sum, m) => sum + String((m && m.content) || "").length, 0) / 4));
+    const tokens = {
+        miss: Number.isFinite(u.input_tokens) ? u.input_tokens : estInput,
+        hit: Number.isFinite(u.cache_read_input_tokens) ? u.cache_read_input_tokens : 0,
+        out: Number.isFinite(u.output_tokens) ? u.output_tokens : maxTokens
+    };
+    return { cost: costOf(providerSpec, tokens), tokens, estimated: !Number.isFinite(u.output_tokens) };
+}
+
+// Per-seat $ label for execution output: only seats that reported a cost (API seats, incl. the
+// priced Anthropic estimate) get one; local CLI seats report none and stay unlabelled.
+function seatCostText(e) {
+    return e && e.cost != null && Number.isFinite(Number(e.cost)) ? ` · $${Number(e.cost).toFixed(4)}${e.costEstimated ? " (tahmin)" : ""}` : "";
+}
+function executionsTotalCost(executions) {
+    return (executions || []).reduce((sum, e) => sum + (Number(e && e.cost) || 0), 0);
+}
+
 function buildEngineChoices(mode, pool) {
     const apiOrder = ["deepseek", "gemini", "openai", "anthropic", ...Object.keys(pool.apis)];
     const economyApis = [...new Set(apiOrder)].filter((n) => pool.apis[n]?.hasKey);
@@ -317,6 +362,13 @@ export function planCouncil(cfg, opts = {}) {
     const license = evaluateLicensePolicy(opts.licensePolicy || opts.license, effectiveCfg);
     const hasExternalApi = pool.availableApis.length > 0;
     const qInfo = quotaText(pool);
+    // Peak hours make the API seats below cost more (agent.js prices them at the peak rate): a deep
+    // council drops to light then too, even when an API key exists. CV_PEAK_OK overrides, as in
+    // cli/delegate.js; an injected env without the key falls back to the process setting.
+    const peakUntilDate = councilPeakUntil(effectiveCfg, pool, opts);
+    const peakOk = opts.env && Object.prototype.hasOwnProperty.call(opts.env, "CV_PEAK_OK") ? opts.env.CV_PEAK_OK : process.env.CV_PEAK_OK;
+    const peakActive = Boolean(peakUntilDate && !peakOk);
+    const peakText = peakUntilDate ? `${peakUntilDate.toISOString().slice(11, 16)} UTC'ye kadar` : "";
 
     let mode;
     let verdict;
@@ -333,10 +385,16 @@ export function planCouncil(cfg, opts = {}) {
         verdict = "Hafif Meclis (2 koltuk)";
         reason = `Hafif meclis istendi (${qInfo}): 2 odaklı koltuk ekonomik katmanlarla (haiku/sonnet/yerel CLI/ucuz API) çalışır.`;
     } else if (requestedDepth === "deep") {
-        if (pool.critical && !hasExternalApi) {
+        if ((pool.critical && !hasExternalApi) || peakActive) {
             mode = "light";
-            verdict = "Hafif Meclis (kotayı korumak için düşürüldü)";
-            reason = `Derin meclis istendi ancak kota kritik (${qInfo}) ve harici API anahtarı yok; 4 ağır koltuk yerine 2 ekonomik koltuk seçildi.`;
+            verdict = peakActive && !(pool.critical && !hasExternalApi)
+                ? "Hafif Meclis (yoğun saat nedeniyle düşürüldü)"
+                : "Hafif Meclis (kotayı korumak için düşürüldü)";
+            reason = pool.critical && !hasExternalApi && peakActive
+                ? `Derin meclis istendi ancak kota kritik (${qInfo}), harici API anahtarı yok ve yoğun saat (${peakText}); 4 ağır koltuk yerine 2 ekonomik koltuk seçildi.`
+                : peakActive
+                    ? `Derin meclis istendi ancak yoğun saat (${peakText}, ${qInfo}): pahalı API koltukları yerine 2 ekonomik koltuk seçildi. Geçersiz kılmak için CV_PEAK_OK=1.`
+                    : `Derin meclis istendi ancak kota kritik (${qInfo}) ve harici API anahtarı yok; 4 ağır koltuk yerine 2 ekonomik koltuk seçildi.`;
         } else {
             mode = "deep";
             verdict = "Derin Meclis";
@@ -350,10 +408,16 @@ export function planCouncil(cfg, opts = {}) {
             : `Orta karmaşıklık (${qInfo}): tam 4 koltuk yerine 2 odaklı koltuk en iyi maliyet/fayda dengesini verir.`;
     } else {
         // complexity === "high" && requestedDepth === "auto"
-        if (pool.constrained && !hasExternalApi && pool.plan !== "max") {
+        if ((pool.constrained && !hasExternalApi && pool.plan !== "max") || peakActive) {
             mode = "light";
-            verdict = "Hafif Meclis (kota sınırı nedeniyle 2 koltuk)";
-            reason = `Yüksek karmaşıklık ancak kota/plan sıkı (${qInfo}) ve harici API yok: kotayı yakmamak için ağır Opus meclisi yerine 2 ekonomik koltuk seçildi.`;
+            verdict = peakActive && !(pool.constrained && !hasExternalApi && pool.plan !== "max")
+                ? "Hafif Meclis (yoğun saat nedeniyle 2 koltuk)"
+                : "Hafif Meclis (kota sınırı nedeniyle 2 koltuk)";
+            reason = pool.constrained && !hasExternalApi && pool.plan !== "max" && peakActive
+                ? `Yüksek karmaşıklık ancak kota/plan sıkı (${qInfo}), harici API yok ve yoğun saat (${peakText}): kotayı yakmamak için ağır Opus meclisi yerine 2 ekonomik koltuk seçildi.`
+                : peakActive
+                    ? `Yüksek karmaşıklık ancak yoğun saat (${peakText}, ${qInfo}): derin meclisin pahalı API koltukları yerine 2 ekonomik koltuk seçildi. Geçersiz kılmak için CV_PEAK_OK=1.`
+                    : `Yüksek karmaşıklık ancak kota/plan sıkı (${qInfo}) ve harici API yok: kotayı yakmamak için ağır Opus meclisi yerine 2 ekonomik koltuk seçildi.`;
         } else {
             mode = "deep";
             verdict = "Derin Meclis";
@@ -390,7 +454,9 @@ export function planCouncil(cfg, opts = {}) {
         worthwhile: mode !== "solo",
         verdict,
         reason,
-        estimatedCostTier: mode === "solo" ? "minimal" : mode === "light" ? "low" : "moderate"
+        estimatedCostTier: mode === "solo" ? "minimal" : mode === "light" ? "low" : "moderate",
+        peakActive,
+        peakUntil: peakUntilDate ? peakUntilDate.toISOString() : null
     };
 
     return {
@@ -418,7 +484,7 @@ async function executeApiSeat(cfg, seat, plan, opts = {}) {
 
     if (typeof opts.chat === "function") {
         const res = await opts.chat(cfg, messages, key || "test-key", undefined, { seat });
-        return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, model: res.model || seat.model, status: "ok", output: String(res.message?.content || "").trim(), cost: res.cost || 0 };
+        return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, model: res.model || seat.model, status: "ok", output: String(res.message?.content || "").trim(), cost: res.cost || 0, tokens: res.tokens || null };
     }
     if (!key || !providerSpec) {
         return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, status: "skipped", output: null, note: "API anahtarı ortamda yok" };
@@ -428,17 +494,19 @@ async function executeApiSeat(cfg, seat, plan, opts = {}) {
         const fetchImpl = opts.fetch || fetch;
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 60000);
+        const maxTokens = 2048;
         try {
             const res = await fetchImpl(providerSpec.apiBase.replace(/\/$/, "") + "/messages", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-                body: JSON.stringify({ model: providerSpec.model, max_tokens: 2048, system: messages[0].content, messages: [{ role: "user", content: messages[1].content }] }),
+                body: JSON.stringify({ model: providerSpec.model, max_tokens: maxTokens, system: messages[0].content, messages: [{ role: "user", content: messages[1].content }] }),
                 signal: ctl.signal
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
             const data = await res.json();
             const text = (data.content || []).map((c) => c.text).filter(Boolean).join("\n").trim();
-            return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, model: providerSpec.model, status: "ok", output: text, cost: 0 };
+            const priced = anthropicSeatCost(providerSpec, messages, data.usage, maxTokens);
+            return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, model: providerSpec.model, status: "ok", output: text, cost: priced.cost, tokens: priced.tokens, costEstimated: priced.estimated };
         } finally {
             clearTimeout(timer);
         }
@@ -457,7 +525,7 @@ async function executeApiSeat(cfg, seat, plan, opts = {}) {
         maxRetries: opts.maxRetries ?? 1,
         backoffBaseMs: opts.backoffBaseMs ?? 300
     });
-    return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, model: res.model || seat.model, status: "ok", output: String(res.message?.content || "").trim(), cost: res.cost || 0 };
+    return { seatId: seat.id, role: seat.role, engine: seat.engine, tier: seat.tier, model: res.model || seat.model, status: "ok", output: String(res.message?.content || "").trim(), cost: res.cost || 0, tokens: res.tokens || null };
 }
 
 function cliArgsFor(engine, prompt) {
@@ -570,7 +638,7 @@ async function runSynthesis(cfg, plan, executions, opts = {}) {
                 prompt: `${plan.synthesis.prompt}\n\n<seat_outputs>\n${combined}\n</seat_outputs>`
             };
             const r = await executeApiSeat(cfg, synthSeat, plan, opts);
-            if (r.status === "ok" && r.output) return { status: "ok", engine: synthSeat.engine, output: r.output };
+            if (r.status === "ok" && r.output) return { status: "ok", engine: synthSeat.engine, output: r.output, cost: r.cost || 0, tokens: r.tokens || null, ...(r.costEstimated ? { costEstimated: true } : {}) };
         } catch (err) {
             return { status: "fallback", error: String(err && err.message ? err.message : err), output: combined };
         }
@@ -615,14 +683,15 @@ export function formatCouncilMarkdown(plan, executions = null, synthesisResult =
     if (Array.isArray(executions) && executions.length) {
         lines.push("", "## Yürütme Sonuçları");
         for (const e of executions) {
-            lines.push("", `### ${e.role} (${e.engine}/${e.tier}) — ${e.status}`);
+            lines.push("", `### ${e.role} (${e.engine}/${e.tier}) — ${e.status}${seatCostText(e)}`);
             if (e.output) lines.push("", e.output);
             else if (e.error) lines.push("", `HATA (yedek istem korundu): ${e.error}`);
             else if (e.note) lines.push("", e.note);
         }
+        lines.push("", `Toplam maliyet: $${executionsTotalCost(executions).toFixed(4)} (${executions.length} koltuk)`);
     }
     if (synthesisResult && synthesisResult.output) {
-        lines.push("", `## Sentez (${synthesisResult.status}${synthesisResult.engine ? " · " + synthesisResult.engine : ""})`, "", synthesisResult.output);
+        lines.push("", `## Sentez (${synthesisResult.status}${synthesisResult.engine ? " · " + synthesisResult.engine : ""}${seatCostText(synthesisResult)})`, "", synthesisResult.output);
     }
     return lines.join("\n") + "\n";
 }
@@ -645,8 +714,9 @@ export function formatCouncilLines(plan, mdPath, executions = null, synthesisRes
     if (Array.isArray(executions) && executions.length) {
         lines.push("YURUTME:");
         for (const e of executions) {
-            lines.push(`  - [${e.seatId}] ${e.engine}: ${e.status}${e.error ? " (" + e.error + ")" : ""}`);
+            lines.push(`  - [${e.seatId}] ${e.engine}: ${e.status}${seatCostText(e)}${e.error ? " (" + e.error + ")" : ""}`);
         }
+        lines.push(`TOPLAM MALIYET: $${executionsTotalCost(executions).toFixed(4)}`);
     }
     if (synthesisResult) {
         lines.push(`SENTEZ: ${synthesisResult.status}`);
@@ -662,9 +732,18 @@ export async function runCouncil(cfg, opts = {}) {
 
     let executions = null;
     let synthesisResult = null;
+    let totalCost = null;
     if (opts.execute && plan.mode !== "solo" && plan.seats.length > 0) {
         executions = await Promise.all(plan.seats.map((seat) => executeSeat(effectiveCfg, seat, plan, opts)));
         synthesisResult = await runSynthesis(effectiveCfg, plan, executions, opts);
+        // Cost visibility only: per-seat $ into costBenefit (synthesis cost kept separate) and the
+        // seat total onto the result. Nothing is written to the spend ledger here (see
+        // anthropicSeatCost): API seats via agent.chat already ledger-write inside chat(), and an
+        // estimated Anthropic cost must not inflate spentToday.
+        totalCost = executionsTotalCost(executions);
+        plan.costBenefit.seatCosts = Object.fromEntries(executions.map((e) => [e.seatId, Number(e.cost) || 0]));
+        plan.costBenefit.totalCost = totalCost;
+        if (synthesisResult && synthesisResult.cost != null && Number.isFinite(Number(synthesisResult.cost))) plan.costBenefit.synthesisCost = Number(synthesisResult.cost);
     }
 
     const mdPath = opts.out
@@ -679,7 +758,7 @@ export async function runCouncil(cfg, opts = {}) {
         plan,
         mdPath: opts.write !== false ? mdPath : null,
         lines,
-        ...(executions ? { executions } : {}),
+        ...(executions ? { executions, totalCost } : {}),
         ...(synthesisResult ? { synthesis: synthesisResult } : {})
     };
 }

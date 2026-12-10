@@ -14,6 +14,7 @@ import * as agent from "../delegate/agent.js";
 import * as lanes from "../delegate/lanes.js";
 import * as choose from "../delegate/choose.js";
 import * as verify from "../delegate/verify.js";
+import { lastQuota } from "../autonomy/cycle.js";
 
 // Tasks whose verifier receipt says PASS for the branch's current tree, in task order.
 function listApproved(cfg) {
@@ -23,11 +24,20 @@ function listApproved(cfg) {
     return files.map((f) => readJson(path.join(dir, f), null)).filter((r) => r && r.verdict === "PASS" && r.treeSha && git(["rev-parse", `${r.branch}^{tree}`], cfg.root).out === r.treeSha).map((r) => r.taskId);
 }
 
+// Quota percentages the fleet band needs: API spend vs daily budget, and the last known
+// Claude-plan five-hour usage. Either may be null (unknown) — the veto only fires on known values.
+function fleetOpts(cfg) {
+    let apiUsedPct = null, planUsedPct = null;
+    try { const b = Number(cfg.delegate && cfg.delegate.dailyBudget); if (b > 0) apiUsedPct = Math.round((agent.spentToday(cfg) / b) * 1000) / 10; } catch (_) { /* unknown */ }
+    try { const q = lastQuota(cfg); if (q && Number.isFinite(q.five)) planUsedPct = q.five; } catch (_) { /* unknown */ }
+    return { apiUsedPct, planUsedPct };
+}
+
 export async function run(args) {
     const cfg = project(args);
     const [sub, ...rest] = args._;
     const p = agent.provider(cfg);
-    if (sub === "which") { console.log(choose.line(choose.choose(cfg))); return 0; }
+    if (sub === "which") { const fo = fleetOpts(cfg); console.log(choose.line(choose.choose(cfg, process.env, fo))); console.log(choose.fleetLine(cfg, process.env, fo)); return 0; }
     // The owner topped up the balance or fixed the key: the API path opens again (K25 hand-off).
     if (sub === "api-ok") { const had = choose.readHandoff(cfg); choose.clearHandoff(cfg); console.log(had ? `API devri kaldırıldı (${had.kind}); şeritler yeniden API ile çalışır.` : "Açık API devri yok."); return 0; }
     if (sub === "brief" && rest[0]) { console.log(choose.brief(cfg, rest[0])); return 0; }
@@ -58,7 +68,7 @@ export async function run(args) {
         }
         return res.ok ? 0 : 1;
     }
-    const picked = choose.choose(cfg);
+    const picked = choose.choose(cfg, process.env, fleetOpts(cfg));
     if (picked.mode !== "api" && ["batch", "lane", "run", "fix", "scout", "auto", "ask"].includes(sub)) {
         console.log(`${choose.line(picked)}
 API işi başlatılmadı. ${picked.mode === "bekle" ? "Kod işi yapılmaz (delegate.policy yalniz-api): durumu SORULAR.md'ye yaz, kod dışı işlere geç. " : ""}Yedek (bekle değilse): \`cv delegate brief <iş>\` çıktısını ${picked.mode === "claude-subagent" ? `Agent aracına (model: ${picked.model}) ver` : "kendin uygula"}; kurallar aynıdır.`);
@@ -77,6 +87,8 @@ API işi başlatılmadı. ${picked.mode === "bekle" ? "Kod işi yapılmaz (deleg
 
     const ctx = await agent.newCtx(cfg, num(args.lane, 1));
     if (sub === "ask" && rest.length) {
+        const until = agent.peakUntil(p);
+        if (until && !process.env.CV_PEAK_OK) { console.log(`Yoğun saat (pahalı) ${until.toISOString().slice(11, 16)} UTC'ye kadar; başlatılmadı. Geçersiz kılmak için CV_PEAK_OK=1.`); return 2; }
         const r = await agent.ask(ctx, rest.join(" "));
         console.log(`${r.answer}\n\n(ask: ${r.steps} adım, $${r.cost.toFixed(4)}, durma: ${r.stop})`);
         return 0;
@@ -94,5 +106,5 @@ API işi başlatılmadı. ${picked.mode === "bekle" ? "Kod işi yapılmaz (deleg
         await agent.runTask(ctx, rest[0], null);
         return 0;
     }
-    throw new Error("kullanım: cv delegate batch [--lanes N] [--from N] <iş>... | status | stop <şerit> | run|fix|scout|auto <iş> [--lane N] | verify <iş> [--base <dal>] [--skip-run] [--review] | ask \"<soru>\" | which | brief <iş>");
+    throw new Error("kullanım: cv delegate batch [--lanes N] [--from N] <iş>... | status | stop <şerit> | run <iş> | fix <iş> <notlar dosyası> | scout <iş> | auto <iş> [--lane N] | verify <iş> [--base <dal>] [--skip-run] [--review] | train [<iş>...] | note <iş|all> \"<metin>\" | api-ok | map | ask \"<soru>\" | which | brief <iş>");
 }

@@ -173,20 +173,32 @@ test("needs: veri bulutta derse çevrimdışı ihtiyacı düşer", () => {
 // 4. SPEC kilidi ve kapsam tavanı
 // ---------------------------------------------------------------------------
 
-test("lock: açık soru varken locked:false ve sha256:null", () => {
+test("lock: emin değilim güvenli varsayılanla geçilir, kilidi bloklamaz", () => {
     const needs = extractImplicitNeeds(SIMPLE, {});
     const out = lockSpec({
         request: SIMPLE,
         answers: { users: "Emin değilim" },
         needs,
-        scope: { v1: "not ekle", v2: ["etiket", "etiket"] }
+        scope: { v1: "not ekle", v2: ["etiket", "etiket"] },
+        unsureAsDefault: true
     });
-    eq(out.locked, false);
-    eq(out.sha256, null);
-    ok(out.openQuestions.length >= 1, "açık soru listelenmeli");
-    ok(out.openQuestions.some((q) => /Kim kullanacak/u.test(q)), "açık sorunun adı yazılmalı");
+    eq(out.locked, true, "varsayılanla geçilen soru kilidi bloklamaz");
+    ok(/^[0-9a-f]{64}$/.test(out.sha256), "kilitli spec SHA-256 taşımalı");
+    eq(out.openQuestions, [], "emin değilim açık soru olmamalı");
+    ok(out.defaultedQuestions.length >= 1, "varsayılanla geçildi listelenmeli");
+    ok(out.defaultedQuestions.some((q) => /Kim kullanacak/u.test(q) && /Sadece ben/u.test(q)), "varsayılan soruya uygun olmalı: " + out.defaultedQuestions.join("; "));
     eq(out.scopeCeiling, { v1: ["not ekle"], v2: ["etiket"] }, "kapsam tavanı normalize edilmeli");
-    ok(out.spec.includes("[E:"), "spec ihtiyaç maddelerini taşımalı");
+    ok(out.spec.includes("[E:") && out.spec.includes("Varsayılanla geçildi"), "spec ihtiyaç ve varsayılan bölümünü taşımalı");
+    const blocked = lockSpec({
+        request: SIMPLE,
+        answers: { users: "Emin değilim" },
+        needs,
+        scope: { v1: "not ekle" },
+        unsureAsDefault: false
+    });
+    eq(blocked.locked, false, "unsureAsDefault:false eski davranışı korur");
+    eq(blocked.sha256, null);
+    ok(blocked.openQuestions.some((q) => /Kim kullanacak/u.test(q)), "seçenek kapalıyken açık soru listelenmeli");
 });
 
 test("lock: tüm cevaplar kapalıyken SHA-256 ve locked:true", () => {

@@ -149,6 +149,7 @@ const BANK = [
             "Başka bir iş (yazın)"
         ],
         allowFreeText: true,
+        safeDefault: "Not ve fikir tutmak",
         answeredBy: ["not defteri", "notlar", "görev", "plan", "dosya", "dönüştür", "hesap", "takip", "çizim", "tablo", "sohbet"]
     },
     {
@@ -156,6 +157,7 @@ const BANK = [
         text: "Kim kullanacak?",
         options: ["Sadece ben", "Ben ve ekibim (2-10)", "Tüm şirket", "Müşteriler / herkese açık", "Başka (yazın)"],
         allowFreeText: true,
+        safeDefault: "Sadece ben",
         answeredBy: ["sadece ben", "ekip", "şirket", "müşteri", "herkes", "kullanıcılar"]
     },
     {
@@ -163,6 +165,7 @@ const BANK = [
         text: "Nerede çalışacak?",
         options: ["Windows masaüstü", "macOS", "Linux", "Web (tarayıcı)", "Mobil (Android/iOS)", "Hem masaüstü hem web"],
         allowFreeText: false,
+        safeDefault: "Windows masaüstü",
         answeredBy: ["windows", "macos", "linux", "web", "tarayıcı", "android", "ios", "mobil", "masaüstü"]
     },
     {
@@ -176,6 +179,7 @@ const BANK = [
             "Emin değilim, sen seç"
         ],
         allowFreeText: false,
+        safeDefault: "Sadece bu bilgisayarda (dosya/SQLite)",
         answeredBy: ["sqlite", "veritabanı", "veri tabanı", "dosya", "bulut", "sunucu", "yerel", "local"]
     },
     {
@@ -183,6 +187,7 @@ const BANK = [
         text: "Giriş, şifre veya yetki olacak mı?",
         options: ["Hayır, giriş yok", "Basit şifre", "Kullanıcı hesapları ve roller", "Kurumsal giriş (SSO)", "Emin değilim"],
         allowFreeText: false,
+        safeDefault: "Hayır, giriş yok",
         answeredBy: ["giriş", "şifre", "oturum", "yetki", "rol", "sso", "hesap"]
     },
     {
@@ -190,6 +195,7 @@ const BANK = [
         text: "Başka bir sistemle bağlantı gerekli mi?",
         options: ["Hayır, tek başına çalışsın", "E-posta/bildirim", "Ödeme (Stripe vb.)", "Başka bir API/webhook", "Henüz bilmiyorum"],
         allowFreeText: false,
+        safeDefault: "Hayır, tek başına çalışsın",
         answeredBy: ["api", "entegrasyon", "webhook", "stripe", "ödeme", "oauth", "e-posta"]
     },
     {
@@ -202,6 +208,7 @@ const BANK = [
             "Hepsi (yazın)"
         ],
         allowFreeText: true,
+        safeDefault: "Ana iş akışı + kayıt",
         answeredBy: []
     },
     {
@@ -209,12 +216,26 @@ const BANK = [
         text: "İnternet olmadan da çalışsın mı?",
         options: ["Evet, tamamen çevrimdışı", "Hayır, internet gerekli", "Temel işler çevrimdışı olsun"],
         allowFreeText: false,
+        safeDefault: "Evet, tamamen çevrimdışı",
         answeredBy: ["çevrimdışı", "offline", "internetsiz", "internet gerekli"]
     }
 ];
 
-const BANK_IDS = new Set(BANK.map((q) => q.id));
-const UNSURE_RE = /^(emin değilim|bilmiyorum|henüz bilmiyorum|karar veremedim|net değil|orası belirsiz)$/iu;
+export const BANK_IDS = new Set(BANK.map((q) => q.id));
+const UNSURE_RE = /^(emin değilim|bilmiyorum|henüz bilmiyorum|karar veremedim|net değil|orası belirsiz)(?:\s*(?:[,;:\-—]\s*)?(sen seç|sen karar ver|fark etmez))?$/iu;
+
+// "Bilmiyorum / emin değilim" cevabı: açık soru değil, soruya uygun güvenli
+// varsayılanda geçilebilecek bir cevap.
+export function isUnsureAnswer(value) {
+    return typeof value === "string" && UNSURE_RE.test(value.trim());
+}
+
+// Banka sorusunun (ya da like sorusunun) güvenli varsayılanı; soru yoksa null.
+export function safeDefaultFor(id) {
+    if (id === "like") return "Çalışma şekli (dosyalar, kısayollar)";
+    const q = BANK.find((b) => b.id === id);
+    return q && q.safeDefault ? q.safeDefault : null;
+}
 
 function likeQuestion(name) {
     return {
@@ -229,6 +250,7 @@ function likeQuestion(name) {
             "Başka (yazın)"
         ],
         allowFreeText: true,
+        safeDefault: "Çalışma şekli (dosyalar, kısayollar)",
         answeredBy: []
     };
 }
@@ -254,20 +276,23 @@ function answeredInRequest(q, request) {
     return q.answeredBy.some((w) => t.includes(lower(w)));
 }
 
-// Sıradaki soru. `state`: { answers, asked, questionBudget }. İstekte ya da
-// `answers` içinde cevaplanmış soru atlanır; bütçe dolunca done:true döner.
+// Sıradaki soru. `state`: { answers, asked, questionBudget, exclude? }.
+// İstekte ya da `answers` içinde cevaplanmış soru atlanır; bütçe dolunca
+// done:true döner. `exclude` listesindeki soru (ör. kartta zaten sorulan
+// "like") bütçeden sayılmadan atlanır, iki kez çıkmaz.
 // Girdi değiştirilmez (saf).
 export function nextQuestion(state = {}, request = "") {
     const s = state && typeof state === "object" ? state : {};
     const answers = s.answers && typeof s.answers === "object" ? s.answers : {};
     const asked = Array.isArray(s.asked) ? s.asked.map((x) => String(x)) : [];
+    const excluded = new Set([...(Array.isArray(s.exclude) ? s.exclude : []), ...(Array.isArray(s.excludeIds) ? s.excludeIds : [])].map((x) => String(x)));
     const auto = assessComplexity(request);
     const given = Number(s.questionBudget);
     const budget = Number.isFinite(given)
         ? Math.max(0, Math.min(MAX_QUESTIONS, Math.floor(given)))
         : auto.questionBudget;
     const askedCount = asked.length || countAnswered(answers);
-    const base = { id: null, question: null, options: [], allowFreeText: false, done: false, budget, asked: askedCount, remaining: Math.max(0, budget - askedCount) };
+    const base = { id: null, question: null, options: [], allowFreeText: false, safeDefault: null, done: false, budget, asked: askedCount, remaining: Math.max(0, budget - askedCount) };
 
     if (askedCount >= budget) return { ...base, done: true };
 
@@ -275,6 +300,7 @@ export function nextQuestion(state = {}, request = "") {
     const list = like ? [likeQuestion(like), ...BANK] : [...BANK];
 
     for (const q of list) {
+        if (excluded.has(q.id)) continue;
         if (asked.includes(q.id)) continue;
         if (hasAnswer(answers, q.id)) continue;
         if (q.id !== "like" && answeredInRequest(q, request)) continue;
@@ -284,6 +310,7 @@ export function nextQuestion(state = {}, request = "") {
             question: q.text,
             options: q.options.slice(0, MAX_OPTIONS),
             allowFreeText: !!q.allowFreeText,
+            safeDefault: q.safeDefault ?? null,
             remaining: Math.max(0, budget - askedCount - 1)
         };
     }
@@ -428,7 +455,7 @@ function openEntry(o) {
     return "";
 }
 
-function collectOpenQuestions(answers, scope) {
+function collectOpenQuestions(answers, scope, unsureAsDefault = false) {
     const out = [];
     for (const o of [...toList(scope.openQuestions), ...toList(answers.openQuestions)]) {
         const v = openEntry(o);
@@ -439,14 +466,29 @@ function collectOpenQuestions(answers, scope) {
         const label = questionText(id);
         if (value === null || value === undefined || (typeof value === "string" && !value.trim())) {
             out.push(`${label} — cevap yok`);
-        } else if (typeof value === "string" && UNSURE_RE.test(value.trim())) {
+        } else if (isUnsureAnswer(value) && !unsureAsDefault) {
             out.push(`${label} — ${value.trim()}`);
         }
     }
     return uniq(out);
 }
 
-function renderSpec({ request, answers, needs, v1, v2, openQuestions, locked }) {
+// Güvenli varsayılanla geçilen sorular: "bilmiyorum" açık soru değildir,
+// soruya uygun güvenli varsayılan yazılır ve kilidi bloklamaz.
+function collectDefaultedQuestions(answers, unsureAsDefault = false) {
+    if (!unsureAsDefault) return [];
+    const out = [];
+    for (const [id, value] of Object.entries(answers)) {
+        if (id === "openQuestions") continue;
+        if (!isUnsureAnswer(value)) continue;
+        const label = questionText(id);
+        const safe = safeDefaultFor(id) || "güvenli varsayılan";
+        out.push(`${label} — ${value.trim()} → varsayılan: ${safe} (varsayılanla geçildi)`);
+    }
+    return uniq(out);
+}
+
+function renderSpec({ request, answers, needs, v1, v2, openQuestions, defaultedQuestions = [], locked }) {
     const answerRows = Object.keys(answers)
         .filter((id) => id !== "openQuestions")
         .sort()
@@ -472,6 +514,9 @@ function renderSpec({ request, answers, needs, v1, v2, openQuestions, locked }) 
         `## Açık sorular`,
         ...(openQuestions.length ? openQuestions.map((q) => `- ${q}`) : ["- (yok)"]),
         ``,
+        `## Varsayılanla geçildi`,
+        ...(defaultedQuestions.length ? defaultedQuestions.map((q) => `- ${q}`) : ["- (yok)"]),
+        ``,
         `## Durum`,
         `- Kilit: ${locked ? "kilitli (SHA-256)" : `açık — ${openQuestions.length} soru cevapsız`}`,
         ``
@@ -481,18 +526,35 @@ function renderSpec({ request, answers, needs, v1, v2, openQuestions, locked }) 
 // SPEC'i kilitler. Açık soru varsa locked:false ve sha256:null; hepsi
 // kapalıysa spec SHA-256 ile mühürlenir. Kapsam eksiği onayı durdurur
 // (coverageOk:false) ama kilidi tek başına açmaz.
-export function lockSpec({ request = "", answers = {}, needs = [], scope = {} } = {}) {
+// unsureAsDefault (varsayılan:true; scope.unsureAsDefault da olur):
+// "emin değilim/bilmiyorum" cevapları açık soru sayılmaz, soruya uygun
+// güvenli varsayılanla "varsayılanla geçildi" listesine düşer ve kilidi
+// bloklamaz. false verilirse eski davranış (açık soru, kilit yok) korunur.
+export function lockSpec({ request = "", answers = {}, needs = [], scope = {}, unsureAsDefault } = {}) {
     const req = flat(request);
     const ans = answers && typeof answers === "object" ? answers : {};
     const s = scope && typeof scope === "object" ? scope : {};
+    const useDefault = unsureAsDefault !== undefined
+        ? !!unsureAsDefault
+        : typeof s.unsureAsDefault === "boolean" ? s.unsureAsDefault : true;
     const list = Array.isArray(needs) && needs.length ? needs.filter(Boolean) : extractImplicitNeeds(req, ans);
 
     const v1 = uniq([...toList(s.v1), ...toList(s.items), ...toList(s.ceiling && s.ceiling.v1)]);
     const v2 = uniq([...toList(s.v2), ...toList(s.park), ...toList(s.ceiling && s.ceiling.v2)]);
     const planText = flat(s.plan ?? s.planText ?? s.text ?? "");
-    const openQuestions = collectOpenQuestions(ans, s);
+    const openQuestions = collectOpenQuestions(ans, s, useDefault);
+    const defaultedQuestions = collectDefaultedQuestions(ans, useDefault);
     const locked = openQuestions.length === 0;
-    const spec = renderSpec({ request: req, answers: ans, needs: list, v1, v2, openQuestions, locked });
+    const displayAnswers = { ...ans };
+    if (useDefault) {
+        for (const [id, value] of Object.entries(ans)) {
+            if (isUnsureAnswer(value)) {
+                const safe = safeDefaultFor(id);
+                if (safe) displayAnswers[id] = safe;
+            }
+        }
+    }
+    const spec = renderSpec({ request: req, answers: displayAnswers, needs: list, v1, v2, openQuestions, defaultedQuestions, locked });
     const coverage = verifyCoverage(planText.trim() ? planText : spec, list);
     const sha256 = locked ? sha256Hex(spec) : null;
 
@@ -501,6 +563,8 @@ export function lockSpec({ request = "", answers = {}, needs = [], scope = {} } 
         sha256,
         locked,
         openQuestions,
+        defaultedQuestions,
+        defaulted: defaultedQuestions,
         scopeCeiling: { v1, v2 },
         coverageOk: coverage.ok,
         coverage

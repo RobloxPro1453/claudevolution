@@ -26,7 +26,8 @@ claudevolution/                 (bu depo: evrensel katman)
     skills/                     yetenekler/ dinamik tarayıcı, statik kalite, okuma makbuzu
     fleet/                      kota havuzu, Başmimar, proje yöneticisi, eklenti defteri
     adapters/                   4 platform (Claude/Antigravity/Codex/OpenCode) biçim adaptörleri
-  skills/{tr,en}/               Claude becerileri: durum, calis, otonom, damit, cv-init
+  skills/{tr,en}/               Claude becerileri (8): durum, calis, otonom, damit, cv-init, clean-architecture, desktop-design, rust-desktop
+  skills/library/               hazır (kütüphane) beceriler (7): init bunları da her projeye sürüm damgalı kopya olarak koyar
   bench/                        ölçüm takımı (testler + kaos senaryoları + canlı mini proje); evrim değiştiremez
   core/evolve/                  cv evolve (ölçülü kabul + push), cv lesson (tek ders hemen pakete), gizlilik taraması
   templates/project/            `cv init`'in kopyaladığı iskelet (aşağıda)
@@ -41,7 +42,7 @@ claudevolution/                 (bu depo: evrensel katman)
   CLAUDE.md                     tek satır `@AGENTS.md` (Claude Code CLAUDE.md'yi kendiliğinden okur)
   docs/                         VISION, PROGRESS, ROADMAP, CHECKUP, KNOWLEDGE, ARCHITECTURE, DEVELOPMENT
   docs/tasks/                   ucuz ajan kuralları (genel kısım paketten, proje kısmı burada) + tarifler
-  .claude/skills/               paketten bağlanan beceriler (kopya değil; sürümlü)
+  .claude/skills/               paketten gelen sürüm damgalı beceri kopyaları (bağlantı değil; K3)
   .evrim/
     config.json                 derleme/test komutları, yasak yollar, kod klasörleri, model ve bütçe, limit eşikleri, belge adları
     version                     bağlı claudevolution sürümü
@@ -69,7 +70,7 @@ claudevolution/                 (bu depo: evrensel katman)
 
 ## init (cargo new gibi)
 
-`cv init [--name X] [--lang tr]` boş ya da var olan bir projede: şablonları kopyalar (var olan dosyayı ezmez, yanına `.new` koyar), `.evrim/config.json`'u sorularla ya da algılamayla doldurur (derleme/test komutu), becerileri bağlar, `cv doctor` çalıştırır. Claude içinden: "claudevolution init" becerisi aynı işi konuşarak yapar ve VISION'ı sahibiyle doldurur.
+`cv init [--name X] [--lang tr]` boş ya da var olan bir projede: şablonları kopyalar (var olan dosyayı ezmez, yanına `.new` koyar), `.evrim/config.json`'u sorularla ya da algılamayla doldurur (derleme/test komutu), becerileri sürüm damgalı kopyalar olarak koyar, `cv doctor` çalıştırır. Claude içinden: "claudevolution init" becerisi aynı işi konuşarak yapar ve VISION'ı sahibiyle doldurur.
 
 ## Göç
 

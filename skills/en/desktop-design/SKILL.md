@@ -39,11 +39,19 @@ Before writing code, write the reference's (Obsidian, VS Code, Notion, Figma...)
 - Colour: one accent (selection, links); the rest shades of grey.
 
 ## How these rules are applied in egui
+- In a Tauri/frontend project this section is invalid; apply `templates/ui-kit/tokens.css` instead.
 - Side panel: `SidePanel::left(..).resizable(true).default_width(250.0).width_range(180.0..=420.0)`; its rows are drawn with `ui.set_max_width(..)` or a fixed width. Otherwise the content grows the panel every frame ("the sidebar widens forever").
 - Frameless button: `Button::new(..).frame(false)` or your own `ghost` button; icons are drawn as vectors (`Painter` lines/circles) or from an embedded icon font; never emoji or ASCII arrows ("v", "<", ">").
 - Font: on Windows load the system font (Segoe UI for text, Consolas for code); try Turkish letters.
 - Long text is wrapped with `LayoutJob`; a label inside `ui.horizontal` does not wrap, it overflows.
-- Built-in design skills (in the package, read when needed): `design-foundations-tr`, `beautiful-ui-builder-tr`, `ui-design-review-tr`, `frontend-design-anthropic`.
+- Built-in design skills (in the package, read when needed; open only the one whose label fits):
+  - `accessibility-wcag22-tr` — when: designing/building UI and running a first-pass accessibility check (WCAG 2.2).
+  - `beautiful-ui-builder-tr` — when: producing a new screen/product UI that needs a visual direction and brief.
+  - `design-foundations-tr` — when: designing new UI or improving an existing one (hierarchy, typography, spacing, colour basics).
+  - `frontend-design-anthropic` — when: a distinctive, non-templated visual identity is wanted for new/reshaped UI.
+  - `turkish-ui-copy-tr` — when: writing Turkish UI copy (buttons, errors, empty states).
+  - `ui-design-review-tr` — when: reviewing existing UI for quality, usability, responsive and accessibility findings.
+  - `ux-psychology-tr` — when: making a perception, attention or cognitive-load decision.
 
 ## Scored self-review (no eyeballing)
 Score the `cv check --self` picture (and the narrow-window picture) **item by item, yes/no** against the reference items above; write only the count ("8 of 10"). Free verdicts like "near perfect" or "looks great" are not written. Where possible a separate reviewer (subagent / cheap model) scores it: do not grade your own work.

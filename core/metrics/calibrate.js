@@ -118,14 +118,6 @@ export function currentFrom(est, data, now = new Date(), maxReadingAgeMin = 60) 
     return { ...base, five: null, week: null, source: "yok", trust: "yok" };
 }
 
-// The floor of ccusage "max" (H70): when uncalibrated, the busiest finished window that did not hit the limit
-// tells the limit is at least that big. Only used to say "this default looks too small", never to relax a gate.
-export function maxBlockUnits(est) {
-    let m = 0;
-    for (const b of (est && est.blocks) || []) if (!b.isGap && !b.isActive && b.tokens && b.tokens.weighted > m) m = b.tokens.weighted;
-    return r6(m);
-}
-
 export function current(cfg, now = new Date(), opts = {}) {
     const data = load();
     const lim = limitsFrom(data);

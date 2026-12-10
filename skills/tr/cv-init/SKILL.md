@@ -11,7 +11,7 @@ Sahibi teknik bilmeyebilir. Onun dilinde, sıcak ve sade cümlelerle konuş; tek
 
 ## 0. İskelet
 
-`.evrim/config.json` yoksa önce `cv init --name <klasör adı>` (ya da `claudevrim init`). Var olan dosyayı ezmez; `AGENTS.md.new` ya da `CLAUDE.md.new` çıktıysa şablonun `## claudevolution` bölümünü var olan `AGENTS.md`'ye ekle ve `CLAUDE.md`'de `@AGENTS.md` satırı olsun. Kendi yerleşik düzeni olan bir projeyse `cv adopt` çıktısını göster; `--apply` yalnız sahibi onaylayınca çalışır.
+`.evrim/config.json` yoksa önce `cv init --name <klasör adı> --lang tr` (varsayılan dil Türkçedir; İngilizce için `--lang en`) (ya da `claudevrim init`). Var olan dosyayı ezmez; `AGENTS.md.new` ya da `CLAUDE.md.new` çıktıysa şablonun `## claudevolution` bölümünü var olan `AGENTS.md`'ye ekle ve `CLAUDE.md`'de `@AGENTS.md` satırı olsun. Kendi yerleşik düzeni olan bir projeyse `cv adopt` çıktısını göster; `--apply` yalnız sahibi onaylayınca çalışır.
 
 ## 0b. Önce isteği oku (her mesajda, kurulum bekliyor olsa da)
 
@@ -64,7 +64,7 @@ Sahibinin sözünü düşük seviyeli bir görev listesi değil, **ulaşılacak 
 Sahibi fikrini kısa söyler; söylemediği amaç, his ve beklenti revizyonun kaynağıdır. Onları sen çıkar, sormadan önce:
 
 1. **Niyet kartı:** `cv intent "<sahibin cümlesi>"` → tür, söylenmeyen beklentiler (`[E:...]`), yığın önerisi, sorulmaya değer birkaç soru. Kartın «...» satırlarını (kim, ne zaman, neden, istenen his, "mükemmel" ne demek, neye sinirlenir, "X gibi" ile kastedilen yan) sohbetten **kendin** doldur; `--apply` ile `docs/INTENT.md` yazılır, `check.selfTest.steps` ve `finalForm.criteria` dolar.
-2. **Az ama akıllı soru:** yalnız sahibin seçimi olan ve yanlış tahmini pahalı olanlar; seçenekli, 1-3'lük partiler, toplam en çok 7. İstekte zaten söylenmişse sorma (kartta "istekte söylendi" yazar). Sahibin kelimesi her varsayılandan üstündür.
+2. **Az ama akıllı soru:** yalnız sahibin seçimi olan ve yanlış tahmini pahalı olanlar; seçenekli, 1-3'lük partiler, toplam en çok 7. Bütçe: basit istekte 1-2 soru, karmaşıkta en çok 7 soru sor; sahibi "bilmiyorum" derse zorlama, soruya uygun güvenli varsayılanla geç (veri sadece bu bilgisayarda, giriş yok, tek başına gibi). İstekte zaten söylenmişse sorma (kartta "istekte söylendi" yazar). Sahibin kelimesi her varsayılandan üstündür.
 3. **İlk dilim:** `cv stack new <yığın> --name "<ad>"` iskeleti üstüne asıl işi hemen kur (somut işte); `cv check --self` ile görüntüsünü al ve `desktop-design` kontrol listesiyle madde madde puanla. **Maket** (içi uydurma veriyle dolu boş ekran) yalnız istek belirsizse ve sahibi görünüş seçecekse; maket asla "teslim" diye sunulmaz.
 4. **"Anladığım şu":** kartın 5-8 satırlık özetini, ekran görüntüsünü ve `cv intent coverage --delivered` karşılama tablosunu (✓ denendi / ✗ kaldı / ~ denenmedi) **birlikte** göster; sahibi tek seferde düzeltsin. Eksik maddeyi saklama.
 5. **Bitti sözleşmesi:** `finalForm` = tek `.exe` (`deliverable`), `cv check` geçer (pencere çizer, `--self-test` adımlarının hepsi geçer), kartın kabul ölçütleri. Sonsuz ekleme yok: yeni istek bir sonraki sürüme yazılır. İncelemeler yalnız gerçek kullanım hatasında teslimi durdurur; zevk ve küçük cila notları durdurmaz (metaswarm teslim kapsamı ilkesi).

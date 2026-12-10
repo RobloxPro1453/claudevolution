@@ -127,7 +127,8 @@ export function coverage(cfg) {
 }
 
 // Did the build really try every finalForm criterion? (A mock-up can be offered as "done" while half of
-// them were never run.) A criterion with [E:x] is matched to the self-test claim "Self-test: x"; one without
+// them were never run.) A criterion with [E:x] is matched to the self-test claim "Self-test: x" (or to the
+// step x maps to in the catalogue, e.g. no-data-loss -> save); one without
 // an id counts as tried only when it names `cv check` and the round passed. Round null: nothing was tried.
 export function delivered(cfg, round) {
     const claims = new Map();
@@ -137,11 +138,19 @@ export function delivered(cfg, round) {
             if (m) claims.set(lower(m[1].trim()), c);
         }
     }
+    // Expectation ids are not always step names (no-data-loss -> save, main-action -> act, csv -> export):
+    // the catalogue's id -> step mapping is what a self-test claim can be matched by.
+    const stepById = new Map();
+    for (const k of kinds()) for (const e of k.expectations || []) {
+        const step = lower(e.step || "");
+        if (step && !stepById.has(lower(e.id))) stepById.set(lower(e.id), step);
+    }
     const items = ((cfg.finalForm && cfg.finalForm.criteria) || []).map((text) => {
         const t = String(text);
         const m = t.match(/\[E:([\w-]+)\]/);
         if (!m) return { text: t, id: null, state: /cv check/i.test(t) && round && round.passed ? "pass" : "untried", detail: "" };
-        const c = claims.get(lower(m[1]));
+        const step = stepById.get(lower(m[1]));
+        const c = claims.get(lower(m[1])) || (step ? claims.get(step) : undefined);
         if (!c) return { text: t, id: m[1], state: "untried", detail: "" };
         return { text: t, id: m[1], state: c.passed ? "pass" : "fail", detail: c.detail || "" };
     });

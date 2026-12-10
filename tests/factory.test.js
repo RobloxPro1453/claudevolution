@@ -79,6 +79,45 @@ test("stack: öneri sahibin sözüne uyar; iskelet yer tutucuları doldurur, var
     ok(main.includes('windows_subsystem = "windows"') && main.includes("--self-test") && main.includes("with_active(false)") && readText(path.join(dir, ".cargo/config.toml")).includes("+crt-static"));
 });
 
+test("stack new: katalog build/test/deliverable/check alanları config'e yalnız boşsa yazılır, sahibin değeri kalır", async () => {
+    const dir = project("stack-new");
+    const cfgFile = path.join(dir, ".evrim/config.json");
+    const before = readJson(cfgFile);
+    before.build = ["make", "ozel-build"];
+    writeJson(cfgFile, before);
+    const r = scaffold("rust-egui", dir, { name: "Deneme Notlar", title: "Deneme Notlar" });
+    const after = readJson(cfgFile);
+    eq(after.build, ["make", "ozel-build"], "sahibin build'i ezilmez");
+    eq(after.test, ["cargo", "test"], "boş test katalogdan gelir");
+    eq(after.finalForm.deliverable, `target/release/deneme_notlar${process.platform === "win32" ? ".exe" : ""}`, "teslim yolu crate adıyla");
+    eq(after.check.kind, "window", "şablon varsayılanı auto yığının türüyle dolar");
+    eq(after.check.selfTest.steps, ["create", "save", "reopen", "search"], "denetim adımları katalogdan");
+    ok(r.filled.includes("test") && r.filled.includes("finalForm.deliverable") && !r.filled.includes("build"), "yazılan alanlar: " + r.filled.join(","));
+    // Sahip sonradan değiştirirse ikinci scaffold da ezmez.
+    const own = readJson(cfgFile);
+    own.finalForm.deliverable = "dist/benim.exe";
+    own.check.selfTest.steps = ["ozel-adim"];
+    writeJson(cfgFile, own);
+    scaffold("rust-egui", dir, { name: "Deneme Notlar", title: "Deneme Notlar" });
+    const again = readJson(cfgFile);
+    eq([again.finalForm.deliverable, again.check.selfTest.steps], ["dist/benim.exe", ["ozel-adim"]]);
+    // CLI mesajı derleme komutunu katalogdan üretir.
+    const cli = await quiet(["stack", "new", "rust-egui", "--name", "Deneme Notlar", "--dir", dir]);
+    ok(cli.out.includes("cargo build --release"), cli.out);
+});
+
+test("intent --apply: 'Tek .exe' ölçütü yalnız tek-exe üreten yığında yazılır", async () => {
+    const eguiDir = project("intent-exe");
+    await quiet(["intent", "görev listesi ve ajanda", "--apply", "--dir", eguiDir]);
+    const eguiCfg = readJson(path.join(eguiDir, ".evrim/config.json"));
+    ok(eguiCfg.finalForm.criteria.includes("Tek .exe çift tıkla açılır, kurulum istemez"), eguiCfg.finalForm.criteria.join("\n"));
+    const tauriDir = project("intent-tauri");
+    await quiet(["intent", "içinde web sayfası gösteren html editörü", "--apply", "--dir", tauriDir]);
+    const tauriCfg = readJson(path.join(tauriDir, ".evrim/config.json"));
+    ok(!tauriCfg.finalForm.criteria.includes("Tek .exe çift tıkla açılır, kurulum istemez"), "Tauri'de ek ölçüt satırı yazılmaz ([E:single-exe] maddesi katalogdan gelir, o ayrı): " + tauriCfg.finalForm.criteria.join("\n"));
+    ok(tauriCfg.finalForm.criteria.some((c) => c.includes("cv check geçer")), "cv check ölçütü yine de yazılır");
+});
+
 test("check: katman sınırı (motorda pencere/disk yok, arayüzde disk yok) ve WCAG kontrastı", () => {
     const dir = tmpDir("layers");
     eq(layersCheck(dir), null, "motor dosyası yoksa denetim yok");

@@ -14,7 +14,7 @@ const COMMANDS = {
     doctor: "gözetimsiz çalışma önkoşullarını denetle (hiçbir şeyi değiştirmez)",
     status: "tur, kota, şeritler, hafıza özeti",
     distill: "damıtma için yeni dersler, adaylar, ölçüler (--mark: damıtıldı işaretle)",
-    intent: "alt-metin motoru: \"<istek>\" → niyet kartı (söylenmeyen beklentiler, az soru, self-test adımları); coverage | kinds",
+    intent: "alt-metin motoru: \"<istek>\" [--adaptive] → niyet kartı (söylenmeyen beklentiler, az soru, self-test adımları); coverage | kinds",
     stack: "masaüstü yığını: suggest \"<istek>\" | new <yığın> [--name A] [--dir K] | list",
     check: "masaüstü uygulama denetimi: derle, --screenshot (boş mu), --self-test adımları; tur check.json'a yazılır",
     telegram: "bitince tek haber + yetkili uzaktan kumanda: setup --chat <id> | test | poll [--every sn] | done",
@@ -27,13 +27,14 @@ const COMMANDS = {
     lock: "çevrim kilidi: status | acquire --session ID | release [--session ID]",
     cycle: "otonom çevrim: begin | end | sleep | prime",
     recover: "takılma bulguları (--fix: güvenli olanları düzelt)",
-    delegate: "ucuz model: batch | status | stop | run | fix | ask | scout | auto | verify",
+    delegate: "ucuz model: which | brief | batch | status | stop | fix | verify | train | note | api-ok | map | ask | scout | auto | run",
     council: "plan/kota uyumlu meclis: --topic \"<konu>\" [--complexity ...] [--depth ...] [--license ...] [--execute] [--json]",
     round: "tur ölçümü: start | end | show | table",
     probe: "çalışan uygulamayı yokla: --preset AD | --script JS | --list",
     ref: "referans: name | index | compare | license <klasör> (uyarla mı, clean-room mu)",
     evolve: "evrensel evrim: evrim/<ad> dalını ölç, geçerse main'e al, sürüm, CHANGELOG, push",
     lesson: "ders yaz: \"<ders>\" [--evrensel: hemen pakete, ölç, commit, push] [--hata]",
+    statement: "sahip beyanları defteri: add \"<metin>\" [--kind karar|kural|tercih|red] [--supersedes id,...] | list [--all] | supersede <id> \"<yeni metin>\"",
     bench: "paket ölçümü: A testler + B kaos (bedava); --live ile C (ücretli, tavanlı); --baseline"
 };
 

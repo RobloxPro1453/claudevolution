@@ -15,6 +15,7 @@ test("belge: OWNER_GUIDE'ın gösterdiği dosyalar ve ayarlar gerçekten var", (
     const gates = defaults().autonomy.gates;
     ok(g.includes(`%${gates.fiveHourNoNewStep}`) && g.includes(`%${gates.fiveHourExit}`), "kapı yüzdeleri config ile aynı");
     ok(g.includes(`${defaults().autonomy.lockStaleMinutes} dakika`), "kilit bayatlığı config ile aynı");
+    ok(g.includes("claudevrim init") && g.includes("/loop başla"), "kurulum ve başlatma akışı README bölüm 1 ile aynı");
     eq(/`(node|deno) /.test(g), false, "sahip rehberinde komut satırı yok");
 });
 
@@ -53,7 +54,7 @@ test("beceri: her Türkçe becerinin İngilizcesi var; ad ve çağırdığı cv 
     const dir = (l) => path.join(PKG_ROOT, "skills", l);
     const names = fs.readdirSync(dir("tr")).sort();
     eq(fs.readdirSync(dir("en")).sort(), names, "aynı beceriler");
-    const cmds = (t) => [...new Set([...t.matchAll(/`cv ([a-z-]+)(?: ([a-z]+))?/g)].map((m) => m[1] + (m[2] ? " " + m[2] : "")))].sort();
+    const cmds = (t) => [...new Set([...t.matchAll(/`cv ([a-z-]+)(?: ([a-z]+))?((?: --[a-z-]+)*)/g)].map((m) => m[1] + (m[2] ? " " + m[2] : "") + m[3]))].sort();
     for (const n of names) {
         const tr = readText(path.join(dir("tr"), n, "SKILL.md")), en = readText(path.join(dir("en"), n, "SKILL.md"));
         eq(en.match(/^name: (.+)$/m)[1], tr.match(/^name: (.+)$/m)[1], n + " adı");
