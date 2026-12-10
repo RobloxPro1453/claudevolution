@@ -29,6 +29,19 @@ export function bumpPatch(v) {
     return `${a}.${b}.${c + 1}`;
 }
 
+export function bumpMajor(v) {
+    const [a] = String(v || "0.0.0").split(".").map((x) => parseInt(x, 10) || 0);
+    return `${a + 1}.0.0`;
+}
+
+// Major procedure (plan §2 D6 / §3 E8): an owner-approved evolve with { major: true } (CLI: --major) runs
+// the exact same gates/privacy/merge flow; only the version arithmetic changes — (major+1).0.0, minor and
+// patch reset to 0. Every version field derives from that one value in the acceptance commit: package.json
+// `version`, bin/claudevrim.js BUNDLE_VERSION, bench/baseline.json `version`, and the CHANGELOG line
+// (core/lib/config.js VERSION reads package.json, so it needs no separate sync). If a schema step is ever
+// needed for the major, fill SCHEMA_STEPS in core/cli/migrate.js before the run. The default (no major) is
+// the patch bump, unchanged; --auto may never take a major bump — that is an owner call.
+
 function reject(root, name, why, lines) {
     appendText(path.join(root, "evolution", "REJECTED.md"), `- ${today()} · ${name} · ${why}\n`);
     const staged = git(["add", "evolution/REJECTED.md"], root);
@@ -53,8 +66,8 @@ export const AUTO_LOCKED = [
 ];
 export const lockedFor = (changed) => changed.filter((f) => AUTO_LOCKED.some((re) => re.test(f)));
 
-// opts: { root, branch, why, live, push, remote, bench, auto } — bench(wt, {live, root}) is injectable for tests.
-export function evolve({ root, branch, why = "", live = false, push = true, remote = "origin", bench = childBench, auto = false }) {
+// opts: { root, branch, why, live, push, remote, bench, auto, major } — bench(wt, {live, root}) is injectable for tests.
+export function evolve({ root, branch, why = "", live = false, push = true, remote = "origin", bench = childBench, auto = false, major = false }) {
     const lines = [];
     const name = branch.replace(/^evrim\//, "");
     if (!/^evrim\/[a-z0-9][a-z0-9._-]*$/i.test(branch)) throw new Error(`aday dalı "evrim/<ad>" biçiminde olmalı: ${branch}`);
@@ -63,6 +76,7 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     if (!git(["rev-parse", "--verify", branch], root).ok) throw new Error(`dal yok: ${branch}`);
     const ahead = git(["rev-list", "--count", `${MAIN}..${branch}`], root).out;
     if (ahead === "0") throw new Error(`${branch} ${MAIN}'den ileride değil; değişiklik yok`);
+    if (major && auto) throw new Error("major sürüm yalnız sahip onaylı koşuda olur; --auto ile --major birlikte kullanılamaz");
 
     const changed = git(["diff", "--name-only", `${MAIN}...${branch}`], root).out.split(/\r?\n/).filter(Boolean);
     lines.push(`aday: ${branch} (${ahead} commit, ${changed.length} dosya)`);
@@ -98,7 +112,7 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     const m = git(["merge", "--no-ff", "-m", `evrim: ${name}`, branch], root);
     if (!m.ok) { git(["merge", "--abort"], root); return reject(root, name, "main ile çakışıyor; adayı main üzerine yeniden kurun", lines); }
     const pkgFile = path.join(root, "package.json"), pkg = readJson(pkgFile, {});
-    pkg.version = bumpPatch(pkg.version);
+    pkg.version = major ? bumpMajor(pkg.version) : bumpPatch(pkg.version);
     writeJson(pkgFile, pkg);
     const stageFiles = ["package.json", "evolution/CHANGELOG.md", "bench/baseline.json"];
     const launcherFile = path.join(root, "bin", "claudevrim.js");
