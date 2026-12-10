@@ -1,11 +1,11 @@
 {
-  "version": "1.0.40",
+  "version": "1.0.41",
   "date": "2026-12-10",
   "A": {
-    "passed": 401,
-    "total": 401,
+    "passed": 539,
+    "total": 539,
     "ok": true,
-    "seconds": 570
+    "seconds": 568.8
   },
   "B": {
     "passed": 20,
@@ -13,8 +13,8 @@
     "failed": []
   },
   "sizes": {
-    "codeLines": 17955,
+    "codeLines": 20537,
     "skillLines": 1337,
-    "templateLines": 2028
+    "templateLines": 2072
   }
 }
