@@ -122,7 +122,7 @@ Kontrol için Claude'a `cv doctor çalıştır` de. Eksik olanı sade dille söy
 proje çalışır → ders çıkar → .evrim/otonom/DERSLER.md (yerel)
         ↓ hemen ya da arada bir "damıt"
 genel ders → hemen: cv lesson "…" --evrensel  (büyük değişiklik: evrim/<ad> dalı → cv evolve)
-        ↓ ölçüm: testler + 20 kaos senaryosu (0 token)
+        ↓ ölçüm: testler + kaos senaryoları (0 token; sayılar docs/STANDARD.md tek-kaynak tablosunda)
 iyiyse → pakete girer, sürüm artar, GitHub'a gider
 kötüyse → reddedilir, evolution/REJECTED.md'ye yazılır
         ↓
@@ -132,7 +132,7 @@ diğer projeler → "claudevolution'ı güncelle" → yeniliği alır
 - Projeye özgü dersler projede kalır. Genel dersler herkese gider.
 - Sistem kendi sınavını değiştiremez: ölçüm takımına dokunan değişiklik reddedilir.
 - Göndermeden önce gizlilik taraması yapılır: anahtar, e-posta, kişisel klasör yolu.
-- **Kapsam dondu (v1.0):** pakete yeni şey yalnız gerçek bir sorun ya da senin açık isteğinle girer.
+- **Kapsam kuralı (`docs/STANDARD.md`):** pakete yeni şey yalnız gerçek bir sorun ya da senin açık isteğinle girer; sürümün tek kaynağı `package.json`'dır.
 
 ---
 
