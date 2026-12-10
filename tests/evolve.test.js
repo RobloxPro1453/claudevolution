@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, tmpDir, eq, ok, throws } from "./harness.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
-import { evolve, bumpPatch } from "../core/evolve/evolve.js";
+import { evolve, bumpPatch, childBench } from "../core/evolve/evolve.js";
 import { scan, scanFile, scanText } from "../core/evolve/privacy.js";
 import { PKG_ROOT } from "../core/lib/config.js";
 
@@ -87,6 +87,24 @@ test("evrim: kirli ağaçta ya da yanlış dal adında çalışmaz; sürüm art�
     throws(() => evolve({ root, branch: "evrim/x", bench: same }), /temiz değil/, "kirli");
     throws(() => evolve({ root, branch: "ozellik/x", bench: same }), /evrim\/<ad>/, "ad");
     eq([bumpPatch("1.0.9"), bumpPatch("0.1.0")], ["1.0.10", "0.1.1"]);
+});
+test("evrim: childBench root'un bin/cv.js'ini koşar, adayınkini değil (--root wt ile)", () => {
+    const dir = tmpDir("guv-olcum"), root = path.join(dir, "kok"), wt = path.join(dir, "aday-wt");
+    writeText(path.join(root, "bin", "cv.js"), 'const i = process.argv.indexOf("--root");\nconsole.log(JSON.stringify({ kaynak: "kok", rootArg: i >= 0 ? process.argv[i + 1] : "" }));\n');
+    writeText(path.join(wt, "bin", "cv.js"), 'console.log(JSON.stringify({ kaynak: "aday" }));\n');
+    eq(childBench(wt, { root }), { kaynak: "kok", rootArg: wt });
+});
+test("evrim: kabul commit'i başarısız olursa geri alınır (throw, HEAD ve sürüm değişmez, ağaç temiz)", () => {
+    const { root, remote } = pkgRepo();
+    candidate(root, "kabul-hatasi", { "skills/a.md": "yeni kural\n" });
+    const beforeHead = git(["rev-parse", "main"], root).out;
+    // Installed after the candidate exists: the merge commit does not run pre-commit, the acceptance commit does.
+    writeText(path.join(root, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n");
+    throws(() => evolve({ root, branch: "evrim/kabul-hatasi", why: "test", bench: same }), /kabul commit/, "kabul commit");
+    eq(git(["rev-parse", "main"], root).out, beforeHead, "main HEAD");
+    eq(readJson(path.join(root, "package.json")).version, "1.0.0", "sürüm");
+    eq(git(["status", "--porcelain"], root).out, "", "ağaç temiz");
+    eq(remoteHead(remote), beforeHead, "uzak depo");
 });
 test("evrim: paketin kendisi gizlilik taramasından temiz geçer (yoksa her evrim reddedilir)", () => {
     eq(scan(PKG_ROOT).map((f) => `${f.file}:${f.line} ${f.rule}`), []);
