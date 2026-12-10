@@ -291,3 +291,92 @@ test("delegate ask: yoğun saatte başlamaz (çıkış 2, API çağrısı yok); 
         await new Promise((r) => server.close(r));
     }
 });
+
+// --- C3: filo 429 sınıfları agent retry köprüsü (M3) ---
+// quota_exhausted beklemeden yedeğe geçer (aynı basamakta retry kota yakmaz); rate_limit Retry-After'a
+// uyar ve sınırlı sayıda denenir; başlıksız 429 (retryable) tek güvenli denemeyle sınırlı; hard_error denenmez.
+test("429 köprüsü: kota tükendi beklemeden yedeğe, rate-limit Retry-After ile sınırlı, başlıksız tek deneme, hard_error yok", async () => {
+    const cfg429 = () => ({ root: tmpDir("c429"), delegate: { provider: "p", stateDir: "s", providers: { p: { apiBase: "http://x", model: "main", price: { input: 0, cached: 0, output: 0 } } } } });
+    const okRes = () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "ok" } }], usage: {} }) });
+    const errRes = (status, body = "", headers = null) => ({ ok: false, status, text: async () => body, headers: headers ?? { get: () => null } });
+    const getOnly = (map) => ({ get: (n) => (n in map ? map[n] : null) });
+    const run = async (fetch, opts = {}) => {
+        const sleeps = [];
+        let err = null, res = null;
+        try { res = await agent.chat(cfg429(), [{ role: "user", content: "hi" }], "k", [], { fetch, sleep: async (ms) => sleeps.push(ms), rand: () => 0, backoffBaseMs: 100, ...opts }); }
+        catch (e) { err = e; }
+        return { res, err, sleeps };
+    };
+
+    // Kota tükendi (5h kovası rejected, düz nesne başlık): bekleme yok, aynı basamakta retry yok, yedek kazanır.
+    {
+        const calls = [];
+        const fetch = async (_u, init) => {
+            const m = JSON.parse(init.body).model; calls.push(m);
+            return m === "main" ? errRes(429, "limited", { "anthropic-ratelimit-unified-5h-status": "rejected" }) : okRes();
+        };
+        const { res, sleeps } = await run(fetch, { fallbackModels: ["busy"], maxRetries: 4 });
+        eq([res && res.model, calls, sleeps], ["busy", ["main", "busy"], []], "quota_exhausted: beklemeden yedeğe, kota yakacak retry yok");
+    }
+    // Kota tükendi (codex %100, yalnız get() başlığı): tek basamakta tek çağrı, türü billing (devri K25 seçer).
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "", getOnly({ "x-codex-primary-used-percent": "100" })); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([n, sleeps, err && err.kind], [1, [], "billing"], "codex %100 quota_exhausted: 1 çağrı, bekleme yok, billing");
+    }
+    // Kota gövdesi ("exceeded your current quota" billing desenine girmezdi): fleet sınıfı yakalar, hiç retry yok.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "You have exceeded your current quota"); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([n, sleeps, err && err.kind], [1, [], "billing"], "kota gövdesi quota_exhausted: 1 çağrı, billing");
+    }
+    // Geçici rate_limit: Retry-After'a saygı (3 sn), ikinci denemede başarı.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return n === 1 ? errRes(429, "rate", getOnly({ "retry-after": "3" })) : okRes(); };
+        const { res, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 2 });
+        eq([res && res.model, n, sleeps], ["main", 2, [3000]], "rate_limit: Retry-After 3 sn beklendi, retry başarılı");
+    }
+    // Geçici rate_limit sürekli: deneme sınırlı (maxRetries 2 -> 3 çağrı), türü rate.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "rate limit", { "retry-after": "1" }); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 2 });
+        eq([n, sleeps, err && err.kind], [3, [1000, 1000], "rate"], "rate_limit sürekli: sınırlı deneme, Retry-After her seferinde");
+    }
+    // Başlıksız 429 (retryable): tek güvenli deneme; maxRetries 4 olsa da 2 çağrıda durur.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "busy"); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([n, sleeps, err && err.kind], [2, [100], "rate"], "başlıksız 429 retryable: tek retry, sonra durur");
+    }
+    // Başlıksız 429 tek denemede düzelirse başarı (mevcut davranış korunur).
+    {
+        let n = 0;
+        const fetch = async () => { n++; return n === 1 ? errRes(429, "busy") : okRes(); };
+        const { res, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([res && res.model, n, sleeps.length], ["main", 2, 1], "başlıksız 429: tek retry ile success");
+    }
+    // hard_error (x-should-retry: false): aynı basamakta retry yok, bekleme yok, yedeğe geçiş; tek basamakta config.
+    {
+        const calls = [];
+        const fetch = async (_u, init) => {
+            const m = JSON.parse(init.body).model; calls.push(m);
+            return m === "main" ? errRes(429, "nope", { "x-should-retry": "false" }) : okRes();
+        };
+        const { res, sleeps } = await run(fetch, { fallbackModels: ["busy"], maxRetries: 4 });
+        eq([res && res.model, calls, sleeps], ["busy", ["main", "busy"], []], "hard_error: beklemeden yedeğe");
+        const one = await run(async () => errRes(429, "nope", { "x-should-retry": "false" }), { fallbackModels: [], maxRetries: 4 });
+        eq([one.err && one.err.kind, one.sleeps], ["config", []], "hard_error tek basamak: config, bekleme yok");
+    }
+    // Geri kalan değişmedi: 503 transient hâlâ üstel beklemeyle sınırlı sayıda denenir.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(503, "overloaded"); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 1 });
+        eq([n, sleeps, err && err.kind], [2, [100], "transient"], "503 transient: mevcut retry aynen");
+    }
+});

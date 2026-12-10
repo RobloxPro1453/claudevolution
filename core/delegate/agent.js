@@ -17,6 +17,7 @@ import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
 import { repoMap } from "./repomap.js";
 import { spentToday, spentTotal, stateDirOf } from "./ledger.js";
 import { launchTarget } from "../lib/process.js";
+import { KINDS as FLEET_KINDS, classify429 } from "../fleet/quota-pool.js";
 
 // The code map for read-only passes (repomap.js); empty when the project has none or it cannot be built.
 const mapBlock = (cfg, deps = {}) => {
@@ -487,6 +488,27 @@ export function retryAfterMs(headerValue, text = "") {
     return Math.min(60000, Math.round(s * 1000));
 }
 
+// Response headers as a plain map for the fleet 429 classifier: a real Headers
+// (entries) or a plain object passes through; a get()-only header set is probed
+// for the names the fleet classifier reads (quota rejection, codex use, no-retry).
+function responseHeaders(res) {
+    const h = res && res.headers;
+    if (!h) return {};
+    const out = {};
+    if (typeof h.entries === "function" && typeof h.get === "function") {
+        try { for (const [k, v] of h.entries()) out[String(k).toLowerCase()] = String(v); } catch (_) { /* fall through */ }
+        if (Object.keys(out).length) return out;
+    }
+    if (typeof h === "object") for (const [k, v] of Object.entries(h)) if (typeof v !== "function") out[String(k).toLowerCase()] = String(v);
+    if (typeof h.get === "function") {
+        for (const name of ["retry-after", "x-should-retry", "anthropic-ratelimit-unified-5h-status", "anthropic-ratelimit-unified-7d-status", "anthropic-ratelimit-unified-7d_oi-status", "anthropic-ratelimit-requests-remaining", "x-codex-primary-used-percent", "x-codex-secondary-used-percent"]) {
+            if (name in out) continue;
+            try { const v = h.get(name); if (v != null) out[name] = String(v); } catch (_) { /* ignore */ }
+        }
+    }
+    return out;
+}
+
 // The request that goes out must be one the API accepts, whatever the stored history holds
 // (DeepSeek thinking mode, ERRATA E15; OMK openai-completions.ts requiresReasoningContentOnAssistantMessages;
 // craft-anything pitfall "A stopped tool call broke the next request"):
@@ -564,16 +586,33 @@ export async function chat(cfg, messages, key, toolList, fetchImplOrOpts = fetch
             if (!res.ok) {
                 let errText = "";
                 try { errText = (await res.text()).slice(0, 300); } catch (_) { /* ignore */ }
-                const kind = classifyFailure(res.status, errText);
+                let kind = classifyFailure(res.status, errText);
+                // Fleet 429 bridge (M3): only a 429 this path would otherwise retry as "rate" is refined by
+                // the fleet classifier (quota-pool classify429, headers + body). Its billing/auth/unavailable
+                // 429s already fail over above with no wait and keep that behaviour; every non-429 status is
+                // untouched. quota_exhausted (5h/7d bucket rejected, codex at 100%, quota body) joins billing:
+                // waiting on the same rung cannot refill the bucket, so it fails over at once and no retry
+                // burns quota. hard_error (x-should-retry: false, request-error body) is never retried either.
+                // rate_limit keeps the bounded retry below (Retry-After honoured); a bare 429 (retryable)
+                // gets the fleet's single safe retry only.
+                let fleetKind = null, fleetHeaders = null;
+                if (res.status === 429 && kind === "rate") {
+                    fleetHeaders = responseHeaders(res);
+                    fleetKind = classify429({ status: res.status, headers: fleetHeaders, body: errText });
+                    if (fleetKind === FLEET_KINDS.QUOTA_EXHAUSTED) kind = "billing";
+                    else if (fleetKind === FLEET_KINDS.HARD_ERROR) kind = "config";
+                }
                 lastErr = `HTTP ${res.status}${errText ? ": " + errText : ""}`;
                 lastKind = kind;
                 if (kind === "billing" || kind === "auth" || kind === "unavailable") {
                     if (dead) dead.add(rungId);
                     break; // waiting cannot help this rung: fail over at once, with no wait (OMK spec 090)
                 }
+                if (fleetKind === FLEET_KINDS.HARD_ERROR) break; // a bad request, not a dead rung: next rung at once, no wait, rung not marked dead
                 if (kind === "rate" || kind === "transient") {
-                    if (attempt < maxRetries) {
-                        const hint = kind === "rate" ? retryAfterMs(res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null, errText) : null;
+                    const cap = fleetKind === FLEET_KINDS.RETRYABLE ? Math.min(maxRetries, 1) : maxRetries;
+                    if (attempt < cap) {
+                        const hint = kind === "rate" ? retryAfterMs((fleetHeaders && fleetHeaders["retry-after"]) ?? (res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null), errText) : null;
                         await sleepFn(hint ?? backoffDelay(attempt, baseMs, maxMs, rand));
                         continue;
                     }
