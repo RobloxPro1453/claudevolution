@@ -344,9 +344,116 @@ function prepareExecWorktree(root, branch, cfg, opts) {
     };
 }
 
+// --- Cross-family review (MOTOR v2 §2 M2 / §3 C2): the reviewer must not be the writer's family.
+// Parameters (existing config fields only; no new registry or file is consulted):
+//   cfg.delegate.crossFamilyVerify  boolean; unset/false = legacy behaviour (same family may review)
+//   cfg.delegate.verifyProvider     delegate.providers key the reviewer runs on (unset = cfg.delegate.provider, as before)
+//   opts.crossFamilyVerify / opts.verifyProvider take precedence when set; opts.coderProvider / opts.coderFamily /
+//   opts.verifyFamily let a programmatic caller state the writer/verifier out-of-band (e.g. the writer was the
+//   main model, not an API provider) instead of the cfg defaults below.
+// Family resolution follows core/fleet/master-brain.js familyOf (family > provider > modelFamily > vendor on the
+// provider spec), then a known model vendor prefix (gpt- -> openai, claude- -> anthropic, ...), then the
+// providers-map key. The writer is cfg.delegate.provider unless overridden: agent.runTask codes with provider(cfg).
+// Fail-closed when required: a same-family reviewer, an unresolvable family, or an explicit verifyProvider with
+// no providers entry is a blocker BEFORE any model call — independence that cannot be proven is not independence,
+// the same stance as the receipt checks in verifyTask. A reply naming its actual provider/model (the real chat()
+// returns both) is re-checked after the call, so a failover-ladder rung in the coder's family still fails.
+const MODEL_FAMILY_PREFIXES = [
+    [/^(?:gpt-|chatgpt|o[1345](?:[-_]|$))/i, "openai"],
+    [/^claude[-_]/i, "anthropic"],
+    [/^gemini[-_]/i, "google"],
+    [/^deepseek[-_]/i, "deepseek"],
+    [/^qwen/i, "alibaba"],
+    [/^llama[-_]/i, "meta"],
+    [/^(?:mistral|codestral|mixtral)/i, "mistral"]
+];
+const normFamily = (v) => {
+    const s = String(v == null ? "" : v).trim().toLowerCase();
+    return s || null;
+};
+function modelKnownFamily(model) {
+    const m = String(model || "").trim();
+    if (!m) return null;
+    if (m.includes("/")) {
+        const org = normFamily(m.split("/")[0]);
+        if (org) return org;
+    }
+    for (const [re, fam] of MODEL_FAMILY_PREFIXES) if (re.test(m)) return fam;
+    return null;
+}
+// Family of a providers-map entry (or a chat() reply's provider/model): explicit spec fields first
+// (master-brain order), then a known model vendor, then the provider name, then the model id's first token.
+export function familyOfEngine(name, spec) {
+    const sp = spec && typeof spec === "object" ? spec : {};
+    for (const v of [sp.family, sp.provider, sp.modelFamily, sp.vendor]) {
+        const f = normFamily(v);
+        if (f) return f;
+    }
+    const byModel = modelKnownFamily(sp.model);
+    if (byModel) return byModel;
+    const byName = normFamily(name);
+    if (byName) return byName;
+    return normFamily(String(sp.model || "").trim().split(/[-_./]/)[0]) || null;
+}
+export function resolveCrossFamily(cfg, opts = {}) {
+    const d = (cfg && cfg.delegate) || {};
+    const providers = d.providers && typeof d.providers === "object" ? d.providers : {};
+    const coderProvider = opts.coderProvider || opts.writerProvider || d.provider || null;
+    const verifyProvider = opts.verifyProvider || d.verifyProvider || d.provider || null;
+    const verifyExplicit = Boolean(opts.verifyProvider || d.verifyProvider);
+    const coderSpec = coderProvider && providers[coderProvider] ? providers[coderProvider] : null;
+    const verifySpec = verifyProvider && providers[verifyProvider] ? providers[verifyProvider] : null;
+    const coderFamily = normFamily(opts.coderFamily) || familyOfEngine(coderProvider, coderSpec);
+    const verifyFamily = normFamily(opts.verifyFamily) || familyOfEngine(verifyProvider, verifySpec);
+    const required = opts.crossFamilyVerify !== undefined ? opts.crossFamilyVerify === true : d.crossFamilyVerify === true;
+    // An explicitly configured reviewer with no providers entry cannot be routed (or proven cross-family):
+    // a config error, never a silent fall back to the coder's own provider. Injected fake chats (tests) skip this.
+    const missingVerifyProvider = verifyExplicit && Boolean(verifyProvider) && !verifySpec && !opts.chat;
+    const sameFamily = Boolean(coderFamily && verifyFamily && coderFamily === verifyFamily);
+    const unknown = !coderFamily || !verifyFamily;
+    return {
+        required, coderProvider, coderFamily, verifyProvider, verifyFamily,
+        sameFamily, unknown, missingVerifyProvider,
+        violation: Boolean(missingVerifyProvider || (required && (sameFamily || unknown))),
+        actualFamily: null
+    };
+}
+
 // Multi-perspective adversarial LLM rubric review (security, correctness, scope) with XML isolation & JSON extraction.
 export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {}) {
-    const p = provider(cfg) || {};
+    const xf = resolveCrossFamily(cfg, opts);
+    const xfFinding = (evidence, description) => ({
+        category: "cross_family_verify",
+        perspective: "correctness",
+        severity: "major",
+        blocker: true,
+        protects: "Cross-family independent review (never same-family self-grade)",
+        evidence,
+        description
+    });
+    const xfFail = (finding) => ({ ok: false, verdict: "FAIL", perspectives: { security: "FAIL", correctness: "FAIL", scope: "FAIL" }, findings: [finding], crossFamily: xf });
+    if (xf.missingVerifyProvider) {
+        xf.violation = true;
+        return xfFail(xfFinding(
+            `verifyProvider "${xf.verifyProvider}" is not in delegate.providers`,
+            `Cross-family review is configured for provider "${xf.verifyProvider}" but it has no delegate.providers entry; refusing to review`
+        ));
+    }
+    if (xf.required && (xf.sameFamily || xf.unknown)) {
+        xf.violation = true;
+        return xfFail(xfFinding(
+            `coder provider "${xf.coderProvider || "?"}" (family ${xf.coderFamily || "unknown"}) vs reviewer provider "${xf.verifyProvider || "?"}" (family ${xf.verifyFamily || "unknown"})`,
+            xf.sameFamily
+                ? `Cross-family review required, but the reviewer is the same family (${xf.verifyFamily}) as the coding provider; set delegate.verifyProvider to a different-family provider`
+                : `Cross-family review required, but a family could not be resolved from the existing provider/model fields (coder family ${xf.coderFamily || "unknown"}, reviewer family ${xf.verifyFamily || "unknown"}); set an explicit family on the provider specs or pass opts.coderFamily/opts.verifyFamily`
+        ));
+    }
+    // Route the review call to the configured verifier provider: chat()'s failover ladder starts at
+    // cfg.delegate.provider, so the effective cfg for this call (and only this call) points at verifyProvider.
+    const d = (cfg && cfg.delegate) || {};
+    const effCfg = xf.verifyProvider && xf.verifyProvider !== d.provider ? { ...cfg, delegate: { ...d, provider: xf.verifyProvider } } : cfg;
+    let p = {};
+    try { p = provider(effCfg) || {}; } catch (_) { p = {}; }
     const chatFn = opts.chat || chat;
     const key = opts.key || (p.keyEnv && process.env[p.keyEnv]) || (opts.chat ? "offline-review-key" : "");
     if (!key) {
@@ -359,7 +466,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
             evidence: `${p.keyEnv || "API key"} is not set`,
             description: `Cannot run --review without ${p.keyEnv || "API key"}`
         };
-        return { ok: false, verdict: "FAIL", perspectives: { security: "FAIL", correctness: "FAIL", scope: "FAIL" }, findings: [finding] };
+        return { ok: false, verdict: "FAIL", perspectives: { security: "FAIL", correctness: "FAIL", scope: "FAIL" }, findings: [finding], crossFamily: xf };
     }
 
     const rawDiff = String(diffText || "");
@@ -394,7 +501,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
 
     let reply;
     try {
-        reply = await chatFn(cfg, messages, key, [], opts.chatOpts || {});
+        reply = await chatFn(effCfg, messages, key, [], opts.chatOpts || {});
     } catch (e) {
         const finding = {
             category: "review_error",
@@ -453,6 +560,20 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
         };
     });
 
+    // The ladder may have fallen over to a coder-family rung even when the intended reviewer was
+    // cross-family: the real chat() names the rung it actually used, so check that, not the intention.
+    if (xf.required && reply && typeof reply === "object" && (typeof reply.provider === "string" || typeof reply.model === "string")) {
+        const providers = (cfg.delegate && cfg.delegate.providers) || {};
+        const actualSpec = reply.provider && providers[reply.provider] ? providers[reply.provider] : { provider: reply.provider, model: reply.model };
+        xf.actualFamily = familyOfEngine(reply.provider, actualSpec);
+        if (!xf.actualFamily || !xf.coderFamily || xf.actualFamily === xf.coderFamily) {
+            findings.push(xfFinding(
+                `review actually ran on provider "${reply.provider || "?"}" model "${reply.model || "?"}" (family ${xf.actualFamily || "unknown"}), coder family ${xf.coderFamily || "unknown"}`,
+                `Cross-family review required, but the review call landed on the coder's family (failover ladder); refusing the review result`
+            ));
+        }
+    }
+
     const rawVerdict = String(parsed.verdict || "").toUpperCase();
     const anyLensFail = Object.values(perspectives).some((v) => v === "FAIL");
     const anyBlocker = findings.some((f) => f.blocker === true);
@@ -469,7 +590,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
         });
     }
     const verdict = failed ? "FAIL" : "PASS";
-    return { ok: verdict === "PASS", verdict, perspectives, findings };
+    return { ok: verdict === "PASS", verdict, perspectives, findings, crossFamily: xf };
 }
 
 // Independently verify a task branch using the adversarial binary rubric (PASS | FAIL).
@@ -488,8 +609,11 @@ export async function verifyTask(root, taskId, opts = {}) {
         build: { ok: true, skipped: true, code: 0 },
         test: { ok: true, skipped: true, code: 0 },
         review: { ok: true, skipped: !opts.review, verdict: null, perspectives: null, findingsCount: 0 },
+        crossFamily: { ok: true, skipped: !opts.review, required: false, coderProvider: null, coderFamily: null, verifyProvider: null, verifyFamily: null, actualFamily: null },
         receipt: { present: false, fresh: false, treeSha: null }
     };
+    const xf0 = resolveCrossFamily(cfg, opts);
+    checks.crossFamily = { ...checks.crossFamily, required: xf0.required, coderProvider: xf0.coderProvider, coderFamily: xf0.coderFamily, verifyProvider: xf0.verifyProvider, verifyFamily: xf0.verifyFamily };
 
     const brOk = git(["rev-parse", "--verify", branch], root);
     if (!brOk.ok) {
@@ -797,6 +921,19 @@ export async function verifyTask(root, taskId, opts = {}) {
             perspectives: rev.perspectives || null,
             findingsCount: rev.findings.length
         };
+        if (rev.crossFamily) {
+            checks.crossFamily = {
+                ...checks.crossFamily,
+                skipped: false,
+                ok: !rev.crossFamily.violation && !rev.findings.some((f) => f.category === "cross_family_verify"),
+                required: rev.crossFamily.required,
+                coderProvider: rev.crossFamily.coderProvider,
+                coderFamily: rev.crossFamily.coderFamily,
+                verifyProvider: rev.crossFamily.verifyProvider,
+                verifyFamily: rev.crossFamily.verifyFamily,
+                actualFamily: rev.crossFamily.actualFamily || null
+            };
+        }
         findings.push(...rev.findings);
     }
 
