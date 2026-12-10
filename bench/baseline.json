@@ -1,11 +1,11 @@
 {
-  "version": "1.0.37",
+  "version": "1.0.38",
   "date": "2026-12-10",
   "A": {
     "passed": 376,
     "total": 376,
     "ok": true,
-    "seconds": 322.3
+    "seconds": 331.6
   },
   "B": {
     "passed": 20,
