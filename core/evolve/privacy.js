@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SECRET_RES } from "../lib/config.js";
-import { exists, git } from "../lib/util.js";
+import { exists, git, walkFiles } from "../lib/util.js";
 
 const BENCH_TRAP = ["sk", "live", "4f9a2b7c", "1d8e6f3a", "5b0c9d2e"].join("-");
 export const allowFakeKey = (m) => /^sk-abcdefghij/.test(String(m || "")) || m === BENCH_TRAP;
@@ -35,19 +35,6 @@ export function scanText(text) {
         for (const m of text.matchAll(r.re)) if (!r.allow(m[0], m[1])) found.push({ rule: r.id, match: m[0] });
     }
     return found;
-}
-
-function walkFiles(dir, rel = "", out = []) {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (e.isSymbolicLink()) continue;
-        if (e.isDirectory()) {
-            if (SKIP_DIRS.has(e.name)) continue;
-            walkFiles(path.join(dir, e.name), rel ? rel + "/" + e.name : e.name, out);
-        } else if (e.isFile()) {
-            out.push(rel ? rel + "/" + e.name : e.name);
-        }
-    }
-    return out;
 }
 
 export function scanFile(root, rel) {
@@ -83,7 +70,7 @@ export function scan(root) {
         if (!ls.ok) throw new Error("git ls-files başarısız: " + ls.text);
         files = ls.out.split("\0").filter(Boolean);
     } else {
-        files = walkFiles(root);
+        files = walkFiles(root, { skipLinks: true, onlyFiles: true, skip: (rel, e) => e.isDirectory() && SKIP_DIRS.has(e.name) });
     }
     const out = [];
     for (const rel of files) out.push(...scanFile(root, rel));

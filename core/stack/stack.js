@@ -4,7 +4,7 @@
 // filled in. Copying never overwrites a file that is already there.
 import fs from "node:fs";
 import path from "node:path";
-import { exists, isWindows, readJson, readText, writeJson, writeText } from "../lib/util.js";
+import { exists, isWindows, readJson, readText, walkFiles, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, PKG_ROOT } from "../lib/config.js";
 
 export const STACKS_FILE = path.join(PKG_ROOT, "templates", "stacks.json");
@@ -27,15 +27,6 @@ export function suggest(request) {
 
 export const crateName = (name) => String(name || "app").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^(\d)/, "app-$1") || "app";
 
-function walk(dir, rel = "") {
-    const out = [];
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const r = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isDirectory()) out.push(...walk(path.join(dir, e.name), r)); else out.push(r);
-    }
-    return out;
-}
-
 // Copies the skeleton of `stack` into `dest`; returns { created, kept, crate, filled }. Existing files are
 // never replaced. Afterwards the catalogue's build/test/deliverable/check fields are written into an existing
 // .evrim/config.json — only where they are empty (the owner's values stay; same pattern as intent --apply).
@@ -44,7 +35,7 @@ export function scaffold(stack, dest, { name = path.basename(dest), title = name
     if (!exists(src)) throw new Error(`şablon yok: ${stack} (var olanlar: ${catalogue().filter((s) => s.template).map((s) => s.id).join(", ")})`);
     const vars = { crate: crateName(name).replace(/-/g, "_"), title: String(title) };
     const created = [], kept = [];
-    for (const rel of walk(src)) {
+    for (const rel of walkFiles(src)) {
         const to = path.join(dest, rel);
         if (exists(to)) { kept.push(rel); continue; }
         // Binary files (icons, fonts) are copied byte for byte: a UTF-8 read/write round trip corrupts them.

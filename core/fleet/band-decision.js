@@ -7,6 +7,7 @@
 // Ağırlıklar sabittir ve README'de belgelenir: zekâ en yüksek, sonra geçmiş
 // verim, sonra kota sağlığı, en son sıcak bağlam. Ağırlıkların toplamı 1 olmak
 // zorunda değil; skor toplam ağırlığa bölünerek normalize edilir.
+import { clamp } from "../lib/util.js";
 
 export const WEIGHTS = Object.freeze({
     intelligence: 0.45, // zekâ: en yüksek ağırlık
@@ -21,7 +22,6 @@ export const SIGNAL_KEYS = Object.freeze(Object.keys(WEIGHTS));
 // Sınır dışlayıcıdır (`usedPct < 85` uygun), böylece tam %85 devreder.
 export const HANDOFF_THRESHOLD = 85;
 
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, digits = 4) => {
     const m = 10 ** digits;
     return Math.round((v + Number.EPSILON) * m) / m;

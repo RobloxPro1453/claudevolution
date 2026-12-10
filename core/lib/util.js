@@ -27,6 +27,31 @@ export const slash = (p) => String(p).replace(/\\/g, "/");
 
 export function exists(p) { try { fs.statSync(p); return true; } catch (_) { return false; } }
 export function readText(p, fallback = null) { try { return fs.readFileSync(p, "utf8"); } catch (e) { if (fallback !== null) return fallback; throw e; } }
+
+// Bound v to [lo, hi] (the one clamp; a 0-1 caller passes clamp(x, 0, 1)).
+export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// Recursive file listing in readdir order (never sorted here): the one implementation behind the former
+// per-module walk copies. Defaults reproduce those copies exactly: relative "/" paths, hidden and
+// symlink entries kept as files, an unreadable directory throws. Options: rel/out carry the recursion;
+// skip(rel, entry, full) prunes an entry before anything else; absolute returns full paths instead;
+// tolerant swallows a failed readdir (returns what is already collected); skipLinks drops symlinks;
+// onlyFiles drops non-file entries; limit stops once out reaches it, checked after each kept entry.
+export function walkFiles(dir, { rel = "", out = [], skip = null, absolute = false, tolerant = false, skipLinks = false, onlyFiles = false, limit = Infinity } = {}) {
+    let es;
+    if (tolerant) { try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return out; } }
+    else es = fs.readdirSync(dir, { withFileTypes: true });
+    for (const e of es) {
+        const r = rel ? rel + "/" + e.name : e.name;
+        const full = path.join(dir, e.name);
+        if (skip && skip(r, e, full)) continue;
+        if (skipLinks && e.isSymbolicLink()) continue;
+        if (e.isDirectory()) walkFiles(full, { rel: r, out, skip, absolute, tolerant, skipLinks, onlyFiles, limit });
+        else if (!onlyFiles || e.isFile()) out.push(absolute ? full : r);
+        if (out.length >= limit) return out;
+    }
+    return out;
+}
 // The one atomic writer (adapted from craft-anything platform/fs.rs, craft-libs craft-atomic and OMK
 // atomic-session-file.ts; MIT/Apache-2.0, see THIRD_PARTY_NOTICES.md). A reader sees the whole old or the
 // whole new file, never a cut one: a unique temp file beside the target (exclusive create, so two writers
