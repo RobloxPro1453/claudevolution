@@ -100,7 +100,11 @@ export function runnerSummary(turns) {
 
 // One epoch when the conversation passes budgetTokens: trim, then summarise the oldest turns if still above
 // 70% of the budget. Mutates messages; returns { changed, trimmed, summarised, before, after }.
-export function compact(messages, { budgetTokens = 64000, head = 2 } = {}) {
+// When a ctx is handed in ({ ctx } in the options, or as a third argument), the number of epochs that
+// actually ran is counted on it as ctx.epochs; trimOld itself is unchanged.
+export function compact(messages, { budgetTokens = 64000, head = 2, ctx = null } = {}, ctxArg = null) {
+    const target = ctxArg || ctx;
+    if (target && !(target.epochs >= 0)) target.epochs = 0;
     const before = estimateTokens(messages);
     if (!budgetTokens || before <= budgetTokens) return { changed: false, trimmed: 0, summarised: 0, before, after: before };
     const trimmed = trimOld(messages, KEEP_RECENT, head);
@@ -113,5 +117,7 @@ export function compact(messages, { budgetTokens = 64000, head = 2 } = {}) {
             summarised = old.length;
         }
     }
-    return { changed: trimmed > 0 || summarised > 0, trimmed, summarised, before, after: estimateTokens(messages) };
+    const changed = trimmed > 0 || summarised > 0;
+    if (changed && target) target.epochs += 1;
+    return { changed, trimmed, summarised, before, after: estimateTokens(messages) };
 }

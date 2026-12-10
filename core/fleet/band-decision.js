@@ -1,7 +1,8 @@
 // Başmimar skoru: dört 0-100 sinyal tek bir 0-100 puana iner. Saf: saat, ağ ve
 // hesap nesnesi okumaz; aynı sinyal aynı puanı verir. `chooseMaster` en yüksek
 // puanlı motoru seçer, ama kotası %85'i geçmiş bir motoru devretmez: sıradaki
-// uygun motor bayrağı alır (sıfır kayıplı devir).
+// uygun motor bayrağı alır (sıfır kayıplı devir). Hepsi doluysa en az dolu
+// seçilir ve `exhausted: true` döner; uygun varsa `exhausted: false`.
 //
 // Ağırlıklar sabittir ve README'de belgelenir: zekâ en yüksek, sonra geçmiş
 // verim, sonra kota sağlığı, en son sıcak bağlam. Ağırlıkların toplamı 1 olmak
@@ -76,9 +77,19 @@ function compareRanked(a, b) {
     return a.index - b.index;
 }
 
+// Skor azalan sıralamada hepsi doluysa en az dolu öne geçer: kota ↑, skor ↓, kimlik ↑.
+function compareExhausted(a, b) {
+    const qa = a.quotaUsedPct == null ? Infinity : a.quotaUsedPct;
+    const qb = b.quotaUsedPct == null ? Infinity : b.quotaUsedPct;
+    if (qa !== qb) return qa - qb;
+    return compareRanked(a, b);
+}
+
 // En iyi motoru seç. Dönen nesne:
-// { master, score, engine, handoff, reason, threshold, ranked }
+// { master, score, engine, handoff, reason, threshold, exhausted, ranked }
 // `handoff` yalnız genel en iyi motor kotası yüzünden atlandığında true olur.
+// `exhausted` hiçbir motor eşiğin altında değilse true'dur (hepsi dolu);
+// bu durumda en yüksek skorlu değil en az dolu motor seçilir.
 export function chooseMaster(engines, opts = {}) {
     const o = opts && typeof opts === "object" ? opts : {};
     const rawThreshold = Number(o.handoffThreshold ?? o.threshold ?? HANDOFF_THRESHOLD);
@@ -97,14 +108,17 @@ export function chooseMaster(engines, opts = {}) {
         .sort(compareRanked);
 
     if (ranked.length === 0) {
-        return { master: null, score: 0, engine: null, handoff: false, reason: "empty", threshold, ranked: [] };
+        return { master: null, score: 0, engine: null, handoff: false, reason: "empty", threshold, exhausted: false, ranked: [] };
     }
 
     const top = ranked[0];
     const eligible = ranked.filter((r) => r.quotaUsedPct == null || r.quotaUsedPct < threshold);
-    const pick = eligible[0] || top;
+    const exhausted = eligible.length === 0;
+    // Hepsi doluysa kilitlenmeyi önlemek için en az dolu seçilir (skor değil):
+    // kalan tek nefes en boş motordadır, en parlak ama tıkanmışta değil.
+    const pick = exhausted ? [...ranked].sort(compareExhausted)[0] : eligible[0];
     const handoff = pick !== top;
-    const reason = eligible.length === 0 ? "all-exhausted" : handoff ? "quota-handoff" : "top";
+    const reason = exhausted ? "all-exhausted" : handoff ? "quota-handoff" : "top";
 
     return {
         master: pick.id,
@@ -113,6 +127,7 @@ export function chooseMaster(engines, opts = {}) {
         handoff,
         reason,
         threshold,
+        exhausted,
         ranked: ranked.map(({ index, ...rest }) => rest),
     };
 }

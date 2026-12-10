@@ -158,6 +158,47 @@ test("token: API bakiyesi biterse şerit devreder, choose ana modele geçer, api
     eq(choose.choose(cfg, env).mode, "api");
 });
 
+test("token: seen ctx üzerinde taşınır; fix turu dosyayı yeniden okumadan düzenler, sha koruması sürer", async () => {
+    const cfg = gitProject("seencarry");
+    // Lane worktrees live OUTSIDE the sandbox by default (~/cv-calisma/<project>): a fixed project
+    // name would collide with leftovers of earlier runs. Keep this test's lanes inside its sandbox.
+    cfg.delegate = { ...cfg.delegate, worktreeRoot: "../" + path.basename(cfg.root) + "-lanes" };
+    writeText(path.join(cfg.root, "docs/tasks/T-001.md"), "# T-001\n\nBudget: $0.50\nSteps: 20\n");
+    const ctx = await agent.newCtx(cfg, 1, () => {});
+    await agent.ensureLane(ctx);
+    await agent.syncForTask(ctx, "T-001");
+    const scripted = (calls, counter) => {
+        let i = 0;
+        return async () => {
+            const c = calls[Math.min(i++, calls.length - 1)];
+            if (counter && c[0] === "read_file") counter.reads++;
+            return { message: { content: "", tool_calls: [{ id: "c" + i, function: { name: c[0], arguments: JSON.stringify(c[1]) } }] }, cost: 0.01, tokens: { hit: 0, miss: 0, out: 0 } };
+        };
+    };
+    const first = await agent.runTask(ctx, "T-001", null, { key: "test", chat: scripted([
+        ["read_file", { path: "src/app.js" }],
+        ["edit_file", { path: "src/app.js", old_text: "export const name", new_text: "export const appName" }],
+        ["finish", { status: "blocked", report: "pass 1" }]
+    ]) });
+    eq(first.status, "blocked", "birinci tur blocked biter");
+    ok(ctx.seenFiles instanceof Map && ctx.seenFiles.has("src/app.js"), "okuma ctx.seenFiles'a işlendi");
+    const feedback = path.join(cfg.root, "feedback.md");
+    writeText(feedback, "rename ok; now change add()\n");
+    const counter = { reads: 0 };
+    const second = await agent.runTask(ctx, "T-001", feedback, { key: "test", chat: scripted([
+        ["edit_file", { path: "src/app.js", old_text: "return a + b", new_text: "return a + b + 0" }],
+        ["finish", { status: "blocked", report: "pass 2" }]
+    ], counter) });
+    eq(second.status, "blocked", "ikinci tur blocked biter");
+    eq(counter.reads, 0, "fix turunda yeniden okuma yok");
+    ok(readText(path.join(ctx.wt, "src/app.js")).includes("a + b + 0"), "seen taşıdığı için düzenleme okumadan geçti");
+    // sha koruması gevşemedi: dışarıdan değişen dosya yine bayat sayılır.
+    writeText(path.join(ctx.wt, "src/app.js"), "changed outside\n");
+    let err = null;
+    try { await ctx.kit.tools.edit_file.run({ path: "src/app.js", old_text: "changed", new_text: "x" }); } catch (e) { err = e; }
+    ok(err && /changed since you last read/.test(err.message), "dışarıdan değişen dosya hâlâ reddedilmeli: " + (err && err.message));
+});
+
 test("token: kod haritası, cycle diyeti için yeni ayarlar ve M2 göçü (contextBudget/effort eski projeye eklenir)", () => {
     eq(symbolsOf("a.rs", "pub fn open() {}\nstruct Doc;\nimpl Doc {}\n"), ["open", "Doc"]);
     eq(symbolsOf("a.py", "def run():\nclass X:\n"), ["run", "X"]);
