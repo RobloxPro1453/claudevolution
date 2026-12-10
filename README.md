@@ -129,8 +129,10 @@ cv delegate which|brief|batch|status|stop|fix|verify|train|note|api-ok|map|ask|s
 cv watch | telegram           canlı STATUS.md (neden bekliyor); bitince tek haber + yetkili uzaktan kumanda
 cv round start|end|show       tur ölçümü (.evrim/metrics.jsonl)
 cv lesson "<ders>" [--evrensel] [--hata]        ders yaz (evrensel: hemen pakete)
+cv statement add|list|supersede  sahip beyanları defteri (kalıcı kararlar tek metin üzerinden)
+cv skills find|list|lint       beceri kaydı: ara, listele, yapı denetimi (--json)
 cv distill [--mark]           damıtma girdisi;  cv evolve evrim/<ad>  pakete ölçülü değişiklik
-cv bench [--live] | compare   paketi ölç (A testler + B kaos; C ücretli); iki sürümü 0 tokenla kıyasla
+cv bench [--live]              paketi ölç (A testler + B kaos; C ücretli); sürüm kıyası compare alt-komutuyla
 cv probe | ref                çalışan uygulamayı yokla; referansla karşılaştır, referans lisansı (uyarla / clean-room)
 ```
 

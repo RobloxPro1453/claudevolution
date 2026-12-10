@@ -16,14 +16,16 @@ Bu sayfa paketin **bitmiş** hâlini tanımlar. v1.0'da konan donma kuralı hâl
 
 | Parça | Komut / yer | Ne işe yarar |
 |---|---|---|
-| Kurulum | `cv init`, `cv adopt`, `cv update` | Yeni projeye iskelet; var olan düzeni göç ettirme; paket sürümünü projeye uygulama |
-| Denetim | `cv doctor`, `cv status` | Gözetimsiz çalışma önkoşulları; tur, kota, hafıza özeti |
-| İş dağıtımı | `cv delegate …`, `which`, `brief` | Ucuz API modeli (anahtar varsa), yoksa ana model kendisi (isteğe bağlı Claude subagent); aynı kurallar, aynı gizli denetim |
-| Otonomi | `cv cycle`, `cv gate`, `cv lock`, `cv recover`, `otonom` becerisi | Limit kapıları, kilit, kurtarma, sade hafıza (DERSLER, GUNLUK, HATALAR, OZET, SORULAR, NOTLAR) |
+| Kurulum | `cv setup`, `cv init`, `cv adopt`, `cv update` | Yeni projeye iskelet; var olan düzeni göç ettirme; paket sürümünü projeye uygulama |
+| Denetim | `cv doctor`, `cv status`, `cv usage` | Gözetimsiz çalışma önkoşulları; tur, kota, hafıza özeti; kullanım ve bütçe |
+| İş dağıtımı | `cv delegate …`, `which`, `brief`, `cv council` | Ucuz API modeli (anahtar varsa), yoksa ana model kendisi (isteğe bağlı Claude subagent); aynı kurallar, aynı gizli denetim; plan/kota duyarlı mimari meclis |
+| Niyet ve ürün | `cv intent`, `cv stack`, `cv check` | Alt-metin motoru; masaüstü yığını ve iskeleti; uygulama denetimi (derle, pencere, self-test) |
+| Otonomi | `cv cycle`, `cv gate`, `cv lock`, `cv recover`, `cv guard`, `cv tune`, `otonom` becerisi | Limit kapıları, kilit, kurtarma, kota bekçisi kancası, öz-ayar (sinyal → sınırlı deneme), sade hafıza (DERSLER, GUNLUK, HATALAR, OZET, SORULAR, NOTLAR) |
 | Ölçüm | `cv round`, `cv bench` | Tur ölçüsü (saha); paket ölçümü: A testler + B kaos senaryoları (`bench/chaos/`, 0 token), C canlı (yalnız `--live`, tavanlı) — sayılar yukarıdaki tek-kaynak tablosunda, burada tekrarlanmaz |
-| Evrim | `cv distill`, `damit` becerisi, `cv evolve` | Yerel ders projede kalır; genel ders `evrim/<ad>` dalından ölçülerek pakete girer ve GitHub'a push edilir |
+| Evrim | `cv distill`, `damit` becerisi, `cv evolve`, `cv lesson`, `cv statement` | Yerel ders projede kalır; genel ders `evrim/<ad>` dalından ölçülerek pakete girer ve GitHub'a push edilir; sahip beyanları defteri |
+| Bildirim | `cv telegram`, `cv watch` | Bitince tek haber ve uzaktan kumanda; durum izleme |
 | Yardımcı | `cv probe`, `cv ref` | Uygulamayı yoklama, referansla yan yana karşılaştırma |
-| Beceriler | `durum`, `calis`, `otonom`, `damit`, `cv-init` (tr + en) | Claude'un oturumda izlediği yol |
+| Beceriler | `durum`, `calis`, `otonom`, `damit`, `cv-init` (tr + en), `cv skills` | Claude'un oturumda izlediği yol; beceri kaydı ara/listelenir ve yapısı denetlenir |
 
 ## Değişiklik kuralı
 
