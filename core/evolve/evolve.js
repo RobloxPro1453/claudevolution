@@ -1,7 +1,8 @@
 // Universal evolution: a candidate change on branch evrim/<ad> enters the package only if it measures
 // at least as well as the baseline. Flow (docs/STANDARD.md):
 //   clean main → candidate must not touch bench/ (Goodhart) → measure the candidate's own code in a temp
-//   worktree with the trusted runner from root (tiers A+B, C with --live) → hard gates + baseline comparison → privacy scan →
+//   worktree with the trusted runner from root (tiers A+B, C with --live) → Tier A count cross-audit against the candidate's
+//   tests/*.test.js registrations → hard gates + baseline comparison → privacy scan →
 //   merge into main, bump the patch version, evolution/CHANGELOG.md, new baseline → push (no force).
 // A rejected candidate gets one line in evolution/REJECTED.md; main is never left half-changed.
 import fs from "node:fs";
@@ -9,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { appendText, git, readJson, readText, run, today, writeJson, writeText } from "../lib/util.js";
-import { compare } from "../bench/bench.js";
+import { auditTierACount, compare } from "../bench/bench.js";
 import { scan } from "./privacy.js";
 
 const MAIN = "main";
@@ -76,10 +77,13 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cv-evolve-")), wt = path.join(tmp, "aday");
     const add = git(["worktree", "add", "--detach", wt, branch], root);
     if (!add.ok) throw new Error("geçici çalışma ağacı açılamadı: " + add.text);
-    let result, leaks;
+    let result, leaks, audit = null;
     try {
         result = bench(wt, { live, root });
         leaks = scan(wt);
+        // Independent recount from the candidate worktree files (B2): never trust the bench JSON's
+        // own audit/ok alone — the candidate's tests/run.js output is exactly what may be forged.
+        if (result && result.A) audit = auditTierACount(wt, result.A);
     } finally {
         git(["worktree", "remove", "--force", wt], root);
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -87,6 +91,12 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     const baseline = readJson(path.join(root, "bench", "baseline.json"), null);
     if (!baseline) throw new Error("bench/baseline.json yok; önce: cv bench --baseline");
     const cmp = compare(result, baseline);
+    if (audit && !audit.ok) {
+        const gate = `Kat A: çapraz denetim tutarsız (${audit.reason})`;
+        if (!cmp.gates.includes(gate)) cmp.gates.push(gate);
+        cmp.ok = false;
+    }
+    if (audit && audit.ok && !audit.verified) lines.push(`Tier A çapraz denetimi: tam doğrulanamadı (${audit.reason})`);
     for (const g of cmp.gates) lines.push("KAPI ✗ " + g);
     for (const w of cmp.worse) lines.push("kötü   " + w);
     for (const b of cmp.better) lines.push("iyi    " + b);
