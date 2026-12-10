@@ -10,6 +10,9 @@ import path from "node:path";
 import { exists, lines, readText, writeText } from "../lib/util.js";
 
 export const file = (root) => path.join(root, ".evrim", "knowledge.jsonl");
+// Quarantine of lines that do not parse (MOTOR v2 B4), beside the store it came from:
+// .evrim/knowledge.jsonl.corrupt.jsonl, one verbatim broken line per line.
+export const corruptFile = (root) => `${file(root)}.corrupt.jsonl`;
 const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
 const normFact = (t) => String(t || "").replace(/^\s*-\s+/, "").replace(/\s+/g, " ").trim();
 export const idOf = (type, fact) => "k-" + crypto.createHash("sha256").update(canonical({ type, fact: normFact(fact).toLowerCase() })).digest("hex").slice(0, 16);
@@ -26,10 +29,30 @@ export function jaccard(a, b) {
 // Paths a fact names ("core/delegate/agent.js:464", "src/ui.rs").
 export const pathsIn = (t) => [...new Set((String(t).match(/(?:[\w.-]+\/)+[\w.-]+\.\w{1,6}|\b[\w-]+\.(?:rs|js|ts|py|go|json|toml|md|ps1|cs)\b/g) || []).map((p) => p.replace(/:\d+$/, "")))];
 
-export function load(root) {
-    const out = [];
-    for (const l of lines(readText(file(root), ""))) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch (_) { /* a broken line is skipped, never rewritten away */ } }
-    return out;
+// Reading never throws on a broken line (or a missing file): valid entries come back and the broken
+// lines are reported separately, so the next writer can quarantine them instead of rewriting them away.
+function parseKnowledge(root) {
+    const entries = [], corrupt = [];
+    for (const l of lines(readText(file(root), ""))) {
+        if (!l.trim()) continue;
+        try { entries.push(JSON.parse(l)); } catch (_) { corrupt.push(l); }
+    }
+    return { entries, corrupt };
+}
+export function load(root) { return parseKnowledge(root).entries; }
+
+// Writes each broken line verbatim to corruptFile(root), once: dedupe is by the exact raw line,
+// against both the lines already quarantined and repeats inside this batch (first-seen order kept).
+// No broken line (or none new) -> nothing is written. Runs before the main file is overwritten;
+// if it throws, the caller aborts with the main file still untouched.
+function quarantine(root, corrupt) {
+    if (!corrupt.length) return 0;
+    const dest = corruptFile(root), prior = readText(dest, "");
+    const seen = new Set(lines(prior));
+    const fresh = [...new Set(corrupt)].filter((l) => !seen.has(l));
+    if (!fresh.length) return 0;
+    writeText(dest, `${prior && !prior.endsWith("\n") ? prior + "\n" : prior}${fresh.join("\n")}\n`);
+    return fresh.length;
 }
 const serialize = (entries) => entries.map((e) => JSON.stringify(e)).join("\n") + (entries.length ? "\n" : "");
 
@@ -57,7 +80,9 @@ export function merge(existing, incoming, { threshold = 0.8, now = new Date() } 
 }
 
 export function add(root, incoming, opts = {}) {
-    const r = merge(load(root), [].concat(incoming), opts);
+    const { entries, corrupt } = parseKnowledge(root);
+    quarantine(root, corrupt);
+    const r = merge(entries, [].concat(incoming), opts);
     writeText(file(root), serialize(r.entries));
     return r;
 }
@@ -78,7 +103,11 @@ export function fromMemoryFiles(root, autonomyDir = ".evrim/otonom", now = new D
 
 // The knowledge file as the update would write it: existing entries kept, the memory files' lines added.
 export function migratedText(root, autonomyDir, now = new Date()) {
-    const r = merge(load(root), fromMemoryFiles(root, autonomyDir, now), { now });
+    const { entries, corrupt } = parseKnowledge(root);
+    // The returned text replaces knowledge.jsonl when the update is applied, so its broken lines are
+    // quarantined here, in the same step (deduped, so a repeated plan writes nothing new).
+    quarantine(root, corrupt);
+    const r = merge(entries, fromMemoryFiles(root, autonomyDir, now), { now });
     return serialize(r.entries);
 }
 

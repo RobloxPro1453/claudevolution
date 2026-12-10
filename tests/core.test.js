@@ -498,3 +498,47 @@ test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki
     eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
     eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
 });
+
+// ---------------------------------------------------------------- knowledge bozuk satir karantinasi (MOTOR v2 B4)
+test("knowledge (B4): bozuk satır sonraki yazımda bir kez karantinaya düşer, geçerli satır aynen kalır", async () => {
+    const knowledge = await import("../core/autonomy/knowledge.js");
+    const root = tmpDir("kn-corrupt");
+    const now = new Date("2026-12-10T10:00:00Z");
+    const valid = knowledge.makeEntry({ type: "lesson", fact: "geçerli ders satırı aynen kalır", now });
+    writeText(knowledge.file(root), [JSON.stringify(valid), "{ bozuk satır bir", "   ", "{ bozuk satır bir", "düz metin bozuk"].join("\n") + "\n");
+    eq(knowledge.load(root).map((e) => e.id), [valid.id], "bozuk dosyada okuma geçerliyi döner, crash yok");
+    ok(!fs.existsSync(knowledge.corruptFile(root)), "salt okuma karantina yazmaz");
+    const added = knowledge.makeEntry({ type: "lesson", fact: "yeni geçerli ders eklenir", now });
+    knowledge.add(root, [added]);
+    eq(knowledge.load(root).map((e) => e.id), [valid.id, added.id], "geçerli satırlar değişmedi");
+    eq(readText(knowledge.corruptFile(root)).trim().split("\n"), ["{ bozuk satır bir", "düz metin bozuk"], "bozuk satırlar birebir, bir kez, ilk görülen sırada karantinada");
+    // Dosya geri yüklenirse (rollback/yedek) aynı bozuk satır yeniden karantinaya düşmez.
+    writeText(knowledge.file(root), readText(knowledge.file(root)) + "{ bozuk satır bir\n");
+    knowledge.add(root, [knowledge.makeEntry({ type: "lesson", fact: "üçüncü ders sonra eklenir", now })]);
+    eq(readText(knowledge.corruptFile(root)).trim().split("\n"), ["{ bozuk satır bir", "düz metin bozuk"], "aynı satır ikinci kez yazılmaz");
+    eq(knowledge.load(root).length, 3, "geçerli dersler yine aynen duruyor");
+});
+
+test("knowledge (B4): migratedText karantinayı aynı adımda yazar; tamamen bozuk dosya boş döner, temiz yazımda karantina oluşmaz", async () => {
+    const knowledge = await import("../core/autonomy/knowledge.js");
+    const now = new Date("2026-12-10T10:00:00Z");
+    const root = tmpDir("kn-corrupt-migrate");
+    const valid = knowledge.makeEntry({ type: "lesson", fact: "göçte geçerli ders korunur", now });
+    writeText(knowledge.file(root), JSON.stringify(valid) + "\n{ bozuk göç satırı\n");
+    const text = knowledge.migratedText(root, ".evrim/otonom", now);
+    eq(text.trim().split("\n").map((l) => JSON.parse(l).id), [valid.id], "migratedText yalnız geçerliyi taşır");
+    eq(readText(knowledge.corruptFile(root)).trim(), "{ bozuk göç satırı", "göç metni üretilirken karantina yazıldı");
+    eq(knowledge.migratedText(root, ".evrim/otonom", now), text, "tekrarlanan plan aynı metni verir");
+    eq(readText(knowledge.corruptFile(root)).trim(), "{ bozuk göç satırı", "tekrarlanan plan karantinayı çoğaltmaz");
+
+    const bad = tmpDir("kn-corrupt-all");
+    writeText(knowledge.file(bad), "{ tamamen bozuk\n");
+    eq(knowledge.load(bad), [], "tamamen bozuk dosya boş döner, crash yok");
+    knowledge.note(bad, { type: "lesson", fact: "bozuk dosyaya ilk geçerli ders", now });
+    eq(knowledge.load(bad).length, 1, "bozuk dosyaya yazım geçerliyi ekler");
+    eq(readText(knowledge.corruptFile(bad)).trim(), "{ tamamen bozuk");
+
+    const clean = tmpDir("kn-clean");
+    knowledge.note(clean, { type: "lesson", fact: "temiz dosyaya geçerli ders", now });
+    ok(!fs.existsSync(knowledge.corruptFile(clean)), "bozuk satır yoksa karantina dosyası oluşmaz");
+});
