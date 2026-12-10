@@ -19,5 +19,8 @@ claudevolution bazı parçaları izin verici lisanslı açık kaynak projelerden
 | ccusage, M6 | MIT | `core/metrics/blocks.js` blok algoritması, `--token-limit max` tabanı (`calibrate.js`); `core/metrics/usage.js` Codex ve Antigravity okuyucuları (`rust/adapters/{codex,antigravity}`) |
 | consilium + zeroshot, M6 | MIT | "limit reached" döküm izi biçimleri (`core/adapters/claude.rs` sınıflandırıcı, zeroshot bağdaştırıcı testleri) → `LIMIT_HIT_RE`; zeroshot `active_memory` kaynak bekçisi ve tek güçlü eşleşme (`source_guard.rs`, `retrieval.rs`), `auto_research` rolleri → `core/autonomy/{knowledge,autotune}.js` |
 | metaswarm, M6 | MIT | bilgi şeması (`knowledge/*.jsonl`) → `.evrim/knowledge.jsonl` |
+| zeroshot | MIT | `skills/library/dogrulanabilir-plan-tr/` (EARS ölçüt biçimi ve orantılılık ilkesi; metin bu paket için özgün Türkçe yazıldı, BA-001) |
+| metaswarm | MIT | `skills/library/oturum-devri-tr/` (oturum devir belgesi düzeni; metin bu paket için özgün Türkçe yazıldı, BA-003) |
+| superpowers | MIT | `skills/library/kanitli-tamamlama-tr/` (kanıtlı tamamlama kapısı; metin bu paket için özgün Türkçe yazıldı, BA-040) |
 
 MIT ve Apache-2.0 lisans metinleri: https://opensource.org/license/mit , https://www.apache.org/licenses/LICENSE-2.0
