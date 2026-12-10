@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, tmpDir, eq, ok, throws } from "./harness.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
-import { evolve, bumpPatch, childBench } from "../core/evolve/evolve.js";
+import { evolve, bumpPatch, bumpMajor, childBench } from "../core/evolve/evolve.js";
 import { scan, scanFile, scanText } from "../core/evolve/privacy.js";
 import { formatProposals, proposeStructural, structuralEqual } from "../core/evolve/propose.js";
 import { run as evolveCliRun } from "../core/cli/evolve.js";
@@ -271,4 +271,49 @@ test("propose CLI: cv evolve propose diskten okur, --json basar ve hiçbir dosya
     ok(report.proposals.some((p) => p.kind === "bench-gate"), "ölçümden kapı önerisi gelmeli");
     eq([report.applied, report.autoApply], [false, false]);
     eq(snapshot(root), before, "propose hiçbir dosyayı oluşturmamalı/değiştirmemeli (otomatik uygulama yok)");
+});
+
+test("evrim: bumpMajor minor/patch sıfırlar; bumpPatch davranışı birebir aynı", () => {
+    eq([bumpMajor("1.0.40"), bumpMajor("1.9.9"), bumpMajor("2.3.4"), bumpMajor("0.1.0")], ["2.0.0", "2.0.0", "3.0.0", "1.0.0"]);
+    eq([bumpPatch("1.0.40"), bumpPatch("1.0.9"), bumpPatch("0.1.0")], ["1.0.41", "1.0.10", "0.1.1"], "varsayılan patch korunur");
+});
+test("evrim: major yolu tüm sürüm alanlarını senkronlar (sahte 1.0.40 deposu; gerçek package.json'a dokunmaz), ret ve --auto sürümü artırmaz", () => {
+    const realBefore = readJson(path.join(PKG_ROOT, "package.json")).version;
+    const dir = tmpDir("evrim-major"), root = path.join(dir, "paket"), remote = path.join(dir, "uzak.git");
+    git(["init", "-q", "--bare", remote], dir);
+    git(["init", "-q", "-b", "main", root], dir);
+    for (const [k, v] of [["user.email", "test@example.invalid"], ["user.name", "test"], ["commit.gpgsign", "false"]]) git(["config", k, v], root);
+    writeJson(path.join(root, "package.json"), { name: "p", version: "1.0.40" });
+    writeJson(path.join(root, "bench/baseline.json"), { ...structuredClone(BASE), version: "1.0.40" });
+    writeText(path.join(root, "evolution/CHANGELOG.md"), "# Evrim günlüğü\n\n");
+    writeText(path.join(root, "skills/a.md"), "kural\n");
+    writeText(path.join(root, "bin/claudevrim.js"), 'const BUNDLE_VERSION = "1.0.40";\n');
+    git(["add", "-A"], root); git(["commit", "-qm", "ilk"], root);
+    git(["remote", "add", "origin", remote], root); git(["push", "-q", "origin", "main"], root);
+    const ver = () => readJson(path.join(root, "package.json")).version;
+    const baseVer = () => readJson(path.join(root, "bench/baseline.json")).version;
+    const bundle = () => /const BUNDLE_VERSION = "([^"]*)";/.exec(readText(path.join(root, "bin/claudevrim.js")))[1];
+    // Varsayılan yol hâlâ patch: 1.0.40 -> 1.0.41, alanlar senkron.
+    candidate(root, "patch-adim", { "skills/a.md": "adim1\n" });
+    const r1 = evolve({ root, branch: "evrim/patch-adim", why: "patch adımı", bench: same });
+    ok(r1.accepted, r1.lines.join("\n"));
+    eq([ver(), baseVer(), bundle(), r1.version], ["1.0.41", "1.0.41", "1.0.41", "1.0.41"], "patch senkronu");
+    // Kapı kıran major aday reddedilir; sürüm alanları kıpırdamaz.
+    candidate(root, "major-ret", { "skills/a.md": "x\n" });
+    const rj = evolve({ root, branch: "evrim/major-ret", major: true, bench: () => ({ ...same(), A: { ok: true, passed: 8, total: 8 } }) });
+    ok(!rj.accepted && /test sayısı azaldı/.test(rj.why), rj.why);
+    eq([ver(), baseVer(), bundle()], ["1.0.41", "1.0.41", "1.0.41"], "rette major artmaz");
+    // --auto ile major birlikte kullanılamaz (sahip kararı); hiçbir şey değişmez.
+    candidate(root, "major-auto", { "skills/a.md": "y\n" });
+    throws(() => evolve({ root, branch: "evrim/major-auto", major: true, auto: true, bench: same }), /--auto/, "auto+major");
+    eq([ver(), baseVer(), bundle()], ["1.0.41", "1.0.41", "1.0.41"], "auto+major'da sürüm değişmez");
+    // Kabul edilen major: 1.0.41 -> 2.0.0; package.json + BUNDLE_VERSION + baseline + CHANGELOG senkron, push'lu.
+    candidate(root, "major-adim", { "skills/a.md": "z\n" });
+    const r2 = evolve({ root, branch: "evrim/major-adim", why: "major adımı", major: true, bench: same });
+    ok(r2.accepted, r2.lines.join("\n"));
+    eq([ver(), baseVer(), bundle(), r2.version], ["2.0.0", "2.0.0", "2.0.0", "2.0.0"], "major senkronu");
+    ok(/major-adim \(v2\.0\.0\) · major adımı · .* · kabul/.test(readText(path.join(root, "evolution/CHANGELOG.md"))), "changelog major satırı");
+    eq(remoteHead(remote), git(["rev-parse", "main"], root).out, "uzak depo güncel");
+    // Gerçek paketin sürümü bu testten etkilenmez.
+    eq(readJson(path.join(PKG_ROOT, "package.json")).version, realBefore, "gerçek package.json dokunulmadı");
 });
