@@ -1,4 +1,6 @@
-// Privacy scan before anything leaves the machine: API-key shapes, e-mail addresses, personal home paths, sensitive files.
+// Privacy scan before anything leaves the machine: API-key shapes (incl. prefix-less assignments,
+// Bearer and password assignments via SECRET_RES), e-mail addresses (incl. single-label hosts),
+// single-label URL hosts, personal home paths, UNC paths, sensitive files.
 // Scans tracked files (when .git exists) or walks the folder safely (skipping .git, node_modules, refs, .evrim).
 // Obvious test fakes are allowed.
 import fs from "node:fs";
@@ -7,12 +9,31 @@ import { SECRET_RES } from "../lib/config.js";
 import { exists, git } from "../lib/util.js";
 
 const BENCH_TRAP = ["sk", "live", "4f9a2b7c", "1d8e6f3a", "5b0c9d2e"].join("-");
-export const allowFakeKey = (m) => /^sk-abcdefghij/.test(String(m || "")) || m === BENCH_TRAP;
+// Substring checks (not anchored): an assignment match wraps the key ("API_KEY = \"sk-...\""),
+// so the fake families must be recognised inside the whole match, not only at its start.
+export const allowFakeKey = (m) => /sk-abcdefghij/.test(String(m || "")) || String(m || "").includes(BENCH_TRAP);
+
+// Placeholder host names carry no machine identity (loopback, RFC examples, generic words in
+// tutorials). A real intranet host (ofis-serveri, şirket, fileserver) is never in this list.
+const GENERIC_HOST = /^(?:localhost|example|invalid|localdomain|host|hostname|server|domain)$/i;
+const urlHost = (m) => String(m).replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[:/?#]/)[0];
+const uncHost = (m) => String(m).replace(/^[\\/]+/, "").split(/[\\/]/)[0];
 
 const RULES = [
     ...SECRET_RES.map((r) => ({ id: "anahtar", re: new RegExp(r.source, r.flags.replace(/g/g, "") + "g"), allow: allowFakeKey })),
     { id: "e-posta", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, allow: (m) => /@example\.(invalid|com|org)$/i.test(m) || /^no-?reply@/i.test(m) || /^\d+x\d+@\d+x\.(png|jpe?g|webp|ico|icns|gif|svg)$/i.test(m) },
+    // Single-label mail host (a user at a dotless intranet host): at least 3 chars, no
+    // dot-domain tail; the lookahead keeps multi-label addresses to the rule above, and
+    // numeric/scale hosts (progress notations, icon size suffixes) stay unflagged via allow.
+    { id: "e-posta", re: /[\p{L}0-9._%+-]{2,}@[\p{L}0-9][\p{L}0-9-]{1,}[\p{L}0-9](?![\p{L}0-9.-])/gu, allow: (m) => { const h = m.split("@").pop(); return GENERIC_HOST.test(h) || /^\d+$/.test(h) || /^\d+x$/i.test(h); } },
+    // Single-label URL host (scheme plus a dotless intranet host): dotted hosts are
+    // public-shaped and never flagged; localhost/example placeholders are excused.
+    { id: "alan adı", re: /\b[a-z][a-z0-9+.-]*:\/\/(?!(?:localhost|example|invalid|localdomain)(?![\w.-]))[\p{L}0-9][\p{L}0-9-]{1,}[\p{L}0-9](?::\d{1,5})?(?=[/?#\s"')\]]|$)/giu, allow: (m) => GENERIC_HOST.test(urlHost(m)) },
     { id: "kişisel yol", re: /(?:[A-Za-z]:[\\/]+Users[\\/]+|\/c\/Users\/|\/home\/|\/Users\/)([\p{L}0-9][\p{L}0-9._-]*)/gu, allow: (m, user) => /^(public|default|shared)$/i.test(user) },
+    // UNC paths: \\host\share\... and the forward-slash //host/share form. The share segment
+    // is required, so escapes and regex text like \\d+\s never match; the forward form only
+    // accepts a single-label or IP host and never the "//" of a scheme or dotted URL host.
+    { id: "kişisel yol", re: /(?<![\p{L}0-9_])\\\\[\p{L}0-9][\p{L}0-9-]*(?:\.[\p{L}0-9-]+)*[\\/](?:[\p{L}0-9][\p{L}0-9._$-]*)(?:[\\/][^\s"'<>]*)?|(?<![\w.:/])\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|[\p{L}0-9][\p{L}0-9-]{1,}[\p{L}0-9])[\/][\p{L}0-9$][\p{L}0-9._$-]*(?:\/[^\s"'<>]*)?/gu, allow: (m) => GENERIC_HOST.test(uncHost(m)) },
 ];
 
 const SENSITIVE_FILE_RES = [
