@@ -12,6 +12,28 @@ png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Packaging decision (D6 / H39-H42), recorded in templates/stacks.json > craftLibs:
+# storytold/craft-libs is not on crates.io (control/mcp-server/testkit: 404; the crates.io
+# "craft-ui" name is a different repo, aphrody-labs, on egui 0.36 - never use it), and the
+# repo has no git tags (0.1.0 is its workspace version). So craft-libs enters by git with ONE
+# full-rev pin (never a branch), behind optional features that are OFF by default: the shipped
+# exe and the default build stay craft-free, and turning a feature on is the deliberate step
+# that pulls exactly that crate. Raise the rev on purpose, in all four places at once.
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/ui", optional = true }
+craft-control = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/control", optional = true }
+craft-mcp-server = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/mcp-server", optional = true }
+
+[features]
+default = []
+docking = ["dep:craft-ui"]
+control = ["dep:craft-control"]
+mcp = ["dep:craft-mcp-server"]
+
+[dev-dependencies]
+# Test support only (upstream: publish = false): hostile-input and deadline helpers for tests,
+# never linked into the shipped exe. Same rev pin as the optional dependencies above.
+craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/testkit" }
+
 [profile.release]
 # One small, fast file: link-time optimisation, one codegen unit, symbols stripped, aborts on panic
 # (the start guard below still sees a crash: the mark it leaves survives the process).
