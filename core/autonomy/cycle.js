@@ -56,6 +56,34 @@ export function rememberQuota(cfg, usage, now = new Date(), opts = {}) {
     if (usage.source !== "local-blocks" && opts.calibrate !== false && typeof usage.five === "number" && typeof usage.week === "number") calibrate.observe(cfg, usage, now, opts);
 }
 
+// Wake-up diet mode (C10). Old default: the diet applied only with --task, so a plain
+// begin dumped every local lesson, every universal lesson and 10 journal lines into the
+// main model's context on every cycle. Safe default now: "diyet" also without --task
+// (see the diet block in begin). Back to the old full dump, in precedence order:
+// --all / --no-diet / --diet=<değer> (per call), CV_CYCLE_DIET=tum|diyet (per run),
+// evolution.cycleDiet (project config; autonomy.cycleDiet accepted as alias).
+// Unrecognised values are ignored (a typo must never kill a wake-up), never guessed.
+function dietValue(v) {
+    if (v === true || v === 1) return "diyet";
+    if (v === false || v === 0) return "tum";
+    if (typeof v !== "string") return null;
+    const s = v.trim().toLowerCase();
+    if (["1", "true", "on", "diyet", "diet", "kisa"].includes(s)) return "diyet";
+    if (["0", "false", "off", "tum", "tüm", "full", "all", "kapali", "kapalı"].includes(s)) return "tum";
+    return null;
+}
+export function cycleDietMode(cfg, args = {}, env = process.env) {
+    args = args || {};
+    if (args.all || args["no-diet"]) return "tum";
+    const fromArgs = dietValue(args.diet);
+    if (fromArgs) return fromArgs;
+    const fromEnv = dietValue(env && env.CV_CYCLE_DIET);
+    if (fromEnv) return fromEnv;
+    const fromCfg = dietValue(cfg && cfg.evolution && cfg.evolution.cycleDiet) ?? dietValue(cfg && cfg.autonomy && cfg.autonomy.cycleDiet);
+    if (fromCfg) return fromCfg;
+    return "diyet";
+}
+
 // Is a distillation due? Every distillEveryCycles working cycles, or once a day, if there is anything new.
 export function distillDue(cfg, state, now = new Date()) {
     if (state.sinceDistill >= cfg.evolution.distillEveryCycles) return true;
@@ -182,23 +210,30 @@ export function begin(cfg, args = {}, now = new Date(), opts = {}) {
     // already part of this opening's summary.
     out.push(...replayStatementOutbox(cfg, now).lines);
     out.push(...statementBlock(cfg).lines);
-    // Wake-up diet: with a known task the cycle reads only the lessons that match it and the last 5 journal
-    // lines (each cycle's output goes into the main model's context; the whole list cost Opus quota every
-    // cycle). --all brings the full lists back.
+    // Wake-up diet: each cycle's output goes into the main model's context, so the full lists cost
+    // quota every cycle. With a known task the cycle reads only the lessons that match it and the
+    // last 5 journal lines. Without a task there is nothing to rank against, so the safe default
+    // (C10, cycleDietMode) keeps every curated local lesson -- already budgeted by lessonsMax --
+    // and caps only the unbounded universal/machine pool to the top primed slice; with a task the
+    // ranking is relevance-based, so quality there is unchanged. --all (or the tum overrides in
+    // cycleDietMode) brings the full lists back.
     const taskFilter = typeof args.task === "string" ? args.task.trim() : "";
-    const dieted = taskFilter && !args.all;
-    if (taskFilter) {
-        const splitCsv = (v) => (v === undefined || v === true ? [] : [].concat(v)).flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean);
-        const primed = memory.primeLessons(cfg, {
-            task: taskFilter,
-            files: splitCsv(args.files),
-            keywords: splitCsv(args.keywords),
-            errors: splitCsv(args.errors),
-            limit: Number(args.limit) || 12
-        });
+    const dieted = cycleDietMode(cfg, args) === "diyet";
+    const splitCsv = (v) => (v === undefined || v === true ? [] : [].concat(v)).flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean);
+    const dietQuery = { files: splitCsv(args.files), keywords: splitCsv(args.keywords), errors: splitCsv(args.errors), limit: Number(args.limit) || 12 };
+    if (dieted && taskFilter) {
+        const primed = memory.primeLessons(cfg, { task: taskFilter, ...dietQuery });
         out.push("", `ONCELIKLI DERSLER (görev: ${taskFilter}, ${primed.length}):`, ...(primed.length ? primed.map((l) => `  [${l.source}:${l.score}] ${l.text}`) : ["  (eşleşen ders yok)"]));
-    }
-    if (!dieted) {
+    } else if (dieted) {
+        const capRaw = Number(cfg.evolution.lessonsMax);
+        const cap = Number.isFinite(capRaw) && capRaw > 0 ? Math.floor(capRaw) : 40;
+        const allLocal = memory.lessons(cfg);
+        const ls = allLocal.slice(-cap);
+        out.push("", `DERSLER (${ls.length}/${cap}):`, ...(ls.length ? ls.map((l) => "  " + l) : ["  (henüz yok)"]));
+        if (allLocal.length > cap) out.push("  ! sınır aşıldı: benzerleri birleştir, eskimişi sil");
+        const primed = memory.primeLessons(cfg, { task: "", ...dietQuery }).filter((p) => !ls.includes(p.text));
+        if (primed.length) out.push("", `ONCELIKLI DERSLER (görev yok, ${primed.length}):`, ...primed.map((l) => `  [${l.source}:${l.score}] ${l.text}`));
+    } else {
         const ls = memory.lessons(cfg);
         out.push("", `DERSLER (${ls.length}/${cfg.evolution.lessonsMax}):`, ...(ls.length ? ls.map((l) => "  " + l) : ["  (henüz yok)"]));
         if (ls.length > cfg.evolution.lessonsMax) out.push("  ! sınır aşıldı: benzerleri birleştir, eskimişi sil");
@@ -206,7 +241,7 @@ export function begin(cfg, args = {}, now = new Date(), opts = {}) {
         if (uni.length) out.push("", `EVRENSEL DERSLER (paket + bu makine, .evrim/evrensel.md, ${uni.length}):`, ...uni.map((l) => "  " + l));
     }
     out.push("", "GUNLUK (son satırlar):", ...(memory.journalTail(cfg, dieted ? 5 : undefined) || "(boş)").split("\n").map((l) => "  " + l));
-    if (dieted) out.push("", "(göreve göre süzüldü; bütün dersler ve günlük: --all)");
+    if (dieted) out.push("", taskFilter ? "(göreve göre süzüldü; bütün dersler ve günlük: --all)" : "(diyet varsayılanı: yerel dersler tam, evrensel seçili, son 5 günlük satırı; tamamı: --all)");
     return done(g.decision);
 }
 
