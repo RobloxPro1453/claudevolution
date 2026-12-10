@@ -125,3 +125,76 @@ test("cv setup: kullanıcı becerisi paketin yerini söyler, ikinci kez aynı ka
     for (const f of ["cv setup", "<proje>/claudevolution/", ".gitignore"]) ok(readme.includes(f), "README: " + f);
     ok(doc("AGENTS.md").includes("bin/cv.cmd setup"), "paket AGENTS.md makine kurulumunu söyler");
 });
+
+// E5 (MOTOR_V2_PLAN D4): the command list's single source is the COMMANDS table in bin/cv.js —
+// it is also the dispatcher and the `cv help` output. Every enumeration of the list must match
+// it exactly in both directions (missing or extra = fail). The expected set is parsed from
+// bin/cv.js at run time, never copied here, so a command added later is covered the moment it
+// lands in COMMANDS. Pseudo-commands handled before the table (help, version) are not commands;
+// helpers in core/cli (migrate, prereq, _project) export no run() and are not commands either.
+const commandSource = () => {
+    const cv = doc("bin/cv.js");
+    const start = cv.indexOf("const COMMANDS = {");
+    ok(start >= 0, "bin/cv.js COMMANDS tablosu");
+    const block = cv.slice(start, cv.indexOf("\n};", start));
+    return [...block.matchAll(/^\s*([a-z][a-z-]*):\s*"/gm)].map((m) => m[1]).sort();
+};
+const listDiff = (listed, source) => ({
+    missing: source.filter((c) => !listed.includes(c)),
+    extra: listed.filter((c) => !source.includes(c)),
+});
+
+test("belge: komut listesi (bin/cv.js COMMANDS) dispatch ile birebir — core/cli run() dosyaları", () => {
+    const source = commandSource();
+    const dir = path.join(PKG_ROOT, "core", "cli");
+    const files = fs.readdirSync(dir)
+        .filter((f) => f.endsWith(".js") && !f.startsWith("_") && /export\s+(async\s+)?function\s+run\s*\(/.test(readText(path.join(dir, f))))
+        .map((f) => f.replace(/\.js$/, "")).sort();
+    const d = listDiff(files, source);
+    eq(d.missing, [], "COMMANDS'ta olup core/cli'de run() dosyası olmayan komut");
+    eq(d.extra, [], "core/cli'de run() olup COMMANDS'ta olmayan dosya");
+});
+
+test("belge: README §5 komut listesi tek kaynak (bin/cv.js COMMANDS) ile birebir", () => {
+    const source = commandSource();
+    const readme = doc("README.md");
+    const start = readme.indexOf("## 5. Komutlar");
+    ok(start >= 0, "README §5 başlığı");
+    const sec = readme.slice(start, readme.indexOf("\n## ", start));
+    const listed = new Set();
+    for (const line of sec.split("\n")) {
+        if (!/^cv\s/.test(line)) continue; // the claudevrim launcher line is not a cv command line
+        for (const m of line.matchAll(/\bcv\s+([a-z][a-z-]*)/g)) listed.add(m[1]);
+        // "cv init | adopt | update" alternatives carry spaces; "begin|end" subcommands do not.
+        for (const m of line.matchAll(/\|\s+([a-z][a-z-]*)(?=\s|$)/g)) listed.add(m[1]);
+    }
+    const d = listDiff([...listed].sort(), source);
+    eq(d.missing, [], "README §5'te eksik komut");
+    eq(d.extra, [], "README §5'te tek kaynakta olmayan komut");
+});
+
+test("belge: core/cli README tablosu ve komut sayısı tek kaynak ile birebir", () => {
+    const source = commandSource();
+    const t = doc("core/cli/README.md");
+    const listed = new Set();
+    for (const line of t.split("\n").filter((l) => l.startsWith("|"))) for (const m of line.matchAll(/`([a-z][a-z-]*)`/g)) listed.add(m[1]);
+    const d = listDiff([...listed].sort(), source);
+    eq(d.missing, [], "core/cli/README tablosunda eksik komut");
+    eq(d.extra, [], "core/cli/README tablosunda tek kaynakta olmayan komut");
+    const count = t.match(/\b(\d+) komut/);
+    ok(count, "core/cli/README komut sayısı cümlesi");
+    eq(Number(count[1]), source.length, "core/cli/README komut sayısı");
+});
+
+test("belge: STANDARD 'Pakette ne var' tablosundaki komutlar tek kaynak ile birebir", () => {
+    const source = commandSource();
+    const std = doc("docs/STANDARD.md");
+    const start = std.indexOf("## Pakette ne var");
+    ok(start >= 0, "STANDARD komut tablosu bölümü");
+    const sec = std.slice(start, std.indexOf("\n## ", start));
+    // Only `cv <name>` tokens are commands; bare backticked words there are skill names or subcommands.
+    const listed = [...new Set([...sec.matchAll(/`cv\s+([a-z][a-z-]*)/g)].map((m) => m[1]))].sort();
+    const d = listDiff(listed, source);
+    eq(d.missing, [], "STANDARD tablosunda eksik komut");
+    eq(d.extra, [], "STANDARD tablosunda tek kaynakta olmayan komut");
+});
