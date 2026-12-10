@@ -14,9 +14,9 @@ Claude bir projede çalışırken öğrendiklerini unutmasın, ucuz bir modele i
 
 ## Kurulum (bir kez)
 
-1. Bilgisayarda **Node** ya da **Deno** kurulu olmalı (biri yeter) ve paket bir kez indirilmiş olmalı (`git clone https://github.com/RobloxPro1453/claudevolution`).
-2. Claude'a proje klasöründe şunu yaz: **"claudevolution kurulumunu yap"**. Claude `cv init` komutunu çalıştırır, eksik belgeleri ekler, var olan hiçbir dosyanı ezmez (farklıysa yanına `.new` uzantılı bir kopya bırakır).
-3. Sonra Claude seninle projenin hedefini (VISION) konuşarak doldurur.
+1. GitHub'da paketin **Releases** sayfasından `claudevrim.exe`'yi indir ve çift tıkla. Başlatıcı kendini kurar; ayrıca Node/Deno kurmana gerek yok.
+2. Proje klasöründe terminal aç ve `claudevrim init` yaz. Eksik belgeler eklenir, var olan hiçbir dosyan ezilmez (farklıysa yanına `.new` uzantılı bir kopya kalır).
+3. Claude uygulamasında o klasörü seç, yeni oturumda `merhaba` yaz. Claude seninle projenin hedefini (VISION) konuşarak doldurur.
 
 Var olan, kendi düzeni olan bir projede önce **plan** çıkar: Claude'a "adopt planını göster" de. Plan, hangi dosyanın nereye gideceğini listeler; sen onaylamadan hiçbir şey değişmez.
 
@@ -32,7 +32,9 @@ Claude'a "doctor çalıştır" de; eksik olanı sana tek tek söyler. Elle yapma
 
 ## Başlatma
 
-Claude masaüstü uygulamasında bir **zamanlanmış görev** kur (Claude'a "otonom döngüyü zamanlanmış görev olarak kur" demen yeterli). Her 30 dakikada temiz bir oturum açar, bir iş adımı yapar, kaydeder, kapanır. Oturum kapansa da, bilgisayar yeniden başlasa da görev durmaz; uygulama açıldığında devam eder.
+Yeni oturumda önce `merhaba`, sonra `/loop başla` yaz. Claude tek çevrimde bir iş adımı yapar, kaydeder, uyur ve kendisi uyanır; sen yokken de aynı şekilde sürer. (Uzun bir sohbetten sonra başladıysan önce yeni oturum açman daha temiz olur.)
+
+Alternatif olarak Claude masaüstü uygulamasında bir **zamanlanmış görev** kurabilirsin (Claude'a "otonom döngüyü zamanlanmış görev olarak kur" demen yeterli). Her 30 dakikada temiz bir oturum açar, bir iş adımı yapar, kaydeder, kapanır. Oturum kapansa da, bilgisayar yeniden başlasa da görev durmaz; uygulama açıldığında devam eder.
 
 ## "Ne yaptın?" — nereye bakmalı
 

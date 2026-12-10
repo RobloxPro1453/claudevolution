@@ -62,7 +62,7 @@
 - Her çevrimde tek iş adımı yapar, kaydeder, hafızaya yazar.
 - **5 saatlik limit %85'e** gelince yeni işe başlamaz; %90'da uyur.
 - Limit yenilenince **2 dakika sonra** kendi uyanır. Fazladan beklemez, yenilenmeyi de kaçırmaz.
-- **Haftalık limit** için kendine tavan koyar: haftanın başında %60, sonunda %90.
+- **Haftalık limit** için kendine tavan koyar (haftanın geçen kesrine göre 60 + 30·f; haftanın başında %60, sonunda %90). Tavanın 5 puan altına gelince yeni iş başlatmaz, tavana ulaşınca uyur.
 - Hata olursa kendi toparlar. Aynı hata 3 kez çıkarsa değişikliği geri alır ve sıradaki işe geçer.
 - Sana soru sormaz. Karar gerekirse güvenli olanı seçer, soruyu `SORULAR.md`'ye yazar.
 
@@ -109,6 +109,7 @@ Kontrol için Claude'a `cv doctor çalıştır` de. Eksik olanı sade dille söy
 |---|---|
 | DeepSeek anahtarı tanımlı | DeepSeek (ucuz; paralel şeritler). Opus planlar ve denetler. |
 | Anahtar yok | **Opus kendisi** yazar (kalite düşmesin diye daha ucuz bir Claude modeline verilmez). |
+| Ucuz API anahtarı yok, `api-yoksa-subagent` seçili | Daha ucuz bir **alt model** (`delegate.subagentModel`) veya uygun yerel CLI (`codex`, `agy`, `gemini`) yazar; Opus planlar ve denetler. |
 | Kayıt, kapanış, veri kaybı riski olan işler | Her zaman Opus |
 
 > Anahtar yalnız Windows ortam değişkeninde durur (`DEEPSEEK_API_KEY`); hiçbir dosyaya yazılmaz.

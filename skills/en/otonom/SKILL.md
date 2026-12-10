@@ -1,6 +1,6 @@
 ---
 name: otonom
-description: Advances the project unattended while the owner is away - runs one cycle (lock, quota gate, office reasoning, memory, one work step, completion gate, record) and exits. Called from a scheduled task ("load the otonom skill and run one cycle") or from /loop ("/loop başla": "başla" means one cycle); also answers when the owner asks "what did you do" or "stop".
+description: Advances the project unattended while the owner is away - runs one cycle (lock, quota gate, office reasoning, memory, one work step, completion gate, record) and exits. Called from a scheduled task ("load the otonom skill and run one cycle") or from /loop ("/loop başla": "başla" means one cycle); also answers when the owner asks "ne yaptın" ("what did you do") or "dur" ("stop").
 ---
 
 # Autonomous cycle
@@ -41,7 +41,7 @@ The output also gives you: `TEMPO` (`HIZLAN` / `YAVAS` / `NORMAL`), `KARARNAME`,
 
 Order:
 1. **Recovery findings first** (§6). No work on top of a broken build or a half merge.
-2. **The owner's notes.** A note starting with `ÖNCE:` goes before the next job. If an objection came ("don't like it", "don't do that"), fix or revert that first. After handling each note, prefix it in `NOTLAR.md` with `[okundu <date>]`. Apply answered questions and move them to "Kapananlar" in `SORULAR.md`.
+2. **The owner's notes.** A note starting with `ÖNCE:` goes before the next job. If an objection came ("don't like it", "don't do that"), fix or revert that first. After handling each note, prefix it in `NOTLAR.md` with `[okundu <date>]`. Apply answered questions and move them to "Closed" in `SORULAR.md`.
 3. **If `DAMITMA: evet`**, this cycle's job is distillation: load the `damit` skill and do only that.
 4. **Tempo, Office Reasoning & Initiative:**
    - **`TEMPO` (`HIZLAN` / `YAVAS` / `NORMAL`):** Evaluate **work achieved vs quota used**, not raw `%` alone. When a window is ending with large unused quota and light work (`HIZLAN`), raise batch weight and parallel lane count (`delegate.lanes`). On `YAVAS`, stick to lean, high-leverage steps.
@@ -70,7 +70,7 @@ You, not the owner, must notice wasted money and quota:
 
 1. Working tree clean or committed as `WIP:`; the build passes (if not, revert the last commit).
 2. **Lesson & decree:** if something repeated or was expensive this cycle, one line: project-specific, `cv lesson "<lesson>"`. If it would hold in another project as well (still true without the project name), **right away** `cv lesson "<generalised lesson>" --evrensel`: it enters the package now, is measured, committed and pushed to GitHub; do not wait for distillation. For a serious error the same command with `--hata` (`grep` `HATALAR.md` for a similar one first). If the command says it did not reach the package, the lesson stays `[evrensel]` locally and distillation looks again. Record lasting project-level workflow or architecture improvements in `.evrim/otonom/KARARNAMELER.md`.
-3. Update **OZET.md**: plain language, no jargon, in the owner's language; sections "Şu an" (now), "Bitenler" (done, with where to look), "Karar verdiklerim" (decisions), "Takıldıklarım" (stuck), "Harcama" (spending), "Senin bakman gerekenler" (for you to check).
+3. Update **OZET.md**: plain language, no jargon, in the owner's language; keep the template sections exactly: "Now" (what is happening / sleeping until when and why), "Done" (with where to look), "Decisions I made (you can object: write in NOTLAR.md)", "Where I got stuck", "Spending", "For you to look at".
 4. Read quota (in Claude Code `get_usage`; in Antigravity `100 - remaining` from any `[quota]` notice, else `unknown`), then: `cv cycle end --id <id> --did "<what I did>" --cost "<quota %, $>" --worth evet|hayir --five .. --week .. --next "<next>"`. It writes GUNLUK, updates the counters, releases the lock and prints `UYKU` and `SONRAKI_KAPI`. Every number you report comes from a command output.
 5. Commit the memory files (`otonom: çevrim <date>`).
 6. **If `SONRAKI_KAPI` returns `BITTI`:** verify the deliverable path and check command, write the exact executable/output path the owner can open right away in `OZET.md`; in Claude Code `/loop` call `ScheduleWakeup stop: true`, in Antigravity cancel active timers with `manage_task` and exit without calling `schedule`.
@@ -78,7 +78,7 @@ You, not the owner, must notice wasted money and quota:
 ## 5. Exit or sleep
 
 - **Scheduled task:** write a one-sentence last word and stop. No rescheduling.
-- **Session getting long?** Past the 8th cycle in the same continuous session, or when the context has grown large (every call gets expensive), do not break the loop, but write in OZET's "for you to check" part and in your last word, in the owner's language — for Claude Code: "open a new session, write 'merhaba', then write `/loop başla`"; for Antigravity: "open a new session and write `'başla'` or `/goal`". Not every cycle; at most once every 4 cycles.
+- **Session getting long?** Past the 8th cycle in the same continuous session, or when the context has grown large (every call gets expensive), do not break the loop, but write in OZET's "For you to look at" section and in your last word, in the owner's language — for Claude Code: "open a new session, write 'merhaba', then write `/loop başla`"; for Antigravity: "open a new session and write `'başla'` or `/goal`". Not every cycle; at most once every 4 cycles.
 - **Schedule the next cycle (by platform):** unless `BITTI` or `DUR`:
   - **Claude Code (`/loop`):** `ScheduleWakeup(<UYKU>, prompt = the same text, reason "<one sentence>")`.
   - **Antigravity:** call the built-in `schedule` tool: `schedule(DurationSeconds: <UYKU>, Prompt: "otonom becerisini yükle ve bir çevrim yap")` and stop calling tools to wait cleanly at zero token cost. If running under `/goal` with `KARAR = GO` and `UYKU <= 120`, you may continue directly to the next cycle; still use `schedule` whenever sleeping (`CIK`, quota wait, or `UYKU > 120`).
@@ -102,6 +102,6 @@ You, not the owner, must notice wasted money and quota:
 
 ## 8. If the owner writes in the session
 
-- **"what did you do":** give the gist of `OZET.md` (plainly) and answer the question. Inside a continuous loop and not finished yet, afterwards **always** schedule the next wakeup again (`ScheduleWakeup` in Claude Code, `schedule` in Antigravity).
-- **"stop":** commit, OZET, `cv lock release`; inside Claude Code `/loop` call `ScheduleWakeup stop: true`, inside Antigravity cancel active timers with `manage_task` (`list` → `kill`). For a scheduled task tell the owner: "write a single line DUR in `NOTLAR.md`, or turn the scheduled task off."
+- **"ne yaptın" ("what did you do"):** give the gist of `OZET.md` (plainly) and answer the question. Inside a continuous loop and not finished yet, afterwards **always** schedule the next wakeup again (`ScheduleWakeup` in Claude Code, `schedule` in Antigravity).
+- **"dur" ("stop"):** commit, OZET, `cv lock release`; inside Claude Code `/loop` call `ScheduleWakeup stop: true`, inside Antigravity cancel active timers with `manage_task` (`list` → `kill`). For a scheduled task tell the owner: "write a single line DUR in `NOTLAR.md`, or turn the scheduled task off."
 - **Is it running?** `cv lock status` and `cv status` answer clearly: running / sleeping (until when) / stopped.

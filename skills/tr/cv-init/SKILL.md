@@ -11,7 +11,7 @@ Sahibi teknik bilmeyebilir. Onun dilinde, sıcak ve sade cümlelerle konuş; tek
 
 ## 0. İskelet
 
-`.evrim/config.json` yoksa önce `cv init --name <klasör adı>` (ya da `claudevrim init`). Var olan dosyayı ezmez; `AGENTS.md.new` ya da `CLAUDE.md.new` çıktıysa şablonun `## claudevolution` bölümünü var olan `AGENTS.md`'ye ekle ve `CLAUDE.md`'de `@AGENTS.md` satırı olsun. Kendi yerleşik düzeni olan bir projeyse `cv adopt` çıktısını göster; `--apply` yalnız sahibi onaylayınca çalışır.
+`.evrim/config.json` yoksa önce `cv init --name <klasör adı> --lang tr` (varsayılan dil Türkçedir; İngilizce için `--lang en`) (ya da `claudevrim init`). Var olan dosyayı ezmez; `AGENTS.md.new` ya da `CLAUDE.md.new` çıktıysa şablonun `## claudevolution` bölümünü var olan `AGENTS.md`'ye ekle ve `CLAUDE.md`'de `@AGENTS.md` satırı olsun. Kendi yerleşik düzeni olan bir projeyse `cv adopt` çıktısını göster; `--apply` yalnız sahibi onaylayınca çalışır.
 
 ## 0b. Önce isteği oku (her mesajda, kurulum bekliyor olsa da)
 
