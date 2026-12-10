@@ -180,7 +180,7 @@ test("agent-quality/history: bozuk girdi sessizce yutulmaz — okuma patlar, ver
 test("agent-quality/history: işlenmiş arşiv tohum kayıtlarını bire bir taşır, baseline ile çelişmez", () => {
     const all = history.readAll(ROOT);
     eq(all.map((e) => e.file), ["2026-11-12.json", "2026-11-12-2.json", "2026-12-10.json"]);
-    eq(all.map((e) => e.version), ["0.1.0", "1.0.0", "1.0.40"]);
+    eq(all.map((e) => e.version), ["0.1.0", "1.0.0", "2.0.0"]);
     eq(history.verify(ROOT), { ok: true, count: 3, problems: [] });
     const read = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8"));
     eq(all[0].result, read("bench/results/2026-11-12.json"));
