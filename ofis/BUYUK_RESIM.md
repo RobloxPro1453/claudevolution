@@ -87,6 +87,20 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
     sonrası bağımsız). "Tasarım bozulmaz" kuralı token/bileşen diline uygulanır,
     kabuk bileşimi yeniden kurulur; sıfırdan icat yok, mevcut bileşenlerle desen
     uygulanır. Madde 16'nın backend kararı aynen geçerlidir.
+19. **Mimari düzeltme (10.12.2026 sahip emri — madde 16/18'in fork yorumu üstüne yazıldı):**
+    Ofis bir harness ve bir sohbet programı DEĞİLDİR; birleştiren bir YÖNETİM
+    programıdır. Kendi ajanı/modeli yoktur, "merhaba" demez. Akış: "Yeni proje" →
+    motor mülakatı (az soru, seçenekli, "bilmiyorum" = güvenli varsayılan) → iş
+    çalışanlara verilir → yönetim panelinden izlenir (kim ne yapıyor grafiği,
+    durumlar, kota) → arada küçük yönlendirme kutusu ve görsel geri bildirim →
+    bitince teslim kartı + "Uygulamayı aç". Çalışanlar harness'ların kendileridir
+    (Claude Code, Codex, Antigravity, OpenCode — her biri kendi ajan sistemiyle;
+    OpenCode artık gömülü motor değil, işçilerden biridir); beyin claudevolution
+    motorudur (niyet, filo/kota seçimi, delegasyon, beyan, check kapıları).
+    OpenCode fork'u taban olmaktan çıkar (arşiv/referans olarak durur); yeni
+    iskelet hafif bir kabuk + motor CLI köprüsüyle kurulur. Gerekçe: fork'un
+    gövdesiyle savaşmak (yüzeyleri tek tek temizlemek) yerine, hiç gerekmeyen
+    kodu taşımamak. Tasarım sistemi (tokenlar/tema) yeni kabuğa aynen taşınır.
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 
