@@ -20,6 +20,8 @@ function pkgRepo() {
     writeJson(path.join(root, "bench/baseline.json"), BASE);
     writeText(path.join(root, "evolution/CHANGELOG.md"), "# Evrim günlüğü\n\n");
     writeText(path.join(root, "skills/a.md"), "kural\n");
+    // Ten registrations so BASE's Tier A total (10) matches the on-disk recount the evolve audit makes.
+    writeText(path.join(root, "tests", "a.test.js"), Array.from({ length: 10 }, (_, i) => `test("t${i + 1}", () => {});`).join("\n") + "\n");
     git(["add", "-A"], root); git(["commit", "-qm", "ilk"], root);
     git(["remote", "add", "origin", remote], root); git(["push", "-q", "origin", "main"], root);
     return { root, remote };
@@ -105,6 +107,18 @@ test("evrim: kabul commit'i başarısız olursa geri alınır (throw, HEAD ve s�
     eq(readJson(path.join(root, "package.json")).version, "1.0.0", "sürüm");
     eq(git(["status", "--porcelain"], root).out, "", "ağaç temiz");
     eq(remoteHead(remote), beforeHead, "uzak depo");
+});
+test("evrim: sahte Tier A toplamı çapraz denetimde reddedilir (bench JSON'ı yeşil gösterse bile)", () => {
+    const { root, remote } = pkgRepo();
+    const before = remoteHead(remote);
+    candidate(root, "sahte-olcum", { "skills/a.md": "yeni kural\n" });
+    const inflated = evolve({ root, branch: "evrim/sahte-olcum", bench: () => ({ ...same(), A: { ok: true, passed: 999, total: 999 } }) });
+    ok(!inflated.accepted && /çapraz denetim/.test(inflated.why), inflated.why);
+    candidate(root, "eksik-olcum", { "skills/a.md": "yeni kural\n" });
+    const shrunk = evolve({ root, branch: "evrim/eksik-olcum", bench: () => ({ ...same(), A: { ok: true, passed: 5, total: 5 } }) });
+    ok(!shrunk.accepted && /çapraz denetim/.test(shrunk.why), shrunk.why);
+    eq(readJson(path.join(root, "package.json")).version, "1.0.0");
+    eq(remoteHead(remote), before);
 });
 test("evrim: paketin kendisi gizlilik taramasından temiz geçer (yoksa her evrim reddedilir)", () => {
     eq(scan(PKG_ROOT).map((f) => `${f.file}:${f.line} ${f.rule}`), []);
