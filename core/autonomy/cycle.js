@@ -340,9 +340,10 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
 // id (statements.idOf), so the same candidate can never become two ledger lines. Status on the event
 // is "aday" (proposed, not yet in the ledger); the ledger itself derives etkin/eski on read and never
 // stores a status.
-// C6 merge seam: if statements.js grows enqueueOutbox/drainOutbox, those are preferred here and the
-// local queue file below stays untouched. Until then the queue is .evrim/beyan-outbox.jsonl next to
-// the ledger, owned by this block alone — swap the two helpers at merge time, nothing else changes.
+// C6 merge seam (resolved): statements.js owns the single outbox queue
+// (.evrim/beyanlar.outbox.jsonl, enqueueOutbox/drainOutbox above in statements.js);
+// the local statementOutboxFile fallback below is only for a statements module without
+// the seam, and is unreachable while the seam exists.
 const statementOutboxFile = (root) => path.join(root, ".evrim", "beyan-outbox.jsonl");
 const normSupersedes = (v) => [...new Set((Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean))];
 const normTur = (v) => v === undefined || v === null || v === "" ? null : (Number.isFinite(Number(v)) && /^-?\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : v);
@@ -431,6 +432,13 @@ export function flushStatementCandidates(cfg, now = new Date()) {
                 actor: event.actor || "harness",
                 now: event.at || now
             });
+            // appendStatement queues on I/O failure itself (C6): that is a kept candidate,
+            // not a written one — report it as queued, the entry is already in the outbox.
+            if (r.queued && !r.duplicate) {
+                kept.push(event);
+                errors.push(`${event.id}: defter yazımı başarısız, kuyruğa alındı`);
+                continue;
+            }
             written.push({ event, entry: r.entry, duplicate: r.duplicate });
         } catch (e) {
             kept.push(event);

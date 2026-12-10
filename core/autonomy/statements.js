@@ -60,6 +60,34 @@ function appendLine(p, entry) {
     const prefix = raw && !raw.endsWith("\n") ? "\n" : "";
     appendText(p, prefix + JSON.stringify(entry) + "\n");
 }
+// C6+C7 merge seam: the candidate queue (cycle.js statementCandidate) shares THIS
+// outbox file and entry shape. enqueueOutbox normalizes a candidate event (or a ready
+// entry) into a ledger-shaped entry and queues it once per canonical id; drainOutbox
+// moves the queue out (read + clear) so the caller re-offers each entry to
+// appendStatement and re-queues only what still fails. One queue, one file.
+export function enqueueOutbox(root, item) {
+    if (!item || typeof item !== "object" || typeof item.id !== "string" || typeof item.text !== "string") throw new Error("kuyruğa yalnız kimlikli beyan kaydı girer");
+    const entry = {
+        id: item.id,
+        kind: String(item.kind || "karar").trim().toLocaleLowerCase("tr"),
+        text: normText(item.text),
+        actor: String(item.actor || "owner"),
+        supersedes: normList(item.supersedes || []),
+        possibleConflicts: normList(item.possibleConflicts || []),
+        source: normSource(item.source || {}),
+        confidence: CONFIDENCES.includes(item.confidence) ? item.confidence : "aday",
+        createdAt: isoNow(item.createdAt || item.at)
+    };
+    if (loadOutbox(root).some((e) => e.id === entry.id)) return entry;
+    appendLine(outboxFile(root), entry);
+    return entry;
+}
+export function drainOutbox(root) {
+    const entries = loadOutbox(root);
+    if (!entries.length) return entries;
+    try { fs.unlinkSync(outboxFile(root)); } catch (_) { try { writeText(outboxFile(root), ""); } catch (_) { /* next drain retries */ } }
+    return entries;
+}
 
 // Derived status: an entry is superseded when any loaded entry names it in supersedes.
 export function supersededIds(entries) {
@@ -163,6 +191,15 @@ export function replayOutbox(root, opts = {}) {
     const replayed = [], duplicates = [], failed = [], remaining = [];
     for (const entry of pending) {
         if (known.has(entry.id)) { duplicates.push(entry); continue; }
+        // Queued entries were scanned before queueing on the appendStatement path, but a
+        // candidate event queued unscanned (cycle.js) must never reach the ledger through
+        // replay: re-scan here, poison stays queued and is reported, never landed.
+        const bad = scanText(entry.text || "");
+        if (bad.length) {
+            failed.push({ id: entry.id, error: `gizlilik reddi: kuyruktaki kayıt taranamadı (${bad.map((b) => b.rule).join(", ")})` });
+            remaining.push(entry);
+            continue;
+        }
         try {
             appendLine(file(root), entry);
             known.add(entry.id);

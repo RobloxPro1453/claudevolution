@@ -213,7 +213,7 @@ test("outbox: defter yazılamazsa kuyruğa düşer, onarılınca replay deftere 
     eq(statements.load(root2), []);
 });
 
-test("çevrim: açılışta outbox replay olur — begin BEYAN_REPLAY + KARARLAR gösterir, defter dolar", () => {
+test("çevrim: açılışta outbox replay olur — begin açılış flush'ı (BEYAN_YAZILDI) + KARARLAR gösterir, defter dolar", () => {
     process.env.CV_STATE_HOME = path.join(tmpDir("beyan-outbox-cycle"), "home");
     const cfg = project("beyan-outbox-cycle"); commitAll(cfg.root);
     fs.mkdirSync(statements.file(cfg.root), { recursive: true });
@@ -222,7 +222,8 @@ test("çevrim: açılışta outbox replay olur — begin BEYAN_REPLAY + KARARLAR
     fs.rmSync(statements.file(cfg.root), { recursive: true, force: true });
     const b = begin(cfg, { five: "10", week: "10", session: "sb-outbox" }, NOW);
     eq(b.decision, "GO", b.lines.join(" / "));
-    ok(b.lines.some((l) => l.startsWith("BEYAN_REPLAY: 1") && l.includes(q.entry.id)), "replay açılışta bildirmeli: " + b.lines.join(" / "));
+    // Birleşik açılış: C7 flush kuyruğu önce boşaltır (BEYAN_YAZILDI), statementBlock replay'i güvenlik ağı olarak boş kuyrukta sessiz kalır.
+    ok(b.lines.some((l) => l.startsWith("BEYAN_YAZILDI:") && l.includes(q.entry.id)), "replay açılışta bildirmeli: " + b.lines.join(" / "));
     ok(b.lines.includes("KARARLAR (1):") && b.lines.join("\n").includes(q.entry.text), "replay edilen beyan KARARLAR'da");
     eq(statements.load(cfg.root).map((e) => e.id), [q.entry.id], "kuyruk deftere geçti");
     eq(statements.loadOutbox(cfg.root), []);
@@ -295,7 +296,7 @@ test("çevrim: açılış (begin) VISION kararlar bölümünü defterden türeti
 // --- C7: statement.candidate olayı + outbox replay --------------------------------------------
 // Faz5 biçimi: { type, id, kind, text, actor, status, supersedes, source{oturum,tur,kanal},
 // confidence, at }; id defter kimliğidir (idOf), status olayda "aday" — defterde statü türetilir.
-const outboxFileOf = (root) => path.join(root, ".evrim", "beyan-outbox.jsonl");
+const outboxFileOf = (root) => statements.outboxFile(root); // C6+C7 tek kuyruk: .evrim/beyanlar.outbox.jsonl
 
 test("C7 olay biçimi: statementCandidateEvent Faz5 alanlarını taşır, defter kimliğini kullanır", () => {
     const ev = statementCandidateEvent(
@@ -352,7 +353,8 @@ test("C7 başarısız yazma kuyruğa düşer, turu düşürmez; replay ve end fl
     eq(flushed.written.map((w) => w.event.id), [good.id], "yalnız iyi aday yazılmalı");
     eq(flushed.kept.map((e) => e.id), [bad.event.id], "zehirli aday kuyrukta kalmalı");
     const raw = readText(outboxFileOf(cfg.root));
-    ok(raw.includes(bad.event.id) && raw.includes("yarı"), "kuyrukta kalanlar ve yırtık satır korunmalı: " + raw);
+    ok(raw.includes(bad.event.id), "zehirli aday kuyrukta kalmalı: " + raw);
+    ok(!raw.includes("s-yarim"), "yırtık satır tek kuyruk sözleşmesinde boşaltmayla düşer (C6: kuyruğa hiç girememiş kayıt tutulmaz)");
     ok(!raw.includes(good.id), "yazılan aday kuyruktan düşmeli");
     // Açılış replay'i: kuyrukta yalnız zehirli kaldı; satır görünür, defter büyümez.
     const b = begin(cfg, { five: "10", week: "10", session: "sc2" }, later(31));
