@@ -340,3 +340,93 @@ test("saveState kilidi (B7): kilit alınamazsa açık hata ve dosya değişmez; 
     eq(agent.loadState(cfg, "T-001").cost, 2, "kilit bırakılınca yazım sürer");
     ok(!fs.existsSync(`${file1}.lock`), "kilit kalıntısı olmamalı");
 });
+
+// --- MOTOR v2 C2: çapraz-aile doğrulayıcı parametresi (delegate.crossFamilyVerify + delegate.verifyProvider)
+import { familyOfEngine, resolveCrossFamily, reviewWithLenses, verifyTask } from "../core/delegate/verify.js";
+
+const xfCfg = (extra = {}) => ({
+    delegate: {
+        provider: "deepseek",
+        providers: {
+            deepseek: { apiBase: "https://api.deepseek.com", model: "deepseek-flash", keyEnv: "CV_XF_DS_KEY" },
+            anthropic: { apiBase: "https://api.anthropic.com", model: "claude-sonnet", keyEnv: "CV_XF_AN_KEY" }
+        },
+        ...extra
+    }
+});
+const PASS_REVIEW = () => ({ message: { content: JSON.stringify({ verdict: "PASS", perspectives: { security: "PASS", correctness: "PASS", scope: "PASS" }, findings: [] }) } });
+
+test("çapraz-aile: aile mevcut provider/model alanlarından türetilir; config yoksa zorunluluk yok", () => {
+    eq(familyOfEngine("deepseek", { model: "deepseek-flash" }), "deepseek");
+    eq(familyOfEngine("p1", { model: "gpt-5" }), "openai", "bilinen model satıcısı takma addan önce");
+    eq(familyOfEngine("p2", { model: "claude-sonnet" }), "anthropic");
+    eq(familyOfEngine("takma", { model: "gpt-5", family: "ozel" }), "ozel", "açık family alanı kazanır (master-brain sırası)");
+    eq(familyOfEngine(null, {}), null);
+    const def = resolveCrossFamily(xfCfg());
+    eq([def.required, def.sameFamily, def.coderFamily, def.verifyFamily, def.violation], [false, true, "deepseek", "deepseek", false], "yapılandırma yoksa eski davranış: aynı aile olabilir");
+    const req = resolveCrossFamily(xfCfg({ crossFamilyVerify: true, verifyProvider: "anthropic" }));
+    eq([req.required, req.sameFamily, req.coderFamily, req.verifyFamily, req.violation], [true, false, "deepseek", "anthropic", false]);
+    const alias = resolveCrossFamily({ delegate: { provider: "ds1", crossFamilyVerify: true, verifyProvider: "ds2", providers: { ds1: { model: "deepseek-flash" }, ds2: { model: "deepseek-chat", family: "deepseek" } } } });
+    eq([alias.sameFamily, alias.violation], [true, true], "farklı takma adlar ama açıkça aynı aile: yine aynı aile");
+});
+
+test("çapraz-aile: zorunluysa aynı-aile inceleme model çağrılmadan FAIL; config yoksa aynen PASS", async () => {
+    let calls = 0;
+    const chat = async () => { calls++; return PASS_REVIEW(); };
+    const same = await reviewWithLenses(xfCfg({ crossFamilyVerify: true }), "T-1", "spec", "diff", { chat });
+    eq([same.verdict, calls, same.crossFamily.violation], ["FAIL", 0, true], "aynı aile: model harcanmadan FAIL");
+    ok(same.findings.some((f) => f.category === "cross_family_verify" && f.blocker), "blocker bulgu işaretlenmeli: " + JSON.stringify(same.findings));
+    const legacy = await reviewWithLenses(xfCfg(), "T-1", "spec", "diff", { chat });
+    eq([legacy.verdict, calls, legacy.crossFamily.required], ["PASS", 1, false], "config yoksa mevcut davranış korunur");
+});
+
+test("çapraz-aile: verifyProvider doğru sağlayıcıya yönlendirir; ladder coder ailesine düşerse FAIL", async () => {
+    let seenProvider = null;
+    const routed = await reviewWithLenses(xfCfg({ crossFamilyVerify: true, verifyProvider: "anthropic" }), "T-1", "spec", "diff", {
+        chat: async (cfg) => { seenProvider = cfg.delegate.provider; return PASS_REVIEW(); }
+    });
+    eq([routed.verdict, seenProvider, routed.crossFamily.verifyFamily, routed.crossFamily.violation], ["PASS", "anthropic", "anthropic", false], "inceleme anthropic sağlayıcısıyla koşmalı");
+    const fellBack = await reviewWithLenses(xfCfg({ crossFamilyVerify: true, verifyProvider: "anthropic" }), "T-1", "spec", "diff", {
+        chat: async () => ({ ...PASS_REVIEW(), provider: "deepseek", model: "deepseek-flash" })
+    });
+    eq(fellBack.verdict, "FAIL", "gerçek çağrı coder ailesindeyse (ladder düşüşü) sonuç reddedilir");
+    ok(fellBack.findings.some((f) => f.category === "cross_family_verify"), "ladder düşüşü işaretlenmeli");
+    eq(fellBack.crossFamily.actualFamily, "deepseek");
+});
+
+test("çapraz-aile: bilinmeyen aile ve eksik verifyProvider fail-closed FAIL", async () => {
+    let calls = 0;
+    const chat = async () => { calls++; return PASS_REVIEW(); };
+    const noCoder = await reviewWithLenses({ delegate: { providers: { anthropic: { model: "claude-sonnet" } } } }, "T-1", "spec", "diff", { chat, crossFamilyVerify: true, verifyProvider: "anthropic" });
+    eq([noCoder.verdict, calls], ["FAIL", 0], "yazan aile bilinemezse çapraz-aile kanıtlanamaz: çağrı yok");
+    // Gerçek chat ile: providers'ta olmayan açık verifyProvider, sessizce coder'a düşmek yerine reddedilir.
+    const missing = await reviewWithLenses(xfCfg({ crossFamilyVerify: true, verifyProvider: "yok-boyle" }), "T-1", "spec", "diff", {});
+    eq(missing.verdict, "FAIL");
+    ok(missing.findings.some((f) => f.category === "cross_family_verify" && /providers/.test(f.evidence)), "eksik sağlayıcı gerekçesi bulguda olmalı");
+    eq(calls, 0, "model çağrılmamalı");
+});
+
+test("çapraz-aile: verifyTask checks.crossFamily config'ten beslenir; aynı-aile review PASS sonucunu FAIL'e çevirir", async () => {
+    const cfg = project();
+    git(["branch", "-M", "main"], cfg.root);
+    writeText(path.join(cfg.root, "src/b.js"), "export const b = 2;\n");
+    git(["add", "-A"], cfg.root); git(["commit", "-qm", "b"], cfg.root);
+    git(["checkout", "-qb", "cv/T-001"], cfg.root);
+    writeText(path.join(cfg.root, "src/c.js"), "export const c = 3;\n");
+    git(["add", "-A"], cfg.root); git(["commit", "-qm", "c"], cfg.root);
+    git(["checkout", "-q", "main"], cfg.root);
+    const providers = {
+        deepseek: { apiBase: "https://api.deepseek.com", model: "deepseek-flash", keyEnv: "CV_XF_DS_KEY" },
+        anthropic: { apiBase: "https://api.anthropic.com", model: "claude-sonnet", keyEnv: "CV_XF_AN_KEY" }
+    };
+    let seen = null;
+    const chat = async (c) => { seen = c.delegate.provider; return PASS_REVIEW(); };
+    const crossCfg = { ...cfg, baseBranch: "main", delegate: { ...cfg.delegate, providers, crossFamilyVerify: true, verifyProvider: "anthropic" } };
+    const pass = await verifyTask(cfg.root, "T-001", { cfg: crossCfg, review: true, chat });
+    eq([pass.verdict, seen, pass.checks.crossFamily.ok, pass.checks.crossFamily.coderFamily, pass.checks.crossFamily.verifyFamily], ["PASS", "anthropic", true, "deepseek", "anthropic"], "çapraz-aile review PASS");
+    seen = null;
+    const sameCfg = { ...cfg, baseBranch: "main", delegate: { ...cfg.delegate, providers, crossFamilyVerify: true } };
+    const fail = await verifyTask(cfg.root, "T-001", { cfg: sameCfg, review: true, chat });
+    eq([fail.verdict, seen, fail.checks.crossFamily.ok], ["FAIL", null, false], "aynı-aile review çağrılmadan reddedilir");
+    ok(fail.findings.some((f) => f.category === "cross_family_verify"), "bulgu verifyTask sonucuna da taşınmalı");
+});
