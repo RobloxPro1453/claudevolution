@@ -14,7 +14,7 @@ const COMMANDS = {
     doctor: "gözetimsiz çalışma önkoşullarını denetle (hiçbir şeyi değiştirmez)",
     status: "tur, kota, şeritler, hafıza özeti",
     distill: "damıtma için yeni dersler, adaylar, ölçüler (--mark: damıtıldı işaretle)",
-    intent: "alt-metin motoru: \"<istek>\" → niyet kartı (söylenmeyen beklentiler, az soru, self-test adımları); coverage | kinds",
+    intent: "alt-metin motoru: \"<istek>\" [--adaptive] → niyet kartı (söylenmeyen beklentiler, az soru, self-test adımları); coverage | kinds",
     stack: "masaüstü yığını: suggest \"<istek>\" | new <yığın> [--name A] [--dir K] | list",
     check: "masaüstü uygulama denetimi: derle, --screenshot (boş mu), --self-test adımları; tur check.json'a yazılır",
     telegram: "bitince tek haber + yetkili uzaktan kumanda: setup --chat <id> | test | poll [--every sn] | done",
