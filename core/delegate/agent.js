@@ -306,63 +306,8 @@ const schema = (tools, names) => names.map((name) => ({ type: "function", functi
 
 // Run output without the noise that changes on every run (timings, dates, process ids, temp paths, addresses):
 // two runs of one unchanged failing test must look the same, or the guards below never see the repeat.
-export function normalizeOutput(text) {
-    return String(text || "")
-        .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, "<time>")
-        .replace(/\b\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\b/g, "<time>")
-        .replace(/\b\d+(?:[.,]\d+)?\s*(?:ms|µs|us|ns|s|sec|secs|seconds?|sn|saniye|dk|min|minutes?)\b/gi, "<dur>")
-        .replace(/\b(pid|process|thread)(\s*[:=#]?\s*)\d+/gi, "$1$2<n>")
-        .replace(/\b0x[0-9a-f]{6,}\b/gi, "<addr>")
-        .replace(/(?:[A-Za-z]:)?[\\/][^\s:'"]*?[\\/](?:temp|tmp)[\\/][^\s:'")]+/gi, "<tmp>")
-        .replace(/[ \t]+$/gm, "");
-}
-const READ_TOOLS = new Set(["read_file", "list_files", "search"]);
-const isFailure = (name, result) => { const s = String(result); return s.startsWith("ERROR") || (name === "run" && /^exit [1-9]\d*/.test(s)); };
-
-// Loop detection. Counts (1) the same tool with the same arguments failing the same way, including a build
-// or test that exits non-zero (it never started with "ERROR", so it was never counted), and (2) the same
-// read repeated while no file changed in between (the answer cannot be different). Returns the count and
-// its kind ("fail" | "read"); a write resets the read counts.
-export function loopGuard() {
-    const seen = new Map();
-    let clock = null;
-    return (name, args, result, writeClock = 0) => {
-        if (writeClock !== clock) {
-            for (const k of [...seen.keys()]) if (k.startsWith("R\u0000")) seen.delete(k);
-            clock = writeClock;
-        }
-        let key, kind;
-        if (isFailure(name, result)) { kind = "fail"; key = "F\u0000" + name + "\u0000" + JSON.stringify(args) + "\u0000" + normalizeOutput(result).slice(0, 400); }
-        else if (READ_TOOLS.has(name)) { kind = "read"; key = "R\u0000" + name + "\u0000" + JSON.stringify(args); }
-        else return { n: 0, kind: null };
-        const n = (seen.get(key) || 0) + 1;
-        seen.set(key, n);
-        return { n, kind };
-    };
-}
-
-// Stagnation circuit breaker (consilium/stagnation.rs): SHA-1 of (command + git diff + normalized run output).
-export function stagnationFingerprint(diff, output, command) {
-    return crypto.createHash("sha1")
-        .update(String(command || ""))
-        .update("\u0000")
-        .update(String(diff || ""))
-        .update("\u0000")
-        .update(normalizeOutput(output))
-        .digest("hex");
-}
-
-export function stagnationGuard() {
-    const seen = new Set();
-    return (command, diff, output) => {
-        const s = String(output || "");
-        if (!/^exit [1-9]\d*/.test(s) && !s.startsWith("ERROR")) return { stalled: false, fingerprint: null };
-        const fp = stagnationFingerprint(diff, s, command);
-        const stalled = seen.has(fp);
-        seen.add(fp);
-        return { stalled, fingerprint: fp };
-    };
-}
+import { loopGuard, normalizeOutput, stagnationFingerprint, stagnationGuard } from "./agent-guards.js";
+export { loopGuard, normalizeOutput, stagnationFingerprint, stagnationGuard };
 
 async function captureChanges(ctx) {
     if (!ctx || typeof ctx.git !== "function" || !ctx.wt || !exists(ctx.wt)) return "";
@@ -386,11 +331,8 @@ async function captureChanges(ctx) {
 
 // ------------------------------------------------------------------------------------------- model
 // Exponential backoff with bounded jitter: base * 2^attempt (+ 0..25% jitter), capped at maxMs.
-export function backoffDelay(attempt, baseMs = 1500, maxMs = 60000, rand = Math.random) {
-    const exp = Math.min(maxMs, Math.max(0, baseMs) * Math.pow(2, Math.max(0, attempt)));
-    const jitter = Math.floor(exp * 0.25 * Math.max(0, Math.min(1, Number(rand()) || 0)));
-    return Math.min(maxMs, exp + jitter);
-}
+import { backoffDelay, classifyFailure, retryAfterMs } from "./agent-retry.js";
+export { backoffDelay, classifyFailure, retryAfterMs };
 
 // Build failover ladder: primary provider/model followed by opts.fallbackModels / cfg.delegate.fallbackModels.
 export function buildLadder(cfg, primaryKey, opts = {}) {
@@ -448,58 +390,7 @@ function apiKey(cfg) {
     return key;
 }
 
-const isUnavailableMsg = (status, text) => status === 404 || /model.*not[ _-]?found|does not exist|unavailable|not available/i.test(String(text || ""));
-
-// Why a call failed, from the status and the provider's error code, never from display words alone
-// (craft-anything ai/src/failure.rs + OMK specs/090-quota-no-retry, MIT/Apache-2.0):
-//   billing  402 / insufficient balance or quota: waiting cannot help -> next rung at once, no wait
-//   auth     401 / 403 / invalid key: this key will not work -> next rung at once
-//   rate     429: wait (Retry-After if given, at most 60 s) and retry
-//   transient 408 / 5xx / network: wait with backoff and retry
-//   unavailable model or service -> next rung at once;  config  other 4xx: the request itself is wrong
-export function classifyFailure(status, text = "") {
-    const t = String(text || "");
-    if (status === 402 || /insufficient[ _-]?(?:balance|quota|funds|credit)|billing|quota[ _-]?exceeded|payment required/i.test(t)) return "billing";
-    if (status === 401 || status === 403 || /invalid[ _-]?api[ _-]?key|authentication|unauthori[sz]ed|permission[ _-]?denied/i.test(t)) return "auth";
-    if (isUnavailableMsg(status, t)) return "unavailable";
-    if (status === 429) return "rate";
-    if (status === 408 || status >= 500 || !status) return "transient";
-    return "config";
-}
-// A provider's wait hint (Retry-After header or "retry after N s" in the text), bounded to 60 s.
-export function retryAfterMs(headerValue, text = "") {
-    let s = null;
-    const h = String(headerValue ?? "").trim();
-    if (/^\d+(\.\d+)?$/.test(h)) s = Number(h);
-    else if (h) { const at = Date.parse(h); if (Number.isFinite(at)) s = (at - Date.now()) / 1000; }
-    if (s === null) {
-        const m = String(text || "").match(/(?:retry[- ]after(?:-ms)?|try again in)\s*:?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?|m|min|minutes?)?/i);
-        if (m) s = Number(m[1]) * (/^ms|^milli/i.test(m[2] || "") || /retry-after-ms/i.test(m[0]) ? 0.001 : /^m/i.test(m[2] || "") ? 60 : 1);
-    }
-    if (s === null || !Number.isFinite(s) || s < 0) return null;
-    return Math.min(60000, Math.round(s * 1000));
-}
-
-// Response headers as a plain map for the fleet 429 classifier: a real Headers
-// (entries) or a plain object passes through; a get()-only header set is probed
-// for the names the fleet classifier reads (quota rejection, codex use, no-retry).
-function responseHeaders(res) {
-    const h = res && res.headers;
-    if (!h) return {};
-    const out = {};
-    if (typeof h.entries === "function" && typeof h.get === "function") {
-        try { for (const [k, v] of h.entries()) out[String(k).toLowerCase()] = String(v); } catch (_) { /* fall through */ }
-        if (Object.keys(out).length) return out;
-    }
-    if (typeof h === "object") for (const [k, v] of Object.entries(h)) if (typeof v !== "function") out[String(k).toLowerCase()] = String(v);
-    if (typeof h.get === "function") {
-        for (const name of ["retry-after", "x-should-retry", "anthropic-ratelimit-unified-5h-status", "anthropic-ratelimit-unified-7d-status", "anthropic-ratelimit-unified-7d_oi-status", "anthropic-ratelimit-requests-remaining", "x-codex-primary-used-percent", "x-codex-secondary-used-percent"]) {
-            if (name in out) continue;
-            try { const v = h.get(name); if (v != null) out[name] = String(v); } catch (_) { /* ignore */ }
-        }
-    }
-    return out;
-}
+import { responseHeaders } from "./agent-retry.js";
 
 // The request that goes out must be one the API accepts, whatever the stored history holds
 // (DeepSeek thinking mode, ERRATA E15; OMK openai-completions.ts requiresReasoningContentOnAssistantMessages;
@@ -718,46 +609,8 @@ export const stateDir = stateDirOf;
 export { spentToday, spentTotal };
 export const laneDir = (cfg, lane) => path.join(expand(cfg.delegate.worktreeRoot, cfg.root, cfg.project), "lane-" + lane);
 export const branchOf = (cfg, task) => cfg.delegate.branchPrefix + task;
-const stateFileOf = (cfg, task) => path.join(stateDir(cfg), task + ".json");
-export const loadState = (cfg, task) => readJson(stateFileOf(cfg, task), { task, runs: [], cost: 0 });
-
-// Task-state read-modify-write (plan B7): foreground and a lane can finish the SAME task at overlapping
-// times. A snapshot loaded before the long model loop and blindly saved afterwards lets the second
-// writer undo the first (lost runs/cost, stale status), even though writeJson itself is atomic.
-// So mutations re-read the file INSIDE the filelock keyed by that task's own state file
-// (`<task>.json.lock`, see core/lib/filelock.js): writers on the same task serialize, writers on
-// different tasks use different files and never block each other. filelock.acquire already waits a
-// bounded time (30 s here; stale-owner takeover included) and then throws LockBusyError; we let it
-// propagate with task context instead of writing unlocked or dropping the update silently — a loud
-// failure beats lost state. Prefer updateState over saveState whenever the caller mutated a snapshot
-// it loaded earlier: saveState is a full-object write and takes the same lock, but a stale snapshot
-// would still re-impose its old runs/cost over a concurrent writer who saved in between.
-const STATE_LOCK_TIMEOUT_MS = 30000;
-export function updateState(cfg, task, mutate, opts = {}) {
-    if (!task) throw new Error("updateState: task is required");
-    if (typeof mutate !== "function") throw new Error("updateState: mutate must be a function");
-    const file = stateFileOf(cfg, task);
-    try {
-        return withFileLock(file, () => {
-            const fresh = loadState(cfg, task);
-            fresh.task = task;
-            if (!Array.isArray(fresh.runs)) fresh.runs = [];
-            if (typeof fresh.cost !== "number" || !Number.isFinite(fresh.cost)) fresh.cost = 0;
-            const next = mutate(fresh) || fresh;
-            next.task = task;
-            if (!Array.isArray(next.runs)) next.runs = [];
-            writeJson(file, next);
-            return next;
-        }, { timeoutMs: opts.timeoutMs ?? STATE_LOCK_TIMEOUT_MS });
-    } catch (e) {
-        if (e instanceof LockBusyError) e.message = `could not save state for task ${task} (${path.basename(file)}): ${e.message}; refusing to overwrite state without the lock`;
-        throw e;
-    }
-}
-export function saveState(cfg, state, opts = {}) {
-    if (!state || !state.task) throw new Error("saveState: state.task is required");
-    return updateState(cfg, state.task, () => state, opts);
-}
+import { loadState, saveState, updateState } from "./agent-state.js";
+export { loadState, saveState, updateState };
 
 // Spend ledger lives in ledger.js (readLedger/spentToday/spentTotal).
 

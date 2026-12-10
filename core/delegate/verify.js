@@ -24,77 +24,8 @@ const SKIP_TEST_RE = /\b(?:test|it|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe
 const EMPTY_TEST_LINE_RE = /\b(?:test|it)\s*\([^,]+,\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{\s*\}\s*\)|^\s*def\s+test_\w+\s*\([^)]*\)\s*:\s*(?:pass|\.\.\.)\s*$/;
 const PRESENCE_ONLY_RE = /\.\s*(?:toBeDefined|toBeTruthy)\s*\(\s*\)/;
 
-// --- Receipt HMAC (MOTOR v2 B1/A1): receipts are signed with a machine-local HMAC-SHA256 key so a
-// hand-edited or hand-written receipt cannot pass. Key resolution, in order:
-//   1. opts.receiptKey (Buffer/Uint8Array/hex-or-text string) — programmatic/test use.
-//   2. opts.receiptKeyPath or env CV_RECEIPT_KEY_PATH — explicit key file (e.g. a temp dir in tests).
-//   3. <state home>/receipt-hmac.key, created on first use (32 random bytes, hex, mode 0600 best effort).
-// The state home mirrors core/autonomy/share.js stateHome (CV_STATE_HOME, else ~/.claudevolution): one
-// machine-wide key for every project, never inside a repo (so it is never committed), and already
-// sandbox-redirected by tests/harness.js. A raw secret env var is deliberately not supported: child
-// build/test processes inherit the environment, a key file does not leak that way.
-// Threat model: this stops fabricated/edited receipt JSON; a process running as the same OS user that
-// reads the key can still forge — HMAC here is tamper evidence, not a sandbox boundary.
-export const RECEIPT_KEY_FILE = "receipt-hmac.key";
-const receiptStateHome = () => process.env.CV_STATE_HOME || path.join(home(), ".claudevolution");
-export function receiptKeyPath(opts = {}) {
-    return opts.receiptKeyPath || process.env.CV_RECEIPT_KEY_PATH || path.join(receiptStateHome(), RECEIPT_KEY_FILE);
-}
-function keyBytesFromText(text) {
-    const t = String(text || "").trim();
-    if (!t) return null;
-    if (/^[0-9a-fA-F]+$/.test(t) && t.length >= 32 && t.length % 2 === 0) return Buffer.from(t, "hex");
-    const b = Buffer.from(t, "utf8");
-    return b.length >= 16 ? b : null;
-}
-export function loadReceiptKey(opts = {}) {
-    try {
-        if (opts.receiptKey !== undefined && opts.receiptKey !== null) {
-            if (Buffer.isBuffer(opts.receiptKey) || opts.receiptKey instanceof Uint8Array) return opts.receiptKey.length >= 16 ? Buffer.from(opts.receiptKey) : null;
-            return keyBytesFromText(opts.receiptKey);
-        }
-        const p = receiptKeyPath(opts);
-        try { return keyBytesFromText(fs.readFileSync(p, "utf8")); }
-        catch (_) { /* create below */ }
-        const generated = crypto.randomBytes(32);
-        fs.mkdirSync(path.dirname(p), { recursive: true });
-        try {
-            fs.writeFileSync(p, generated.toString("hex") + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
-            return generated;
-        } catch (e) {
-            if (e && e.code === "EEXIST") return keyBytesFromText(fs.readFileSync(p, "utf8"));
-            throw e;
-        }
-    } catch (_) { return null; }
-}
-function canonicalValue(v) {
-    if (Array.isArray(v)) return v.map(canonicalValue);
-    if (v && typeof v === "object") {
-        const out = {};
-        for (const k of Object.keys(v).sort()) { if (v[k] !== undefined) out[k] = canonicalValue(v[k]); }
-        return out;
-    }
-    return v;
-}
-// Canonical payload: every receipt field except `hmac` itself, keys sorted at every depth, so any
-// edited field (treeSha, buildOk, testsBy, ...) changes the signature and is rejected.
-export function receiptPayloadString(receipt) {
-    const { hmac, ...rest } = receipt || {};
-    return "cv-receipt-hmac-v1\n" + JSON.stringify(canonicalValue(rest));
-}
-export function signReceipt(receipt, key) {
-    if (!key) return null;
-    return crypto.createHmac("sha256", key).update(receiptPayloadString(receipt), "utf8").digest("hex");
-}
-// "ok" | "missing" (legacy/agent-written, no hmac) | "invalid" (tampered or wrong key) | "no-key"
-export function verifyReceiptSignature(receipt, key) {
-    const sig = receipt && typeof receipt.hmac === "string" ? receipt.hmac.trim().toLowerCase() : "";
-    if (!sig) return "missing";
-    if (!key) return "no-key";
-    const a = Buffer.from(sig, "utf8"), b = Buffer.from(signReceipt(receipt, key), "utf8");
-    if (a.length !== b.length) return "invalid";
-    return crypto.timingSafeEqual(a, b) ? "ok" : "invalid";
-}
+import { RECEIPT_KEY_FILE, loadReceiptKey, receiptKeyPath, receiptPayloadString, signReceipt, verifyReceiptSignature } from "./receipt-crypto.js";
+export { RECEIPT_KEY_FILE, loadReceiptKey, receiptKeyPath, receiptPayloadString, signReceipt, verifyReceiptSignature };
 
 // A diff that carries "a/" and "b/" prefixes even on a machine with `diff.noprefix=true`: the scanners
 // below find file names on "+++ b/<path>" lines, so the prefix must not depend on local git config.
@@ -432,66 +363,8 @@ function prepareExecWorktree(root, branch, cfg, opts) {
 // no providers entry is a blocker BEFORE any model call — independence that cannot be proven is not independence,
 // the same stance as the receipt checks in verifyTask. A reply naming its actual provider/model (the real chat()
 // returns both) is re-checked after the call, so a failover-ladder rung in the coder's family still fails.
-const MODEL_FAMILY_PREFIXES = [
-    [/^(?:gpt-|chatgpt|o[1345](?:[-_]|$))/i, "openai"],
-    [/^claude[-_]/i, "anthropic"],
-    [/^gemini[-_]/i, "google"],
-    [/^deepseek[-_]/i, "deepseek"],
-    [/^qwen/i, "alibaba"],
-    [/^llama[-_]/i, "meta"],
-    [/^(?:mistral|codestral|mixtral)/i, "mistral"]
-];
-const normFamily = (v) => {
-    const s = String(v == null ? "" : v).trim().toLowerCase();
-    return s || null;
-};
-function modelKnownFamily(model) {
-    const m = String(model || "").trim();
-    if (!m) return null;
-    if (m.includes("/")) {
-        const org = normFamily(m.split("/")[0]);
-        if (org) return org;
-    }
-    for (const [re, fam] of MODEL_FAMILY_PREFIXES) if (re.test(m)) return fam;
-    return null;
-}
-// Family of a providers-map entry (or a chat() reply's provider/model): explicit spec fields first
-// (master-brain order), then a known model vendor, then the provider name, then the model id's first token.
-export function familyOfEngine(name, spec) {
-    const sp = spec && typeof spec === "object" ? spec : {};
-    for (const v of [sp.family, sp.provider, sp.modelFamily, sp.vendor]) {
-        const f = normFamily(v);
-        if (f) return f;
-    }
-    const byModel = modelKnownFamily(sp.model);
-    if (byModel) return byModel;
-    const byName = normFamily(name);
-    if (byName) return byName;
-    return normFamily(String(sp.model || "").trim().split(/[-_./]/)[0]) || null;
-}
-export function resolveCrossFamily(cfg, opts = {}) {
-    const d = (cfg && cfg.delegate) || {};
-    const providers = d.providers && typeof d.providers === "object" ? d.providers : {};
-    const coderProvider = opts.coderProvider || opts.writerProvider || d.provider || null;
-    const verifyProvider = opts.verifyProvider || d.verifyProvider || d.provider || null;
-    const verifyExplicit = Boolean(opts.verifyProvider || d.verifyProvider);
-    const coderSpec = coderProvider && providers[coderProvider] ? providers[coderProvider] : null;
-    const verifySpec = verifyProvider && providers[verifyProvider] ? providers[verifyProvider] : null;
-    const coderFamily = normFamily(opts.coderFamily) || familyOfEngine(coderProvider, coderSpec);
-    const verifyFamily = normFamily(opts.verifyFamily) || familyOfEngine(verifyProvider, verifySpec);
-    const required = opts.crossFamilyVerify !== undefined ? opts.crossFamilyVerify === true : d.crossFamilyVerify === true;
-    // An explicitly configured reviewer with no providers entry cannot be routed (or proven cross-family):
-    // a config error, never a silent fall back to the coder's own provider. Injected fake chats (tests) skip this.
-    const missingVerifyProvider = verifyExplicit && Boolean(verifyProvider) && !verifySpec && !opts.chat;
-    const sameFamily = Boolean(coderFamily && verifyFamily && coderFamily === verifyFamily);
-    const unknown = !coderFamily || !verifyFamily;
-    return {
-        required, coderProvider, coderFamily, verifyProvider, verifyFamily,
-        sameFamily, unknown, missingVerifyProvider,
-        violation: Boolean(missingVerifyProvider || (required && (sameFamily || unknown))),
-        actualFamily: null
-    };
-}
+import { familyOfEngine, resolveCrossFamily } from "./cross-family.js";
+export { familyOfEngine, resolveCrossFamily };
 
 // Multi-perspective adversarial LLM rubric review (security, correctness, scope) with XML isolation & JSON extraction.
 export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {}) {
