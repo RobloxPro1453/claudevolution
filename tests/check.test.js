@@ -177,3 +177,127 @@ test("check: ajan run(check) ile kendi uygulamasına bakar; görüntü yalnız g
     await agent.loop(ctx, msgs2, "k", ctx.kit.taskTools, 5, 1, "finish", fake);
     ok(!msgs2.some((m) => Array.isArray(m.content)), "görmeyen sağlayıcıya resim gitmez");
 });
+
+// --- D2: cv check Tauri uyarlaması (src-tauri yolu, WebView2Loader, katman dizini; paralel D1 iskeletini varsayar) ---
+import { layersCheck, singleExeCheck } from "../core/check/check.js";
+import { companionDlls, importedDlls, strayDlls } from "../core/check/pe.js";
+import { programFor, tauriDir } from "../core/check/program.js";
+
+const tauriManifest = (name) => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\nname = "${name}_lib"\ncrate-type = ["staticlib", "cdylib", "rlib"]\n\n[build-dependencies]\ntauri-build = "2"\n\n[dependencies]\ntauri = { version = "2", features = ["custom-protocol"] }\nserde = "1"\n`;
+
+test("check(D2): Tauri programı src-tauri altında bulunur (kökte Cargo.toml yok); en yeni yardımcı exe seçilmez", () => {
+    const app = tmpDir("tauri-prog");
+    writeText(path.join(app, "src-tauri/Cargo.toml"), tauriManifest("defter"));
+    writeText(path.join(app, "src-tauri/src/main.rs"), "fn main() { defter_lib::run() }\n");
+    writeText(path.join(app, "src-tauri/src/lib.rs"), "pub fn run() {}\n");
+    writeText(path.join(app, "src-tauri/tauri.conf.json"), JSON.stringify({ productName: "Defter" }));
+    const ext = process.platform === "win32" ? ".exe" : "";
+    writeText(path.join(app, `src-tauri/target/release/defter${ext}`), "MZ");
+    // Daha yeni bir yardımcı exe: manifestin adı olmadığı için program sayılmaz.
+    writeText(path.join(app, `src-tauri/target/release/yardimci${ext}`), "MZ newer");
+    const t = Date.now() / 1000;
+    fs.utimesSync(path.join(app, `src-tauri/target/release/defter${ext}`), t - 100, t - 100);
+    eq(tauriDir(app), path.join(app, "src-tauri"));
+    eq(cargoPrograms(app), ["defter"], "src-tauri manifesti programı söyler");
+    const built = builtProgram(app);
+    eq(path.basename(built), "defter" + ext, "bildirilen Tauri programı, daha yeni yardımcı değil");
+    ok(built.includes(path.join("src-tauri", "target", "release")), built);
+    const pf = programFor({ root: app, check: {}, finalForm: {} });
+    eq([path.basename(pf.program), pf.why], ["defter" + ext, "src-tauri/Cargo.toml"]);
+});
+
+test("check(D2): derleme zinciri — build (npm run tauri build) sonrası program src-tauri/target altından bulunur, katman src-tauri/src taranır", async () => {
+    const dir = tmpDir("tauri-round");
+    git(["init", "-q", "-b", "main"], dir);
+    for (const [k, v] of [["user.email", "test@example.invalid"], ["user.name", "test"], ["commit.gpgsign", "false"]]) git(["config", k, v], dir);
+    init(dir, { name: "tauri-round" });
+    const cfgFile = path.join(dir, ".evrim/config.json"), c = readJson(cfgFile);
+    c.build = ["npm", "run", "tauri", "build"];
+    c.check = { ...c.check, kind: "window", enabled: false, program: null, selfTest: { steps: [] } };
+    c.finalForm = { ...c.finalForm, deliverable: null };
+    writeJson(cfgFile, c);
+    writeText(path.join(dir, "src-tauri/Cargo.toml"), tauriManifest("defter"));
+    writeText(path.join(dir, "src-tauri/src/main.rs"), "fn main() {}\n");
+    writeText(path.join(dir, "src-tauri/src/engine.rs"), "pub fn add(a: i32, b: i32) -> i32 { a + b }\n");
+    writeText(path.join(dir, "src-tauri/src/ui.rs"), "pub fn draw() {}\n");
+    writeText(path.join(dir, "package.json"), JSON.stringify({ scripts: { tauri: "tauri" } }));
+    git(["add", "-A"], dir); git(["commit", "-qm", "tauri app"], dir);
+    const ext = process.platform === "win32" ? ".exe" : "";
+    const exe = path.join(dir, "src-tauri/target/release/defter" + ext);
+    const calls = [];
+    const fake = async (prog, args) => {
+        calls.push([prog, ...args].join(" "));
+        if (prog === "npm") writeText(exe, "MZ"); // sahte tauri build: exe'yi yerine koyar
+        return { code: 0, text: "", timedOut: false };
+    };
+    const r = await runChecks(loadConfig(dir), { deps: { runProgram: fake, force: true } });
+    eq(calls, ["npm run tauri build"], "derleme komutu kökten aynen koşar");
+    eq(r.results.find((x) => x.id === "build").passed, true);
+    eq([r.program.file, r.program.why], [`src-tauri/target/release/defter${ext}`, "src-tauri/Cargo.toml"], "program build sonrası src-tauri altından bulunur");
+    const layers = r.results.find((x) => x.id === "layers");
+    ok(layers && layers.passed, JSON.stringify(r.results.map((x) => [x.id, x.passed, x.note])));
+});
+
+test("check(D2): katman taraması src-tauri/src altını tarar (ihlal orada yakalanır); kök src düzeni bozulmaz", () => {
+    const dir = tmpDir("tauri-layers");
+    eq(layersCheck(dir), null, "motor dosyası yoksa denetim yok");
+    writeText(path.join(dir, "src-tauri/src/engine.rs"), "// tauri::Builder yorumda\npub fn add() {}\n");
+    writeText(path.join(dir, "src-tauri/src/ui.rs"), "pub fn draw() {}\n");
+    eq(layersCheck(dir).passed, true);
+    writeText(path.join(dir, "src-tauri/src/engine/io.rs"), "pub fn save() { std::fs::write(\"a\", \"b\").unwrap(); }\n");
+    writeText(path.join(dir, "src-tauri/src/ui.rs"), "fn x() { let _ = std::fs::read(\"a\"); }\n");
+    const r = layersCheck(dir);
+    eq([r.passed, r.claims.filter((x) => !x.passed).map((x) => x.title.split(":")[0])], [false, ["src-tauri/src/engine/io.rs", "src-tauri/src/ui.rs"]]);
+    const egui = tmpDir("egui-layers");
+    writeText(path.join(egui, "src/engine.rs"), "pub fn add() {}\n");
+    writeText(path.join(egui, "src/ui.rs"), "fn x() { let _ = std::fs::read(\"a\"); }\n");
+    eq([layersCheck(egui).passed, layersCheck(egui).claims.filter((x) => !x.passed).map((x) => x.title.split(":")[0])], [false, ["src/ui.rs"]], "egui kök src düzeni aynen çalışır");
+});
+
+// Minimal PE32+ image importing the given DLL names (layout mirrors tests/pe.test.js, kept local: D2 owns only this file's tail).
+function peWithImports(second) {
+    const b = Buffer.alloc(0x300);
+    b.write("MZ", 0, "latin1");
+    b.writeUInt32LE(0x40, 0x3c);
+    b.write("PE\0\0", 0x40, "latin1");
+    b.writeUInt16LE(1, 0x46);
+    b.writeUInt16LE(240, 0x54); // SizeOfOptionalHeader (PE32+)
+    b.writeUInt16LE(0x20b, 0x58);
+    b.writeUInt32LE(16, 0x58 + 108);
+    b.writeUInt32LE(0x1040, 0x58 + 112 + 8);
+    const sec = 0x58 + 240;
+    b.write("data", sec, "latin1");
+    b.writeUInt32LE(0x200, sec + 8);
+    b.writeUInt32LE(0x1000, sec + 12);
+    b.writeUInt32LE(0x200, sec + 16);
+    b.writeUInt32LE(0x200, sec + 20);
+    b.writeUInt32LE(0x1080, 0x240 + 12);
+    b.writeUInt32LE(0x10a0, 0x240 + 20 + 12);
+    b.write("KERNEL32.dll\0", 0x280, "latin1");
+    b.write(second + "\0", 0x2a0, "latin1");
+    return b;
+}
+
+test("check(D2): PE kapısı WebView2Loader varlığını denetler — yanındaysa geçer, yoksa statik-CRT tavsiyesi vermeden kalır", () => {
+    const dir = tmpDir("tauri-pe");
+    const names = importedDlls(peWithImports("WebView2Loader.dll"));
+    eq(names, ["kernel32.dll", "webview2loader.dll"]);
+    eq(companionDlls(names), ["webview2loader.dll"]);
+    ok(strayDlls(names).includes("webview2loader.dll"), "Windows'un taşımadığı DLL stray sayılmaya devam eder");
+    const exe = path.join(dir, "defter.exe");
+    fs.writeFileSync(exe, peWithImports("WebView2Loader.dll"));
+    const missing = singleExeCheck({ program: exe });
+    eq(missing.passed, false, missing.note);
+    ok(missing.note.includes("webview2loader.dll") && missing.note.includes("WebView2Loader.dll beside the .exe"), missing.note);
+    ok(!/crt-static/.test(missing.note), "WebView2Loader yokluğunda statik C çalışma zamanı tavsiyesi verilmez: " + missing.note);
+    writeText(path.join(dir, "webview2loader.dll"), "MZ");
+    const present = singleExeCheck({ program: exe });
+    eq(present.passed, true, present.note);
+    ok(/webview2loader\.dll.*next to the \.exe/.test(present.note), present.note);
+    // Başka bir stray DLL'de eski davranış (statik CRT tavsiyesi) aynen sürer.
+    const other = path.join(dir, "diger.exe");
+    fs.writeFileSync(other, peWithImports("libunwind.dll"));
+    const missed = singleExeCheck({ program: other });
+    eq(missed.passed, false);
+    ok(/crt-static/.test(missed.note) && missed.note.includes("libunwind.dll"), missed.note);
+});

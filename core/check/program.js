@@ -2,10 +2,12 @@
 // binary or a build script was started once instead of the app; craft-anything pitfall "The newest program
 // isn't the app"). Order: config check.program, then finalForm.deliverable, then the Rust build the Cargo
 // manifests name (default-run, then a package using a window library, then the root package), newest of
-// release/debug. Ported from craft-anything crates/engine/src/outputs.rs (MIT OR Apache-2.0).
+// release/debug. A Tauri app keeps its manifest under src-tauri/ (no Cargo.toml at the project root) and
+// its build output under src-tauri/target/, so both roots are looked at there. Ported from craft-anything
+// crates/engine/src/outputs.rs (MIT OR Apache-2.0).
 import fs from "node:fs";
 import path from "node:path";
-import { exists, isWindows, readText } from "../lib/util.js";
+import { exists, isWindows, readJson, readText } from "../lib/util.js";
 
 export const WINDOW_CRATES = ["eframe", "egui", "winit", "macroquad", "bevy", "iced", "slint", "ggez", "fltk", "gtk", "gtk4", "tauri", "sdl2", "minifb", "pixels", "glium", "raylib", "notan", "fyrox", "nannou", "druid", "xilem", "dioxus", "floem", "piston_window", "tetra", "comfy", "miniquad", "softbuffer"];
 
@@ -43,13 +45,16 @@ export function readToml(text) {
     return root;
 }
 
-// The program names the project's Cargo manifests declare, best first.
+// The Tauri manifest directory of a project (src-tauri/Cargo.toml), or null when it has none.
+export const tauriDir = (app) => { const d = path.join(app, "src-tauri"); return exists(path.join(d, "Cargo.toml")) ? d : null; };
+
+// The program names the project's Cargo manifests declare, best first. A Tauri app has no manifest at the
+// project root: its src-tauri/Cargo.toml names the binary, so that directory joins the search.
 export function cargoPrograms(app) {
     const read = (dir) => { try { return readToml(readText(path.join(dir, "Cargo.toml"))); } catch (_) { return null; } };
     const root = read(app);
-    if (!root) return [];
     const dirs = [app];
-    for (const m of (root.workspace && Array.isArray(root.workspace.members) ? root.workspace.members : [])) {
+    for (const m of (root && root.workspace && Array.isArray(root.workspace.members) ? root.workspace.members : [])) {
         if (m.endsWith("/*")) {
             const parent = path.join(app, m.slice(0, -2));
             let found = [];
@@ -57,6 +62,9 @@ export function cargoPrograms(app) {
             dirs.push(...found);
         } else if (m !== ".") dirs.push(path.join(app, m));
     }
+    const tauri = tauriDir(app);
+    if (tauri && !dirs.includes(tauri)) dirs.push(tauri);
+    if (!root && dirs.length < 2) return [];
     const defaultRun = [], windowed = [], rootBins = [], other = [];
     dirs.forEach((dir, i) => {
         const t = read(dir);
@@ -74,18 +82,31 @@ export function cargoPrograms(app) {
 
 const isProgramFile = (p) => (isWindows ? /\.exe$/i.test(p) : !path.extname(p) || false);
 
-// The Rust build to start in `app`, or null.
+// A Tauri build's .exe can carry the productName from tauri.conf.json rather than the crate name; it is a
+// fallback wanted name only (the manifest's own program names come first).
+function tauriProductName(app) {
+    const conf = readJson(path.join(app, "src-tauri", "tauri.conf.json"), null);
+    return conf && typeof conf.productName === "string" && conf.productName.trim() ? conf.productName.trim() : null;
+}
+
+// The Rust build to start in `app`, or null. Both target roots are searched: a plain Cargo app builds into
+// <app>/target, a Tauri app (`npm run tauri build`) into <app>/src-tauri/target.
 export function builtProgram(app) {
-    if (!exists(path.join(app, "Cargo.toml"))) return null;
+    const roots = [app, path.join(app, "src-tauri")].filter((d) => exists(path.join(d, "Cargo.toml")));
+    if (!roots.length) return null;
     const built = [];
-    for (const d of ["release", "debug"]) {
-        let names = [];
-        try { names = fs.readdirSync(path.join(app, "target", d)); } catch (_) { continue; }
-        for (const n of names) { const p = path.join(app, "target", d, n); try { if (fs.statSync(p).isFile() && isProgramFile(p)) built.push(p); } catch (_) { /* gone */ } }
+    for (const root of roots) {
+        for (const d of ["release", "debug"]) {
+            let names = [];
+            try { names = fs.readdirSync(path.join(root, "target", d)); } catch (_) { continue; }
+            for (const n of names) { const p = path.join(root, "target", d, n); try { if (fs.statSync(p).isFile() && isProgramFile(p)) built.push(p); } catch (_) { /* gone */ } }
+        }
     }
     const newest = (list) => list.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0] || null;
     const stem = (p) => path.basename(p).replace(/\.exe$/i, "");
     const wanted = cargoPrograms(app);
+    const product = tauriProductName(app);
+    if (product && !wanted.includes(product)) wanted.push(product);
     if (!wanted.length) return newest(built);
     for (const name of wanted) { const hit = newest(built.filter((p) => stem(p) === name)); if (hit) return hit; }
     return null;
@@ -98,6 +119,9 @@ export function programFor(cfg) {
     const deliverable = cfg.finalForm && cfg.finalForm.deliverable;
     if (deliverable && exists(path.resolve(cfg.root, deliverable))) return { program: path.resolve(cfg.root, deliverable), args: [], why: "finalForm.deliverable" };
     const rust = builtProgram(cfg.root);
-    if (rust) return { program: rust, args: [], why: "Cargo.toml" };
+    if (rust) {
+        const td = tauriDir(cfg.root);
+        return { program: rust, args: [], why: td && rust.startsWith(td + path.sep) ? "src-tauri/Cargo.toml" : "Cargo.toml" };
+    }
     return null;
 }
