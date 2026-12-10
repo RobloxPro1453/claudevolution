@@ -498,3 +498,85 @@ test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki
     eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
     eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
 });
+
+// ---------------------------------------------------------------- A9: doctor exit contract, init --lang en, usage errors
+async function captureIo(fn) {
+    const olog = console.log, oerr = console.error, out = [], err = [];
+    console.log = (...a) => out.push(a.join(" ")); console.error = (...a) => err.push(a.join(" "));
+    try { return { result: await fn(), out: out.join("\n"), err: err.join("\n") }; }
+    finally { console.log = olog; console.error = oerr; }
+}
+
+test("A9 doctor: çıkış sözleşmesi — ✗ satırı varsa 1, yoksa (!/✓ ile) 0", async () => {
+    const { doctorExitCode, run: doctorRun, check } = await import("../core/cli/doctor.js");
+    eq(doctorExitCode([]), 0, "bulgu yok");
+    eq(doctorExitCode([["✓", "her şey tamam"]]), 0, "yalnız ✓");
+    eq(doctorExitCode([["✓", "tamam"], ["!", "uyarı satırı"]]), 0, "! bilgi satırı çıkış kodunu değiştirmez");
+    eq(doctorExitCode([["!", "uyarı"], ["✗", "kritik bulgu"]]), 1, "bir ✗ yeterli");
+    // Integration: a folder with no config/git is critical findings -> run() returns 1, check() says the same.
+    const empty = tmpDir("a9-doc-empty");
+    eq(check(empty).exitCode, 1, "check().exitCode");
+    const { result } = await captureIo(() => doctorRun({ _: [], dir: empty }));
+    eq(result, 1, "doctor.run boş klasörde 1");
+});
+
+test("A9 init --lang en: ara mesajlar İngilizce, TR davranışı aynı", async () => {
+    const { run: initRun } = await import("../core/cli/init.js");
+    const enDir = tmpDir("a9-init-en");
+    const en = init(enDir, { name: "en-proj", lang: "en" });
+    const enNotes = en.notes.join("\n");
+    ok(enNotes.includes("detected:"), "en detected notu: " + enNotes);
+    ok(enNotes.includes("no familiar project file found"), "en detectedNone");
+    ok(enNotes.includes("universal lessons:"), "en universal notu: " + enNotes);
+    ok(enNotes.includes("not yet its own git repository"), "en notOwnRepo notu (git'siz klasör)");
+    for (const tr of ["algılanan:", "derleme:", "evrensel dersler:", "henüz kendi git deposu değil", ".gitignore'a eklendi"]) ok(!enNotes.includes(tr), "en notes'ta Türkçe kalmamalı: " + tr);
+    // Console lines of init run (no doctor/setup noise): counts/notes/final all from the language table.
+    const enRunDir = tmpDir("a9-init-en-run");
+    const enRun = await captureIo(() => initRun({ _: [], dir: enRunDir, name: "en-run", lang: "en", "no-doctor": true, "no-setup": true }));
+    eq(enRun.result, 0, "init run en dönüşü");
+    ok(enRun.out.includes("new files:"), "en counts satırı: " + enRun.out);
+    ok(enRun.out.includes("detected:"), "en run detected satırı");
+    ok(enRun.out.includes("Next: open this folder"), "en kapanış satırı");
+    for (const tr of ["yeni dosya:", "algılanan:", "makine becerisi", "Her şey hazır"]) ok(!enRun.out.includes(tr), "en çıktısında Türkçe kalmamalı: " + tr);
+    // TR is byte-for-byte the historic wording (notes + console).
+    const trDir = tmpDir("a9-init-tr");
+    const tr = init(trDir, { name: "tr-proj" });
+    ok(tr.notes.join("\n").includes("algılanan:"), "tr detected notu aynı");
+    ok(tr.notes.join("\n").includes("evrensel dersler: paketten"), "tr universal notu aynı");
+    const trRunDir = tmpDir("a9-init-tr-run");
+    const trRun = await captureIo(() => initRun({ _: [], dir: trRunDir, name: "tr-run", "no-doctor": true, "no-setup": true }));
+    ok(trRun.out.includes("yeni dosya:"), "tr counts satırı aynı: " + trRun.out);
+    ok(trRun.out.includes("Her şey hazır!"), "tr kapanış satırı aynı");
+});
+
+test("A9 usage: ref/cycle önce doğrular, stderr + çıkış 2 (proje yüklemeden)", async () => {
+    const { main } = await import("../bin/cv.js");
+    const empty = tmpDir("a9-usage-empty"); // no .evrim here: a masked order would say "kurulu değil"
+    for (const [argv, needle] of [
+        [["ref", "--dir", empty], "Kullanım: cv ref"],
+        [["ref", "bogus", "--dir", empty], "Kullanım: cv ref"],
+        [["ref", "license", "--dir", empty], "Kullanım: cv ref"],
+        [["cycle", "--dir", empty], "kullanım: cv cycle"],
+        [["cycle", "bogus", "--dir", empty], "kullanım: cv cycle"],
+    ]) {
+        const r = await captureIo(() => main(argv));
+        eq(r.result, 2, "çıkış 2: " + argv.join(" "));
+        ok(r.err.includes(needle), "kullanım stderr'de: " + argv.join(" ") + " → " + r.err);
+        eq(r.out, "", "kullanım hatası stdout'a yazılmamalı: " + argv.join(" "));
+        ok(!r.err.includes("kurulu değil"), "doğrulama proje yüklemeden önce gelmeli: " + argv.join(" "));
+    }
+    const unknown = await captureIo(() => main(["bilinmeyen-komut"]));
+    eq(unknown.result, 2, "bilinmeyen komut da kullanım hatası");
+    ok(unknown.err.includes("Bilinmeyen komut:"), "bilinmeyen komut stderr'de");
+    // name needs no project and stays a normal success path.
+    const named = await captureIo(() => main(["ref", "name", "Merhaba Dünya", "--dir", empty]));
+    eq(named.result, 0, "ref name projesiz çalışır");
+    ok(named.out.length > 0, "ref name çıktısı");
+    // Direct run() callers see the single UsageError type (cycle threw before, now typed).
+    const { run: cycleRun } = await import("../core/cli/cycle.js");
+    const { UsageError } = await import("../bin/cv.js");
+    let caught = null;
+    try { await cycleRun({ _: [], dir: empty }); } catch (e) { caught = e; }
+    ok(caught instanceof UsageError, "cycle UsageError fırlatır");
+    eq([caught.usage, caught.exitCode], [true, 2], "UsageError sözleşmesi");
+});
