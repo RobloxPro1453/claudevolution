@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "date": "2026-12-10",
+  "version": "1.0.40",
+  "source": "bench/baseline.json",
+  "label": null,
+  "conditions": {},
+  "result": {
+    "version": "1.0.40",
+    "date": "2026-12-10",
+    "A": {
+      "passed": 401,
+      "total": 401,
+      "ok": true,
+      "seconds": 570
+    },
+    "B": {
+      "passed": 20,
+      "total": 20,
+      "failed": []
+    },
+    "sizes": {
+      "codeLines": 17955,
+      "skillLines": 1337,
+      "templateLines": 2028
+    }
+  }
+}

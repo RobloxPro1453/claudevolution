@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "date": "2026-11-12",
+  "version": "1.0.0",
+  "source": "bench/results/2026-11-12-2.json",
+  "label": null,
+  "conditions": {},
+  "result": {
+    "version": "1.0.0",
+    "date": "2026-11-12",
+    "A": {
+      "passed": 60,
+      "total": 60,
+      "ok": true,
+      "seconds": 64.1
+    },
+    "B": {
+      "passed": 20,
+      "total": 20,
+      "failed": []
+    },
+    "sizes": {
+      "codeLines": 3018,
+      "skillLines": 525,
+      "templateLines": 656
+    }
+  }
+}
