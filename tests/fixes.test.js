@@ -117,3 +117,40 @@ test("fix: cv init üst klasördeki başka bir depoya commit atmaz; journalTail 
     eq(KNOWN_API_PROVIDERS.deepseek.model, "deepseek-flash", "E1: güncel ad");
     ok(readText(path.join(root, ".evrim/otonom/GUNLUK.md")).length > 0);
 });
+
+// ---------------------------------------------------------------- A6 privacy patterns (B6): fixtures assembled at run time so this file stays clean for the real scan.
+test("fix A6: tek-etiketli e-posta/URL ve UNC yolları yakalanır; ikon, localhost ve kaçışlar sahte pozitif değildir", async () => {
+    const { scanText } = await import("../core/evolve/privacy.js");
+    const jp = (...p) => p.join("");
+    const rules = (s) => scanText(s).map((f) => f.rule);
+    const bs = "\\"; // one runtime backslash
+    // Single-label mail hosts and URL hosts
+    eq(rules(jp("ali@ofis-", "serveri")), ["e-posta"], "tek-etiketli e-posta");
+    eq(rules(jp("destek@in", "tranet")), ["e-posta"], "tek-etiketli e-posta 2");
+    eq(rules(jp("mesaj https://in", "tranet/wiki/sayfa")), ["alan adı"], "tek-etiketli URL");
+    eq(rules(jp("http://ofis-", "pc:8080/panel")), ["alan adı"], "tek-etiketli URL limanli");
+    // UNC paths: backslash form and forward-slash form
+    eq(rules(jp(bs, bs, "ofis-sunucu", bs, "paylasim", bs, "rapor2026.xlsx")), ["kişisel yol"], "UNC ters bolu");
+    eq(rules(jp(bs, bs, "192.168.1.10", bs, "share", bs, "doc")), ["kişisel yol"], "UNC IP");
+    eq(rules(jp("/", "/fileserver/share/docs/rapor")), ["kişisel yol"], "UNC duz bolu");
+    // Prefix-less assignment / Bearer / password reach the scan through SECRET_RES
+    eq(rules(jp("apiKey = \"Ab3dEf7hIjKlMnOpQrStUvWx\"")), ["anahtar"], "oneksiz anahtar atama");
+    eq(rules(jp("Authorization: Bear", "er Ab3dEf7hIjKlMnOpQrStUvWx")), ["anahtar"], "Bearer");
+    eq(rules(jp("pass", "word = \"hunter2hunter\"")), ["anahtar"], "parola atama");
+    // Existing captures keep their exact rule order
+    eq(rules(jp("ali", "@", "gmail.com sk-", "0123456789abcdefghijKLMN /ho", "me/veli/x")), ["anahtar", "e-posta", "kişisel yol"], "mevcut sirala bozulmamali");
+    // Negatives: no false positives, icon lesson included
+    eq(rules(jp("icons/128x128@", "2x.png")), [], "ikon boyutu sahte pozitifi");
+    eq(rules(jp("test@lo", "calhost")), [], "localhost e-posta degil");
+    eq(rules(jp("user@ex", "ample.com")), [], "ornek alan adi");
+    eq(rules(jp("http://lo", "calhost:3000/app")), [], "localhost URL");
+    eq(rules(jp("https://ex", "ample.com/page")), [], "noktali URL bayraklanmaz");
+    eq(rules(jp("apiBase: \"http://x\"")), [], "tek harfli sahte konak");
+    eq(rules(jp("progress done@100")), [], "sayisal konak ilerleme notasyonu");
+    eq(rules(jp("C:", bs, "Users", bs, "pub", "lic", bs, "proje")), [], "paylasilan kullanici yolu");
+    eq(rules(jp("// bir yorum satiri burada")), [], "yorum satiri UNC degil");
+    eq(rules(jp("/", "/cdn.example.com/lib.js")), [], "protokole gore goreceli noktali URL");
+    eq(rules(jp("const r = /", bs, "d+", bs, "s/;")), [], "regex kacisi UNC degil");
+    eq(rules(jp("const pass", "word = process.env.DB_PASSWORD;")), [], "ortam degiskeni basvurusu");
+    eq(rules(jp("pass", "word = \"********\"")), [], "maskeli parola yer tutucu");
+});

@@ -498,3 +498,47 @@ test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki
     eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
     eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
 });
+
+// ---------------------------------------------------------------- A6 privacy patterns (B6): fixtures are assembled at run time so this file stays clean for the real scan.
+test("gizlilik A6: öneksiz anahtar, Bearer ve parola atamaları SECRET_RES'te yakalanır; yer tutucular ve değişken başvuruları yakalanmaz", async () => {
+    const { SECRET_RES } = await import("../core/lib/secrets.js");
+    const jp = (...p) => p.join("");
+    const hit = (s) => { for (const r of SECRET_RES) { r.lastIndex = 0; if (r.test(s)) return true; } return false; };
+    const longVal = "Ab3dEf7hIjKlMnOpQrStUvWx";
+    const positives = [
+        jp("apiKey = \"", longVal, "\""),
+        jp("\"api", "_key\": \"", longVal, "\""),
+        jp("API_KEY=", longVal, "Yz1234"),
+        jp("secretKey: '", longVal, "'"),
+        jp("accessToken = \"", longVal, "\""),
+        jp("to", "ken = \"", longVal, "\""),
+        jp("sec", "ret = \"", longVal, "\""),
+        jp("Authorization: Bear", "er ", longVal),
+        jp("pass", "word = \"hunter2hunter\""),
+        jp("db_pass", "word: 'S3cr3t!wxyz9'"),
+        jp("paro", "la = \"cokgizlisifre99\""),
+        jp("şif", "re = \"cokgizlisifre99\""),
+        jp("DB_PASS", "WORD=SuperSecret123"),
+        jp("PARO", "LA=gizlisifre42"),
+        jp("sk-", "proj_1234567890abcdefGHIJKL"), // pre-existing prefix patterns still captured
+        jp("ghp_", "0123456789abcdefghijKLMNOP"),
+    ];
+    for (const s of positives) ok(hit(s), "yakalamalı: " + s.slice(0, 40));
+    const negatives = [
+        jp("const apiKey = process.env.OPENAI_API_KEY;"),
+        jp("const apiKey = configuredApiKeyValue;"),
+        jp("apiKey = \"abc123\""),
+        jp("apiKey = \"YOUR_API_KEY_HERE\""),
+        "auth = `Bearer ${" + "token}`", // template reference, not a literal token
+        jp("Authorization: Bearer <", "token>"),
+        jp("Bearer bonds are tradable instruments"),
+        jp("const to", "ken = getAccessToken();"),
+        jp("const pass", "word = process.env.DB_PASSWORD;"),
+        jp("pass", "word = \"********\""),
+        jp("pass", "word: z.string().min(8)"),
+        jp("pass", "wordHash = \"abcdef0123456789abcdef\""),
+        jp("pass", "word = \"abc\""),
+        jp("pass", "word = someLongVariableName"),
+    ];
+    for (const s of negatives) ok(!hit(s), "yakalamamalı: " + s.slice(0, 60));
+});
