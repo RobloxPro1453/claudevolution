@@ -1,4 +1,4 @@
-# Göç planı: Fotosop
+# Göç planı: Atlas
 
 `cv adopt` ile 2026-11-12 tarihinde üretildi. Hiçbir dosya taşınmaz ya da silinmez; `--apply` yalnız yeni dosya yazar (var olanı ezmez, farklıysa yanına `.new` bırakır).
 
@@ -75,7 +75,7 @@ Eylemler: **config** = alanları `.evrim/config.json`'a · **kopya** = yeni yere
 | `assets/` | `assets/` | dokunulmaz | ürün kodu ya da verisi |
 | `dist/` | `dist/` | dokunulmaz | bağımlılık / üçüncü taraf / çıktı: okunmadı |
 | `original/` | `original/` | dokunulmaz | bağımlılık / üçüncü taraf / çıktı: okunmadı |
-| `photopea-readable/` | `photopea-readable/` | dokunulmaz | bağımlılık / üçüncü taraf / çıktı: okunmadı |
+| `harici-editor-readable/` | `harici-editor-readable/` | dokunulmaz | bağımlılık / üçüncü taraf / çıktı: okunmadı |
 | `references/` | `references/` | dokunulmaz | ürün kodu ya da verisi |
 | `src/` | `src/` | dokunulmaz | ürün kodu ya da verisi |
 | `tests/` | `tests/` | dokunulmaz | ürün kodu ya da verisi |

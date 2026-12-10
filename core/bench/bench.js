@@ -2,6 +2,7 @@
 // Tier C (live, cheap model on a fake project) runs only with --live (see live.js). Results are compared
 // with bench/baseline.json: hard gates first, then free size measures.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { readJson, run, today, writeJson } from "../lib/util.js";
@@ -16,7 +17,8 @@ export function tierA(root = PKG_ROOT) {
     const isDeno = typeof globalThis.Deno !== "undefined";
     const args = isDeno ? ["run", "-A", "tests/run.js"] : ["tests/run.js"];
     const started = Date.now();
-    const r = run(process.execPath, args, { cwd: root, timeoutMs: 10 * 60000 });
+    const r = run(process.execPath, args, { cwd: root, timeoutMs: 15 * 60000 }); // suite grew past 10 min under load; outer childBench allows 20 min
+    try { fs.writeFileSync(path.join(os.tmpdir(), "tierA-evolve.log"), r.text || ""); } catch (_) {}
     const m = /(\d+)\/(\d+) test geçti/.exec(r.text);
     return { passed: m ? +m[1] : 0, total: m ? +m[2] : 0, ok: r.ok && !!m && m[1] === m[2], seconds: Math.round((Date.now() - started) / 100) / 10 };
 }

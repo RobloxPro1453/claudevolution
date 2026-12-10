@@ -129,7 +129,7 @@ test("km1 council: CLI koltukları paralel, opencode tanınır, CLAUDECODE temiz
         child.stdout = new EventEmitter();
         child.stderr = new EventEmitter();
         child.kill = () => { /* kapanış taklidi */ };
-        setTimeout(() => { child.stdout.emit("data", `seat${i}`); child.emit("close", 0); }, 80);
+        setTimeout(() => { child.stdout.emit("data", `seat${i}`); child.emit("close", 0); }, 150);
         return child;
     };
     const seat = (id, engine) => ({ id, role: id, engine, tier: "cli-local", model: engine, kind: "cli", prompt: `prompt ${id}` });
@@ -145,7 +145,7 @@ test("km1 council: CLI koltukları paralel, opencode tanınır, CLAUDECODE temiz
     eq(out.map((e) => e.output), ["seat0", "seat1"], "sonuçlar koltuk sırasında");
     eq(spawns.length, 2);
     ok(Math.abs(started[1] - started[0]) < 50, "iki CLI aynı anda başlamalı");
-    ok(elapsed < 160, `seri olsaydı ~160ms sürerdi: ${elapsed}ms`);
+    ok(elapsed < 280, `seri olsaydı ~300ms sürerdi: ${elapsed}ms`);
     ok(spawns[0].argv.includes("exec"), `codex exec: ${spawns[0].argv.join(" ")}`);
     ok(spawns[1].argv.includes("run"), `opencode run: ${spawns[1].argv.join(" ")}`);
     for (const s of spawns) {

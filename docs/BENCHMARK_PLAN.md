@@ -45,7 +45,7 @@ Gerçek model yok. Sahte saat, sahte limit API'si, sahte model ve sahte oturum i
 `bench/fixtures/` altında 4-5 küçük, sahte proje. Her biri kendi testleriyle gelir:
 
 - `todo-cli` (JS): komut satırı yapılacaklar listesi
-- `mini-editor` (HTML+JS): katmanlı küçük çizim sayfası, Fotosop'un minyatürü
+- `mini-editor` (HTML+JS): katmanlı küçük çizim sayfası, Atlas'ın minyatürü
 - `lib-bugs` (JS): içine bilerek 5 hata gömülmüş küçük kütüphane
 - `docs-heavy`: şişmiş belgeleri olan proje (belge diyeti sınavı)
 
@@ -123,7 +123,7 @@ reddedilen → evolution/REJECTED.md (tek satır: ne, neden)
 - `bench/holdout/` altında ajanın okumaması söylenen 3-4 gizli iş durur. Yalnız aylık "gerçek sınav"da koşar; başarı düşerse son evrimler gözden geçirilir.
 - Güvenlik kuralları (yasak yollar, veri kaybı, anahtar) evrimle gevşetilemez. Kat B bunu zaten yakalar.
 
-**Saha verisi.** Fotosop gibi gerçek projelerin `metrics.jsonl` ölçüleri (biten iş başına kota, boşa giden çevrim) laboratuvar sonucunu doğrular. Laboratuvar iyi, saha kötüyse benchmark yanıltıyordur; yeni senaryo eklenir.
+**Saha verisi.** Atlas gibi gerçek projelerin `metrics.jsonl` ölçüleri (biten iş başına kota, boşa giden çevrim) laboratuvar sonucunu doğrular. Laboratuvar iyi, saha kötüyse benchmark yanıltıyordur; yeni senaryo eklenir.
 
 ## 4. GitHub'a gönderme
 
@@ -133,7 +133,7 @@ reddedilen → evolution/REJECTED.md (tek satır: ne, neden)
 
 ## 5. Sıra ve bütçe
 
-Acele yok; Fotosop da bekliyor.
+Acele yok; Atlas da bekliyor.
 
 1. `REVIEW.md` listesi biter (`cv-devam` oturumu), Opus inceler.
 2. Kişisel yol temizliği + ilk push.
@@ -142,7 +142,7 @@ Acele yok; Fotosop da bekliyor.
 5. `cv evolve` + REJECTED + push adımı. ~1 oturum.
 6. Kat D (devir sınavı). ~1 oturum.
 7. Kalan sahte projeler ve holdout.
-8. Fotosop'a `cv adopt --apply`, ilk gerçek distill → ilk evrim adayı benchmark'tan geçer.
+8. Atlas'a `cv adopt --apply`, ilk gerçek distill → ilk evrim adayı benchmark'tan geçer.
 
 Her oturum 5 saatlik pencerenin %80'inde durur. Haftalık genel limit %75'e gelirse o hafta yeni oturum açılmaz.
 

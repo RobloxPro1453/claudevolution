@@ -22,6 +22,12 @@ node_modules/
 *.corrupt
 *.tmp.*
 
+# Paket kökünün yerel durumu (bu repo tek makinede geliştirilir; proje şablonunda config izlenir)
+.evrim/config.json
+.evrim/tasks/
+/.claude/
+*.lnk
+
 # Yerel klonlanmış kaynaklar (yalnız refs/notlar izlenir)
 /refs/*
 !/refs/notlar/

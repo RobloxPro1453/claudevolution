@@ -11,6 +11,9 @@ process.env.CV_STATE_HOME = path.join(SANDBOX, "state-home");
 // depend on the machine): point it at an empty folder. Tests that need entries pass them in.
 process.env.CLAUDE_CONFIG_DIR = path.join(SANDBOX, "claude-empty");
 fs.mkdirSync(path.join(SANDBOX, "claude-empty", "projects"), { recursive: true });
+// Tests must pass at any wall-clock time: the default peak window (weekday 01-04/06-10 UTC) made lane
+// tests sleep for hours. Peak behaviour itself is covered by the fake-clock chaos scenarios.
+process.env.CV_PEAK_OK ??= "1";
 
 const tests = [];
 export const test = (name, fn) => tests.push({ name, fn });
@@ -34,6 +37,9 @@ export async function runAll() {
     let failed = 0;
     const started = Date.now();
     for (const t of tests) {
+        // Name first: if a test hangs, the last printed name identifies it. No per-test watchdog —
+        // load makes legitimate tests slow, and the bench-level Tier A timeout bounds the whole run.
+        process.stdout.write("  … " + t.name + "\n");
         try { await t.fn(); console.log("  ✓ " + t.name); }
         catch (e) { failed++; console.log("  ✗ " + t.name + "\n      " + String(e.message).split("\n").join("\n      ")); }
     }
