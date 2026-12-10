@@ -21,7 +21,7 @@ export function acquire(file, { timeoutMs = 30000, alive = pidAlive } = {}) {
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     const owner = { pid: process.pid, host: os.hostname(), token, at: new Date().toISOString() };
     const start = Date.now();
-    let wait = 5, checkedStale = 0;
+    let wait = 5, checkedStale = 0, deadStreak = 0;
     for (;;) {
         // Build the owner record in a private temp dir, then rename it into place: a lock directory never
         // exists without its owner.json, so a slow writer cannot be mistaken for a dead, stale lock.
@@ -44,7 +44,11 @@ export function acquire(file, { timeoutMs = 30000, alive = pidAlive } = {}) {
             checkedStale = Date.now();
             const owner = readOwner(dir);
             const orphan = owner ? owner.host === os.hostname() && !alive(owner.pid) : (() => { try { return Date.now() - fs.statSync(dir).mtimeMs > 5000; } catch (_) { return true; } })();
-            if (orphan) {
+            // One dead reading can be a lying process listing under load; require two in a row
+            // (checks are 2s apart) before stealing a lock from a supposedly dead owner.
+            deadStreak = orphan ? deadStreak + 1 : 0;
+            if (orphan && deadStreak >= 2) {
+                deadStreak = 0;
                 // Claim the stale directory with one atomic rename: exactly one waiter wins it,
                 // then verify the claimed owner is still the dead one we decided on before deleting.
                 const trash = `${dir}.stale.${token}`;
@@ -71,7 +75,13 @@ export function release(lock) {
     // the token check and the delete; a rename has no such window — whatever we renamed, its
     // token decides whether it is deleted or put back.
     const trash = `${lock.dir}.rel.${lock.token}.${process.pid}`;
-    try { fs.renameSync(lock.dir, trash); } catch (_) { return; } // gone or already taken over
+    // Windows readers (a waiter's owner check, AV scanning a just-written owner.json) can make a
+    // single rename fail with a sharing violation; retry briefly instead of abandoning the lock.
+    let claimed = false;
+    for (let i = 0; i < 100 && !claimed; i++) {
+        try { fs.renameSync(lock.dir, trash); claimed = true; } catch (_) { sleepSync(10); }
+    }
+    if (!claimed) return; // gone or already taken over
     const owner = readOwner(trash);
     if (owner && owner.token === lock.token) {
         try { fs.rmSync(trash, { recursive: true, force: true }); } catch (_) { /* gone */ }
