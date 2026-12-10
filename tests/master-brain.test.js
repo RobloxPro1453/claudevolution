@@ -68,6 +68,9 @@ test("seçim: tüm motorlar tükenmişse en iyi yine seçilir, kilitlenme yok", 
     eq(r.master, "a");
     eq(r.reason, "all-exhausted");
     eq(r.handoff, false);
+    eq(r.exhausted, true, "band exhausted geçişi");
+    eq(r.ranked.every((x) => x.eligible === false), true, "ranked eligible hepsi false");
+    eq(chooseMaster([engine("a", "claude", 100)]).exhausted, false, "uygun varsa false");
 });
 
 test("seçim: eşitlikte kimlik artan sıra deterministik", () => {
@@ -423,6 +426,31 @@ test("beyin: ilk tick seçer, ikinci tick %85 devrini makbuzla yapar", () => {
     eq(t2.handoff.crossFamily, true);
     eq(t2.handoff.receipt.at, "1970-01-01T00:00:01.000Z");
     eq(t2.handoff.receipt.nonce, "0.5");
+});
+
+test("beyin: hepsi doluyken devir yapmaz, son iyi master yerinde kalır", () => {
+    const brain = new MasterBrain({ now: () => 1000, random: () => 0.5, settings: { verify: false } });
+    const t1 = brain.tick({
+        engines: [engine("a", "claude", 100, { quotaUsedPct: 10 }), engine("b", "codex", 80, { quotaUsedPct: 10 })],
+        tasks: [],
+    });
+    eq(t1.selection.master, "a");
+    eq(t1.selection.exhausted, false);
+    eq(t1.selection.ranked.every((x) => x.eligible === true), true, "t1'de hepsi uygun");
+    eq(brain.currentMaster, "a");
+    const t2 = brain.tick({
+        engines: [engine("a", "claude", 100, { quotaUsedPct: 90 }), engine("b", "codex", 80, { quotaUsedPct: 86 })],
+        tasks: [],
+        state: { context: { summary: "devredilen" } },
+    });
+    eq(t2.selection.master, "b", "seçim en az doluyu gösterir");
+    eq(t2.selection.exhausted, true, "tick exhausted'ı taşır");
+    eq(t2.selection.reason, "all-exhausted");
+    eq(t2.selection.ranked.every((x) => x.eligible === false), true, "ranked eligible hepsi false");
+    eq(t2.handoff, null, "dolu hedefe devir yok");
+    eq(t2.state.currentMaster, "a", "son iyi master kalır");
+    eq(brain.currentMaster, "a");
+    eq(brain.currentFamily, "claude");
 });
 
 test("beyin: kurtarma engellenen görevi plana sokmaz", () => {
