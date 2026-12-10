@@ -35,22 +35,33 @@ export function loadConfig(root) {
 }
 
 // Paths the cheap model may never write, whatever the project list says (the guard cannot be configured away).
-export const ALWAYS_FORBIDDEN = [
-    "^\\.git(/|$)",
-    "^\\.evrim/",
-    "^\\.claude/",
-    "^\\.codex/",
-    "^\\.agent/",
-    "^AGENTS\\.md$",
-    "^CLAUDE\\.md$",
-    "^docs/VISION\\.md$",
-    "^docs/WORKER\\.md$",
-    "^docs/tasks/(?!.*\\.report\\.md$)",
-    "(^|/)\\.env($|\\.(?!example$|sample$|template$))",
-    "(^|/)\\.(npmrc|netrc)$",
-    "(^|/)id_(rsa|ed25519)(\\.pub)?$",
-    "\\.(pem|key|p12|pfx)$",
-];
+// The document entries come from the config (docs.agents / docs.vision / docs.worker / tasks.dir), so a
+// project that renames its documents keeps the guard on the new names; with the template defaults the
+// list below is byte-for-byte the old hard-coded one (ALWAYS_FORBIDDEN, no cfg, proves it).
+export function alwaysForbidden(cfg) {
+    const docs = (cfg && cfg.docs) || {};
+    const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const clean = (p, dflt) => String(p || dflt).replace(/\\/g, "/").replace(/^\.\//, "");
+    const exact = (p, dflt) => "^" + esc(clean(p, dflt)) + "$";
+    const tasksDir = clean(cfg && cfg.tasks && cfg.tasks.dir, "docs/tasks").replace(/\/+$/, "");
+    return [
+        "^\\.git(/|$)",
+        "^\\.evrim/",
+        "^\\.claude/",
+        "^\\.codex/",
+        "^\\.agent/",
+        exact(docs.agents, "AGENTS.md"),
+        "^CLAUDE\\.md$",
+        exact(docs.vision, "docs/VISION.md"),
+        exact(docs.worker, "docs/WORKER.md"),
+        "^" + esc(tasksDir) + "/(?!.*\\.report\\.md$)",
+        "(^|/)\\.env($|\\.(?!example$|sample$|template$))",
+        "(^|/)\\.(npmrc|netrc)$",
+        "(^|/)id_(rsa|ed25519)(\\.pub)?$",
+        "\\.(pem|key|p12|pfx)$",
+    ];
+}
+export const ALWAYS_FORBIDDEN = alwaysForbidden();
 // Universal lesson 30: the script files the build and test commands run are never the cheap model's to change
 // (an agent once put "kill every app process" in a build script and cut the other lanes' tests). Derived from
 // the commands themselves, so it holds for every project without a project-specific list.
@@ -78,7 +89,7 @@ export function runnerScripts(cfg) {
     return out;
 }
 export function forbiddenRegexes(cfg) {
-    const list = [...ALWAYS_FORBIDDEN, ...runnerScripts(cfg), ...((cfg && cfg.forbiddenWrite) || [])];
+    const list = [...alwaysForbidden(cfg), ...runnerScripts(cfg), ...((cfg && cfg.forbiddenWrite) || [])];
     return [...new Set(list)].map((s) => new RegExp(s, "i"));
 }
 // A path given by a model: relative, inside the project, no drive letter, no "..".
