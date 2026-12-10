@@ -5,15 +5,15 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { Buffer } from "node:buffer";
 import { pathToFileURL } from "node:url";
-import { eq, ok, test, tmpDir } from "./harness.js";
+import { eq, ok, test, throws, tmpDir } from "./harness.js";
 import { git, readJson, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig, validate } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
-import { decodePng, encodePng } from "../core/check/png.js";
+import { decodePng, encodePng, parseIco, pngToIco, pngsToIco } from "../core/check/png.js";
 import { isBlank, likeness, resize, similarity } from "../core/check/image.js";
 import { verdict } from "../core/check/selftest.js";
 import { builtProgram, cargoPrograms, readToml } from "../core/check/program.js";
-import { isConsoleProgram, runChecks, summary } from "../core/check/check.js";
+import { iconCheck, isConsoleProgram, runChecks, summary } from "../core/check/check.js";
 import { detectLicense } from "../core/reference/license.js";
 import { migrate, planUpdate } from "../core/cli/migrate.js";
 
@@ -430,4 +430,52 @@ test("check: intent web yığında health verifyCmd'i otomatik yazar; web dış�
     const eguiDir = projectDir("intent-egui");
     eq((await quiet(["intent", "görev listesi ve ajanda", "--apply", "--dir", eguiDir])).code, 0);
     eq(readJson(path.join(eguiDir, ".evrim/config.json")).finalForm.verifyCmd, null, "web dışı: verifyCmd yazılmaz");
+});
+
+test("check: PNG->ICO paketleyici (H27) — tek/çok boyut, 256 baytı, bozuk/küçük/karesiz PNG ve kopya boyut açık hatada", () => {
+    const png32 = encodePng(gradient(32, 32));
+    const one = pngToIco(png32);
+    eq([one.readUInt16LE(0), one.readUInt16LE(2), one.readUInt16LE(4)], [0, 1, 1], "ICO başlığı: ayrılmış 0, tip ikon, tek görüntü");
+    const p1 = parseIco(one);
+    eq(p1.entries.map((e) => [e.width, e.height, e.planes, e.bitCount, e.isPng]), [[32, 32, 1, 32, true]], "tek giriş: boyut, düzlem, 32bpp, PNG-sıkıştırmalı");
+    eq([p1.entries[0].bytesInRes, p1.entries[0].imageOffset, p1.entries[0].data.equals(png32)], [png32.length, 22, true], "PNG baytları olduğu gibi gömülü, dizin sonrası");
+    eq(decodePng(p1.entries[0].data).width, 32, "gömülü PNG geri okunuyor");
+    eq(parseIco(pngToIco(gradient(24, 24))).entries[0].width, 24, "rgba nesnesi de kabul");
+
+    const p16 = encodePng(gradient(16, 16)), p48 = encodePng(gradient(48, 48)), p256 = encodePng(gradient(256, 256));
+    const multi = pngsToIco([p256, p16, p48]);
+    const pm = parseIco(multi);
+    eq(pm.entries.map((e) => e.width), [16, 48, 256], "çok boyut küçükten büyüğe dizilir");
+    eq(multi[6 + 16 * 2], 0, "256 boyutu dizinde 0 baytıdır");
+    eq(pm.entries.map((e) => e.data.equals(e.width === 16 ? p16 : e.width === 48 ? p48 : p256)), [true, true, true], "her giriş kendi PNG'sini taşıyor");
+    eq(pm.entries[1].imageOffset, 54 + p16.length, "görüntü ofsetleri ardışık");
+
+    throws(() => pngToIco(Buffer.from("definitely not a png")), /broken PNG.*not a PNG/, "bozuk PNG açık hatayla");
+    throws(() => pngToIco(encodePng(gradient(16, 16)).subarray(0, 40)), /broken PNG/, "kesik PNG açık hatayla");
+    throws(() => pngToIco(encodePng(gradient(8, 8))), /outside 16\.\.256/, "16 altı ikon reddedilir");
+    throws(() => pngToIco(encodePng(gradient(257, 257))), /outside 16\.\.256/, "256 üstü ikon reddedilir");
+    throws(() => pngToIco(encodePng(gradient(32, 16))), /must be square/, "karesiz ikon reddedilir");
+    throws(() => pngsToIco([png32, png32]), /duplicate icon size 32/, "kopya boyut reddedilir");
+    throws(() => pngsToIco([]), /at least one icon PNG/, "boş liste reddedilir");
+    throws(() => parseIco(Buffer.from("junk")), /not an ICO/, "ICO olmayan geri okunamaz");
+});
+
+test("check: ikon kapısı turda — check.icon varken .ico üretilir ve geri okunur; bozuk/eksik PNG turu bırakır", async () => {
+    const cfg = appProject("app-icon", "good");
+    const iconPng = encodePng(gradient(32, 32));
+    fs.writeFileSync(path.join(cfg.root, "icon.png"), iconPng);
+    cfg.check = { ...cfg.check, icon: "icon.png" };
+    const r = await runChecks(cfg);
+    const icon = r.results.find((x) => x.id === "icon");
+    ok(icon && icon.passed, summary(r));
+    ok(fs.existsSync(path.join(cfg.root, "icon.ico")), "tur icon.ico üretti");
+    const parsed = parseIco(fs.readFileSync(path.join(cfg.root, "icon.ico")));
+    eq([parsed.count, parsed.entries[0].width, parsed.entries[0].data.equals(iconPng)], [1, 32, true], "üretilen ICO geri okunuyor, PNG aynı");
+
+    fs.writeFileSync(path.join(cfg.root, "icon.png"), Buffer.from("not a png at all"));
+    const bad = iconCheck(cfg);
+    eq([bad.passed, /broken PNG/.test(bad.note)], [false, true], "bozuk ikon PNG'si kapıyı açıkça bırakır: " + bad.note);
+    cfg.check = { ...cfg.check, icon: "yok.png" };
+    const missing = iconCheck(cfg);
+    eq([missing.passed, /could not be read/.test(missing.note)], [false, true], "eksik ikon PNG'si kapıyı bırakır");
 });
