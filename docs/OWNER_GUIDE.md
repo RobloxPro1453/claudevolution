@@ -89,3 +89,45 @@ Kendi kendine durduğu durumlar (hepsi bilerek):
 **Ertesi sabah ilk ne yapayım?** `OZET.md`'yi oku, `SORULAR.md`'de soru varsa cevapla. Bu kadar.
 
 **Bir şeyi beğenmedim, geri alınır mı?** Her adım ayrı kaydedilir (commit). Claude'a "dün geceki şu değişikliği geri al" demen yeter.
+
+---
+
+## v2'de değişenler
+
+Yukarıdaki düzenlere (not bırakma, özet okuma, `DUR`) ek olarak v2'de gelenler şunlardır.
+
+### Güncelleme ile gelenler
+
+1. Terminalde: `claudevrim guncelle` — makine paketi senkronlanır, makine becerileri tazelenir.
+2. Proje klasöründe: `.evrim/cv.cmd update --apply` — önce yedeği alınır. Geri almak istersen: `cv update --rollback`.
+
+Verin ve ayarların kaybolmaz: derslerin, günlüğün ve kendi becerilerin olduğu gibi kalır; yeni beceri, yeni komut ve yeni ayar seçenekleri eklenir.
+
+### OpenCode'da deneme
+
+- Proje klasörünü OpenCode'da aç, **"merhaba"** de. Projenin `AGENTS.md` dosyası orada da okunur.
+- Sınırı da bilelim: OpenCode için makine becerisi kurulumu yoktur, limit bekçisi de yoktur. Becerilerin görünmesi `.claude/skills` uyumluluğuna bağlıdır ve ayrıca doğrulanır; `.opencode/skills` hedefi o doğrulama adımında (E1) eklenecektir. O zamana dek çalışan yol `AGENTS.md` ve aşağıdaki komutlardır.
+
+**Kısa deneme listesi** (model kotası yakmaz):
+
+- `cv status` — tur/kota/şerit özeti
+- `cv delegate which` — SAGLAYICI satırı + yeni FILO satırı
+- `cv statement list` — beyan defteri (boşken boş döner)
+- `cv intent "küçük bir not uygulaması" --adaptive --json` — karmaşıklık + ilk soru partisi
+- `cv doctor` — kurulum denetimi
+- `cv check` / `cv bench` — uzun sürer; yalnız bilinçli koş (uzun ölçüm tek başına yaklaşık 10 dk sürer)
+
+### Yeni komutlar: beceriler ve öneri
+
+- Becerileri bulmak, listelemek ve denetlemek için yeni yol şudur: `cv skills find`, `cv skills list`, `cv skills lint`.
+- Paketin yapısında yapılacak değişiklik için öneri üreten komutun adı `propose`'dur. Bu, `cv evolve` komutunun alt komutudur; ayrı bir üst komut değildir.
+
+### Soruları kilitleme (`--lock`)
+
+Yukarıdaki listede de olan örnek, soruların isteğin büyüklüğüne göre ayarlandığı yoldur. Buna `--lock` da eklersen — `cv intent "küçük bir not uygulaması" --adaptive --lock` — soru-cevapla oluşan şartname ayrı bir dosyada sabitlenir ve dosyanın parmak iziyle kilitlenir. Dosya sonra değişirse bu parmak izinden fark edilir.
+
+### Sözlerin yazılamazsa kaybolmaması
+
+Sen kalıcı bir şey söylersen aynı turda deftere yazılır: `cv statement add "<beyan>"`. Yazılmadan "biliyorum" denmez.
+
+Yazma başarısız olursa söz kaybolmaz; daha sonra yeniden yazılmak üzere bekler ve yazılabildiği ilk fırsatta deftere girer. Deftere girmemiş bir söz, ajan tarafından biliniyormuş gibi sunulmaz. Defteri görmek için: `cv statement list`.

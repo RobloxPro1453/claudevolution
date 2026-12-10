@@ -165,3 +165,48 @@ diğer projeler → "claudevolution'ı güncelle" → yeniliği alır
 ---
 
 *Paket: github.com/RobloxPro1453/claudevolution · bu kart: `KULLANIM.md`*
+
+---
+
+## v2'de değişenler
+
+Bu bölüm en sonda, ayrı başlık olarak durur; yukarıdaki bölümler aynen geçerlidir.
+
+### Güncelleme ile gelenler
+
+| Adım | Komut | Ne olur |
+|---|---|---|
+| 1 | `claudevrim guncelle` | Makine paketi senkronlanır, makine becerileri tazelenir |
+| 2 | `.evrim/cv.cmd update --apply` | Önce yedek alınır; veri ve ayarlar kaybolmaz, yeni beceri, komut ve ayar seçenekleri eklenir |
+| Geri alma | `cv update --rollback` | Eski hâline döner |
+
+### OpenCode'da deneme
+
+1. Proje klasörünü OpenCode'da aç, **"merhaba"** de. Projenin `AGENTS.md` dosyası orada da okunur.
+2. Sınır: OpenCode'da makine becerisi kurulumu ve limit bekçisi yoktur. Becerilerin görünmesi `.claude/skills` uyumluluğuna bağlıdır ve ayrıca doğrulanır; `.opencode/skills` hedefi o adımda (E1) eklenecektir. O zamana dek yol `AGENTS.md` ve komutlardır.
+
+**Kısa deneme listesi** (model kotası yakmaz):
+
+| Komut | Ne gösterir |
+|---|---|
+| `cv status` | Tur/kota/şerit özeti |
+| `cv delegate which` | SAGLAYICI satırı + yeni FILO satırı |
+| `cv statement list` | Beyan defteri (boşken boş döner) |
+| `cv intent "küçük bir not uygulaması" --adaptive --json` | Karmaşıklık + ilk soru partisi |
+| `cv doctor` | Kurulum denetimi |
+| `cv check` / `cv bench` | Uzun sürer; yalnız bilinçli koş (uzun ölçüm tek başına yaklaşık 10 dk sürer) |
+
+### `skills` ve `propose` komutları
+
+- `cv skills find` beceri arar; `cv skills list` becerileri listeler; `cv skills lint` becerileri denetler.
+- `propose` paketin yapısındaki değişiklik için öneri üretir. Bu, `cv evolve` komutunun alt komutudur; ayrı bir üst komut değildir.
+
+### `--lock` ile soru turunu sabitleme
+
+`cv intent "küçük bir not uygulaması" --adaptive --lock` — soru-cevapla oluşan şartname ayrı bir dosyada sabitlenir ve dosyanın parmak iziyle kilitlenir; dosya sonra değişirse fark edilir.
+
+### Yazılamayan söz kaybolmaz (`statement`)
+
+- `cv statement add "<beyan>"` sözü deftere yazar. Yazılmadan "biliyorum" denmez.
+- Yazma başarısız olursa söz kaybolmaz; yeniden yazılmak üzere bekler ve deftere girdiği anda geçerli olur. Deftere girmemiş söz biliniyormuş gibi sunulmaz.
+- `cv statement list` defteri gösterir.
