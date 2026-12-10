@@ -59,7 +59,7 @@ kullanıcıya beceri kurulumu yapmaz. Bu ayrım bilinerek E1 planlandı.
   tek-etiketli alan adları, UNC yolları kaçıyor.
 - **B7.** `saveState` kilitsiz oku-değiştir-yaz (foreground + şerit aynı göreve yazarsa ezilme).
 - **B8.** `claudevrim` sync davranış testi yok (kaynak-metin denetimi var, alt-süreç testi yok).
-- **B9.** Doctor çıkış sözleşmesi dağınık (çoğu bulgu exit 0; `--run` bozuk config ile koşuyordu — düzeltildi, genel sözleşme merkezileşecek).
+- **B9.** Doctor çıkış sözleşmesi dağınık (çoğu bulgu exit 0; `--run` bozuk config ile koşuyordu — düzeltildi, genel sözleşme merkezileşecek). Ayrıca `init --lang en` ara mesajları Türkçe kalıyor; kullanım hataları stdout/stderr ve doğrulama sırası açısından komuttan komuta değişiyor (cycle/ref).
 
 ### Test altyapısı
 - **T1.** Tam koşu evolveda 15-25 dk sürüyor; shard/paralel koşucu yok (segment koşmak pratik yol).
@@ -103,7 +103,13 @@ kullanıcıya beceri kurulumu yapmaz. Bu ayrım bilinerek E1 planlandı.
 - **D7.** Eski projede gerçek `guncelle` uyumluluk kanıtı (canlı koşu) yapılmadı; migrate testleri var ama uçtan uca duman yok.
 - **D8.** Proje-içi eski paket kopyası uyarısı yok (`doctor` bayat kopyayı söylemez).
 
-## 3. 40 paketlik dalma haritası (çakışmasız)
+## 3. 50+ paketlik dalma haritası (çakışmasız) — denetim düzeltmesi: sayı 50+
+
+> Denetim notu (v2 planı gözden geçirme): İlk hâli "40 paket" diyordu ama tablolar zaten
+> 5 dalga × 10 = 50 paket içeriyordu. Denetimde bulunan ek işlerle gerçek harita **54 pakettir**
+> (B11 walk tekelleştirme, C11 skills CLI, C12 propose, E11 şablon yol değişkenleri eklendi;
+> B10 flaky tarama ajan paketi olmaktan çıkıp koordinatör görevine indi). Sayı simetrisi değil
+> kapsama esas alındı; paralellik dalga içi ~10-12 ile sınırlı kalır (ağır test yalnız entegrasyonda).
 
 Kural: her paket = tek worktree + tek `evrim/<ad>` dalı + **münhasır dosya sahipliği**.
 Aynı dosyaya dokunan paketler aynı dalgada **paralel koşmaz**. Her dalga ~10 paket,
@@ -120,7 +126,7 @@ sonunda tek entegrasyon dalı + tek evolve. Ağır koşu yalnız entegrasyonda (
 | A6 privacy desen genişletme | core/lib/secrets.js, core/evolve/privacy.js | A3 ile dosya ayrık |
 | A7 saveState kilidi | core/delegate/agent.js (saveState bölgesi) | yok |
 | A8 claudevrim sync davranışı | tests/claudevrim.test.js (+gerekirse bin/claudevrim.js) | yok |
-| A9 doctor çıkış sözleşmesi | core/cli/doctor.js, core/cli/init.js (yalnız dönüş kodu) | yok |
+| A9 doctor çıkış sözleşmesi + init dili + kullanım hatası | core/cli/doctor.js, core/cli/init.js (dönüş kodu + dil tablosu), bin/cv.js (usage-error tipi), core/cli/ref.js, core/cli/cycle.js (doğrulama sırası) | yok (cycle.js C6/C10 ile sıra) |
 | A10 telegram token env-only | core/cli/telegram.js, core/cli/watch.js | yok |
 
 ### Dalga B — Test altyapısı (10)
@@ -132,10 +138,11 @@ sonunda tek entegrasyon dalı + tek evolve. Ağır koşu yalnız entegrasyonda (
 | B4 council zamanlama deterministik | tests/km1-verify-check-council.test.js | yok |
 | B5 kilit soak testi | tests/night.test.js (ek) | Dalga A kilit işleri sonrası |
 | B6 şablon derleme kanıtı | tests/factory.test.js (CV_TEMPLATE_BUILD koşusu + düzeltme) | P1 sonrası anlamlı |
-| B7 bench süre telemetrisi | core/bench/bench.js, core/cli/bench.js | A2 ile aynı dosya → A sonrası |
+| B7 bench süre telemetrisi + --json sözleşmesi | core/bench/bench.js, core/cli/bench.js (`--json` ile `--baseline`/save akışı aynı sözleşmede) | A2 ile aynı dosya → A sonrası |
 | B8 secrets doğrudan test | tests/fixes.test.js (ek) | A6 sonrası |
 | B9 bench/history + agent-quality | bench/ + tests/agent-quality.test.js | **ayrı commit + sahip bildirimi** |
-| B10 flaky tarama koşusu (3x aynı ortam) | kod yok, rapor | B1 sonrası |
+| B10 flaky tarama koşusu (3x aynı ortam) | **koordinatör görevi** (bkz. §10) — migrate ENOENT gözlemi + council gece kilidi tekrarları burada izlenir | B1 sonrası |
+| B11 walk/clamp tekelleştirme | core/lib/util.js'e tek `walkFiles`/`clamp` + init/stack/bench/usage/agent/privacy çağrılarının taşınması | **dalga içi tek başına, paralel değil** (çok dosya) |
 
 ### Dalga C — Motor bağlama (10)
 | Paket | Dosya sahipliği | Bağımlılık |
@@ -147,9 +154,11 @@ sonunda tek entegrasyon dalı + tek evolve. Ağır koşu yalnız entegrasyonda (
 | C5 adaptive --lock | core/cli/intent.js, core/intent/adaptive-interview.js | yok |
 | C6 statement outbox+VISION | core/autonomy/statements.js, cycle.js, templates VISION | yok |
 | C7 candidate olayı+replay | core/autonomy/cycle.js (C6 sonrası aynı dosya) | C6 |
-| C8 council ledger telemetrisi | core/orchestrate/council.js, core/autonomy/knowledge.js? (karar) | yok |
+| C8 koşu sonu otopsisi + öz-yansıtma (H33/H34) | core/autonomy/knowledge.js (kaynak bekçisi zaten var), core/autonomy/autotune.js, cycle prime istemi | yok |
 | C9 autotune epoch kuralı | core/delegate/context.js, core/autonomy/autotune.js | yok |
 | C10 cycle diyeti varsayılanı | core/autonomy/cycle.js | C6/C7 ile aynı dosya → sıra |
+| C11 skills CLI (find/list/lint) | core/cli/skills.js (yeni), core/skills/registry.js+lint.js bağlantısı, bin/cv.js kaydı | yok |
+| C12 yapısal evrim önericisi (propose) | core/evolve/propose.js (yeni), core/cli/evolve.js (yalnız alt-komut) | A5 efficiency-lab sonrası anlamlı |
 
 ### Dalga D — Ürün ve arayüz (10)
 | Paket | Dosya sahipliği | Bağımlılık |
@@ -173,11 +182,12 @@ sonunda tek entegrasyon dalı + tek evolve. Ağır koşu yalnız entegrasyonda (
 | E3 başlatıcı yol çözümleme | bin/cv.js, bin/cv | yok |
 | E4 cmd shim sınırı | bin/cv.cmd, bin/cv.ps1,__docs__ | yok |
 | E5 komut listesi eşitlik testi | tests/docs.test.js | yok |
-| E6 STANDARD/KULLANIM tek kaynak | docs/STANDARD.md, KULLANIM.md | yok |
+| E6 STANDARD/KULLANIM tek kaynak + TUZAKLAR | docs/STANDARD.md, KULLANIM.md, docs/TUZAKLAR.md (yeni: pitfall derslerinin tek evi) | yok |
 | E7 şema v2 iskeleti | core/lib/config.js, core/cli/migrate.js | A9/D9 sonrası |
 | E8 major sürüm prosedürü | core/evolve/evolve.js | A2 sonrası |
 | E9 kullanıcı kitabı v2 bölümü | docs/OWNER_GUIDE.md, KULLANIM.md | E6 ile aynı dosyalar → sıra |
 | E10 Ofis v3 giriş ölçütleri | bu planın Ofis bölümü (dosya açılmaz) | motor v2 kabulü |
+| E11 şablon yol değişkenleri | templates/project/AGENTS.md, docs/WORKER.md, .evrim/config.json (docs yolları config'ten), core/lib/config.js ALWAYS_FORBIDDEN | E7 ile sıra |
 
 ## 4. v2.0.0 kabul ölçütleri (hepsi şart)
 
@@ -188,6 +198,8 @@ sonunda tek entegrasyon dalı + tek evolve. Ağır koşu yalnız entegrasyonda (
 4. En az bir ürün yolu uçtan uca kanıtlı: egui şablon derleme (B6) veya Tauri (D1+D2).
 5. Makbuzlar HMAC'li; imzasız makbuz reddediliyor (A1 testi).
 6. Komut listesi eşitlik testi yeşil (E5); dokümanlar tek kaynak (E6/E9).
+7. `propose` + `skills` komutları çalışır durumda (C11/C12 dumanı); `docs/TUZAKLAR.md` yayında (E6).
+8. Metrics ağırlık hesabı tek kaynaktan (`weightOf` ortak yardımı, koordinatör işi §10).
 
 ## 5. Sıra ve ritim
 
@@ -203,3 +215,77 @@ paketler hafif segment koşar. Evolve çakışan ölçümler için Tier A 25 dk 
 Motor v2 kabulünden sonra: egui tabanlı Ofis, OpenCode fork'u üstünde ince katman
 (BUYUK_RESIM kararları). Bu plan Ofis'e kod eklemez; Ofis'in dayanacağı motor garantilerini
 (beyan defteri, adaptive intent, filo, check kapıları) hazırlar.
+
+## 7. Kapsam sınırı — bilinçli olarak v2.0.0 DIŞI olanlar
+
+"Eksiksiz v2.0.0" iddiası bu sınırla geçerlidir; aşağıdaki maddeler geri dönüş işi değil,
+kayıtlı karardır (sahip onayıyla değişir):
+
+- **H11 komut güvenliği ayrıştırıcısı** — bilinçli ret (ajanda kabuk yok, sabit build/test + safeRel var).
+- **E12 web/CDP + `cv study`** — kapsam dışı (sahip açıkça isterse ayrı evrim; D3 kind:web kapısı bundan ayrıdır, server yaşam döngüsü ürün içindir, keşif aracı değildir).
+- **Final kıyas + mini-Obsidian** — sahip kararıyla atlandı.
+- **H55 ilk "bitti"de onay iletisi** — bilinçli erteleme (BITTI kapısı + coverage zaten var; ayrı ileti v2 dışı).
+- **Council ledger kaydı** — bilinçli yazılmıyor (API koltukları zaten ledger'da; Anthropic tahmini çift sayım olur — token-council kararı, sonuç alanlarında görünür).
+- **BA/Manus/yetenekler havuzu** — triyaj kapandı (92a9791): seçilen 3 beceri library'de;
+  kalanlar gerekçesiyle elendi (çekirdek kodu işi olanlar C/B paketlerinde, lisanssızlar/çakışanlar kayıtlı ret).
+  Yeni beceri alımı v2 sonrası tek tek istekle olur.
+- **H8 finish-check** — ayrı modül olarak kapanış sayılmaz; check kapıları (B-dalgası T6 dahil) +
+  BITTI + intent coverage birlikte "bitti sözleşmesi"ni oluşturur. Bu bir tasarım kararıdır;
+  ayrı `finish-check` komutu v2 kapsamı dışıdır.
+
+## 8. Hasat kapanış tablosu (H1–H75 denetimi)
+
+- **57 uygulandı (v1.0.25–1.0.40 içinde):** M1 H1-H5,H43-H50; M2 H6,H7,H10,H14,H15,H51-H54,H56;
+  M3 H17-H21,H58-H62; M4 H22(hattın daraltılmış hâli),H24,H25,H37,H38,H63-H66; M5 H30,H31,H67-H69;
+  M6 H32,H35,H36,H70-H75. (Liste `docs/PROGRESS.md` M1-M6 "Keşif" satırlarından.)
+- **8 kısmi → bu plandaki karşılığı:** H9 (efor aşaması: C9 + bütçe kapıları), H13 (kanıt SHA: A1 ile
+  birlikte makbuz bütünlüğü), H16 (kabul+inceleme grafı: C2 çapraz-aile), H26 (craft politika belgeleri: E6),
+  H28 (önkoşul/anahtar: prereq + A10), H29 (süreç katmanı kuralları: C1), H33/H34 (C8 otopsi/öz-yansıtma).
+- **9 yapılmadı:** bilinçli ret/erteleme H11, H55 (bkz. §7); paket karşılığı olanlar H27 (D5),
+  H39, H40, H41, H42 (D6 craft-libs paketleme kararı — bağımlılıklar katalogdan iskelete hangi
+  yolla girer, D6'da kesinleşir), H12 (skills CLI ile birlikte C11'de `skill_search` karşılığı:
+  registry taraması komutla; diyet ölçümü B-dalgasında ayrıca tanımlanır).
+- **1 belirsiz H57** (kabul komutu yolunda boşluk ayrıştırma): koordinatör Dalga B öncesi
+  kodda doğrular; eksikse B2 cli testlerine regresyon olarak ekler (§10).
+- **Kod-dışı ertelenenler:** DAG iş-çalma (C1'in konusu; tam iş-çalma kuyruğu C1 tasarım
+  kararında seçilirse pakete girer, seçilmezse §7'ye işlenir), Codex kancası (E2),
+  `tests/agent-quality` + `bench/history` (B9), kapalı-kaynak pencere yakalama (D8 spike'ı).
+
+## 9. CodeRabbit kalanları eşlemesi
+
+- Gönderilen 54 bulgunun kritik 18'i v1.0.34-1.0.40 + Dalga A ile kapanır (A1-A10).
+- Önemli/öneri kalanlar: init dili + kullanım hatası (A9), bench --json sözleşmesi (B7),
+  metrics ağırlık tek kaynağı (**koordinatör entegrasyon işi**, §10 — blocks/round `weightOf`
+  ortak yardımı), kopya yardımcılar (B11), şablon sabit yollar (E11), STANDARD donması (E6),
+  komut listesi kilidi (E5). Doküman drift'i (E6/E9) ve EN tutarlılığı butunluk4'te kapandı.
+- Kalan risk notu: güvenlik bulgularının bir kısmı tasarım kararı gerektirir (A1 anahtar yeri,
+  C4 tek zamanlayıcı, D8 screenshot plan B) — paketler kararı gerekçeyle kapatır veya §7'ye işler.
+
+## 10. Koordinatör görevleri (ajan paketi DEĞİL)
+
+1. Her dalga sonu: entegrasyon worktree'si, tricky dosya çakışmaları (run.js listesi,
+   core.test.js eklemeleri, delegate/intent/cycle ana dosyaları), metrics `weightOf` tek kaynağı.
+2. Her dalga: segment doğrulama → tek `cv evolve` (B9 bench değişikliği hariç bench'e dokunulmaz).
+3. Dalga başı: `docs/PROGRESS.md` güncellemesi (kısa kayıt) + checkpoint tag.
+4. B-dalgası başı: H57 doğrulaması, B10 flaky taraması (3 koşu aynı ortamda, rapor dosyaya değil özetle).
+5. Final: v2.0.0 major bump (E8 prosedürü) + CHANGELOG v2 bölümü + README sürüm başlığı +
+   `v2.0.0` tag'i + eski proje `guncelle` canlı kanıtı (D10) + OpenCode dumanı (§1 listesi).
+6. Final güvenlik denetimi: tam repo gizlilik taraması + `bench/baseline.json` tutarlılığı +
+   sürüm alanlarının senkronu (package.json, BUNDLE_VERSION, baseline).
+
+## 11. Riskler ve geri dönüş
+
+- Her dalga tek evolve ile girer; reddedilirse dal geri alınır, main kirli kalmaz (evolve garantisi).
+- Worktree'ler dalga işi bitince kaldırılır; dallar entegrasyon evolve'undan sonra silinir
+  (tarihçe main'de kalır). Checkpoint tag'i dalga başında atılır, push `main` ile birlikte evolve'dan gelir;
+  ayrıca elle push yok (yalnız sahip emriyle yedek amaçlı istisna, v1.0.33'teki gibi kayıtlı kararla).
+- Sıra bağımlılıkları: A1→C2, A2→B7/E8, A6→B8, C6→C7, D1→D2/D8, D6→D7, E6→E9: aynı dosyaya
+  dokunan paketler dalga içinde seri koşar, paralel değil.
+- Test süresi: suite evolveda 15-25 dk sürüyor; B1 shard sonrası hedef <10 dk. Shard, test
+  dosyaları arası durumu (paylaşılan sandbox) koruyarak tasarlanır; izolasyon bozulursa B1 geri alınır.
+
+## 12. Roadmap'te kalan tek şey: Ofis v3
+
+Bu plan tamamlandığında motor v2.0.0 fabrika kurallariyla eksiksizdir ve geriye yalnız
+Ofis (egui) kalır. Ofis v3 motor v2 kabul ölçütleri (§4) sağlandıktan sonra ayrı planla başlar;
+o zamana dek Ofis fork'una (../opencode-ofis) bu plandan kod girmez.
