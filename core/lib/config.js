@@ -59,6 +59,16 @@ export function runnerScripts(cfg) {
     const out = [];
     for (const c of [cfg && cfg.build, cfg && cfg.test]) {
         if (!Array.isArray(c)) continue;
+        // Indirect runners: the script lives in the manifest/Makefile, so that file is the runner script.
+        const first = String(c[0] || "").replace(/\\/g, "/").toLowerCase();
+        const indirect = ["npm", "pnpm", "yarn", "bun"].includes(first)
+            ? "^package\\.json$"
+            : first === "deno" && String(c[1] || "").toLowerCase() === "task"
+                ? "^deno\\.json(c)?$"
+                : first === "make"
+                    ? "^Makefile$"
+                    : null;
+        if (indirect && !out.includes(indirect)) out.push(indirect);
         for (const a of c) {
             const s = String(a).replace(/\\/g, "/").replace(/^\.\//, "");
             if (!SCRIPT_EXT.test(s) || /^[A-Za-z]:|^\//.test(s) || s.split("/").includes("..")) continue;

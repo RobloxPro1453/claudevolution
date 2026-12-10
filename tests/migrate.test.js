@@ -86,6 +86,36 @@ test("migrate: v1.0.24 projesi veri kaybı olmadan güncellenir, config onarıl�
     throws(() => rollback(root), /geri alınacak yedek yok/, "aynı yedek iki kez geri alınmaz");
 });
 
+test("migrate: kök dışı yol içeren sahte manifest rollback'te ne yazar ne siler; bozuk manifest listeyi düşürmez", async () => {
+    const root = oldProject("mig-disari");
+    // Sentinel outside the project (a sibling temp folder, joined at runtime: no literal personal path).
+    const outside = tmpDir("mig-disari-disi");
+    const sentinel = path.join(outside, "sentinel.txt");
+    writeText(sentinel, "nöbetçi\n");
+    // A file the fake "update" supposedly created inside the project: if rollback touched files in
+    // manifest order before validating, this legit first entry would be deleted before the evil one.
+    const gelen = path.join(root, "guncellemeyle-gelen.txt");
+    writeText(gelen, "yeni\n");
+
+    const backupDir = path.join(root, ".evrim/backups/sahte-yedek");
+    writeText(path.join(backupDir, "manifest.json"), JSON.stringify({
+        from: "1.0.24", to: VERSION, at: "2026-01-01T00:00:00.000Z",
+        files: [
+            { rel: "guncellemeyle-gelen.txt", existed: false },
+            { rel: path.relative(root, sentinel).replace(/\\/g, "/"), existed: false }
+        ]
+    }, null, 2) + "\n");
+    // A corrupt manifest beside it: listing (and rollback) must skip it, not die with it.
+    writeText(path.join(root, ".evrim/backups/bozuk-yedek/manifest.json"), "{ bozuk");
+
+    const ids = listBackups(root).map((b) => b.id);
+    ok(ids.includes("sahte-yedek") && !ids.includes("bozuk-yedek"), "bozuk manifest atlanmalı, sağlamı kalmalı");
+    throws(() => rollback(root, "sahte-yedek"), /yedek manifesti kök dışında yol içeriyor/);
+    eq(readText(sentinel), "nöbetçi\n", "kök dışındaki nöbetçi silinmemeli");
+    ok(fs.existsSync(gelen), "doğrulama bitmeden hiçbir dosya silinmemeli");
+    ok(!readJson(path.join(backupDir, "manifest.json"), {}).rolledBackAt, "başarısız rollback yedeği işaretlememeli");
+});
+
 test("migrate: bozuk ya da daha yeni şemalı config'e dokunulmaz; yarıda kalan yazma geri döner", async () => {
     const root = oldProject("mig-guard");
     const cfgPath = path.join(root, ".evrim/config.json");

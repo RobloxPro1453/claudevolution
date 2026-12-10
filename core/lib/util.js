@@ -164,14 +164,21 @@ export const GIT_ENV = Object.freeze({ GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE
 export const gitEnv = () => ({ ...process.env, ...GIT_ENV });
 export const git = (args, cwd, timeoutMs = 60000) => run("git", args, { cwd, timeoutMs, env: gitEnv() });
 
-// --flag value / --flag (true) / positionals in _.
+// --flag=value / --flag value / --flag (true) / positionals in _.
 export function parseArgs(argv) {
     const o = { _: [] };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a.startsWith("--")) {
-            const k = a.slice(2), next = argv[i + 1];
-            o[k] = next !== undefined && !next.startsWith("--") ? argv[++i] : true;
+            const eq = a.indexOf("=");
+            if (eq >= 0) {
+                // --flag=değer: split at the first "=" only (a value may contain "=" and may be
+                // empty); the next argument stays untouched (it is not eaten as this flag's value).
+                o[a.slice(2, eq)] = a.slice(eq + 1);
+            } else {
+                const k = a.slice(2), next = argv[i + 1];
+                o[k] = next !== undefined && !next.startsWith("--") ? argv[++i] : true;
+            }
         } else o._.push(a);
     }
     return o;

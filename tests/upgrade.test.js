@@ -569,6 +569,59 @@ test("upgrade: verifyTask kapsam, gizli sızıntı, test kalitesi, treeSha tazel
     ok(logs.join("\n").startsWith("FAIL T-001"), "CLI FAIL çıktısı");
 });
 
+test("verify: --skip-run makbuzsuz PASS veremez", async () => {
+    const passCmd = [process.execPath, process.versions.deno ? "eval" : "-e", "process.exit(0)"];
+    const cfg = makeGitProject("verify-skip-run", { build: passCmd, testCmd: passCmd });
+    writeText(path.join(cfg.root, "docs/tasks/T-001.md"), "# T-001\n\nScope: src/feature.js\n\n## Goal\nImplement feature.\n");
+    git(["add", "docs/tasks/T-001.md"], cfg.root);
+    ok(git(["commit", "-qm", "spec"], cfg.root).ok);
+    ok(git(["checkout", "-qb", "cv/T-001"], cfg.root).ok);
+    writeText(path.join(cfg.root, "src/feature.js"), "export const feat = (x) => x + 1;\n");
+    git(["add", "src/feature.js"], cfg.root);
+    ok(git(["commit", "-qm", "implement"], cfg.root).ok);
+    ok(git(["checkout", "-q", "main"], cfg.root).ok);
+
+    // No receipt was ever written: --skip-run has no evidence to reuse, so it cannot PASS.
+    const res = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true });
+    eq([res.ok, res.verdict], [false, "FAIL"]);
+    ok(res.findings.some((f) => f.category === "missing_receipt" && f.blocker === true), "makbuzsuz skip-run blocker olmalı");
+
+    fs.rmSync(path.join(cfg.root, ".evrim/receipts/T-001.json"), { force: true });
+    const logs = [];
+    const origLog = console.log;
+    console.log = (...a) => logs.push(a.join(" "));
+    let cliCode;
+    try { cliCode = await cliMain(["delegate", "verify", "T-001", "--dir", cfg.root, "--skip-run"]); } finally { console.log = origLog; }
+    eq(cliCode, 1, "CLI --skip-run makbuzsuz PASS veremez");
+    ok(logs.join("\n").startsWith("FAIL T-001"), "CLI FAIL çıktısı");
+});
+
+test("verify: testsBy=agent sahte makbuz PASS veremez", async () => {
+    const passCmd = [process.execPath, process.versions.deno ? "eval" : "-e", "process.exit(0)"];
+    const cfg = makeGitProject("verify-self-graded", { build: passCmd, testCmd: passCmd });
+    writeText(path.join(cfg.root, "docs/tasks/T-001.md"), "# T-001\n\nScope: src/feature.js\n\n## Goal\nImplement feature.\n");
+    git(["add", "docs/tasks/T-001.md"], cfg.root);
+    ok(git(["commit", "-qm", "spec"], cfg.root).ok);
+    ok(git(["checkout", "-qb", "cv/T-001"], cfg.root).ok);
+    writeText(path.join(cfg.root, "src/feature.js"), "export const feat = (x) => x + 1;\n");
+    git(["add", "src/feature.js"], cfg.root);
+    ok(git(["commit", "-qm", "implement"], cfg.root).ok);
+    ok(git(["checkout", "-q", "main"], cfg.root).ok);
+
+    const good = await verifyTask(cfg.root, "T-001", { cfg });
+    eq([good.ok, good.verdict], [true, "PASS"], JSON.stringify(good.findings));
+
+    // Forge the receipt in place: same tree/digest/booleans, but the results came from the coding agent.
+    const recPath = path.join(cfg.root, ".evrim/receipts/T-001.json");
+    const rec = readJson(recPath, null);
+    ok(rec && rec.testsBy === "verifier", "gerçek makbuz doğrulayıcıdan gelmeli");
+    writeJson(recPath, { ...rec, testsBy: "agent" });
+
+    const forged = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true });
+    eq([forged.ok, forged.verdict], [false, "FAIL"]);
+    ok(forged.findings.some((f) => f.category === "self_graded_receipt" && f.blocker === true), "testsBy=agent bulgusu blocker olmalı");
+});
+
 // ---------------------------------------------------------------- 8. lanes.js DAG waves & blackboard, slots.js priority FIFO & reservoir
 test("upgrade: lanes.js DAG dalgaları, hata yalıtımı, blackboard ve slots.js öncelik FIFO + rezervuar", async () => {
     const specs = {
