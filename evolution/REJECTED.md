@@ -17,3 +17,4 @@
 - 2026-12-10 · butunluk4 · Kat A: 400/401 test
 - 2026-12-10 · v2-entegrasyon · Kat A: 536/539 test
 - 2026-12-10 · v2-b9-ayri · ölçüm takımına (bench/) dokunuyor; ölçüm değişikliği ayrı yapılır ve sahibine bildirilir
+- 2026-12-10 · v2-kapanis · Kat A: 549/550 test
