@@ -1,15 +1,90 @@
-// cv intent "<istek>" [--kind <tür>] [--apply] [--json] | coverage [--delivered] | kinds
+// cv intent "<istek>" [--kind <tür>] [--apply] [--json] [--adaptive] [--answers-file <json>] | coverage [--delivered] | kinds
 // The subtext engine (core/intent/README.md): the unsaid part of a short request, as a card.
-// --apply writes docs/INTENT.md (never over an existing one: .new beside it) and fills check.selfTest.steps
-// and finalForm.criteria in .evrim/config.json only where they are empty (the owner's values stay).
+// --adaptive: complexity budget (assessComplexity/questionBudget) caps the unanswered questions asked
+//   (effective = min(unanswered, budget); simple 1-2, complex <=7), the first batch (<=3) comes from
+//   nextQuestion; "don't know" answers fall back to the safe default that fits the question.
+// --answers-file <json>: {answers, asked} (or a flat answer map) feeds the interview state; the next
+//   question(s) after those answers are returned. --apply writes docs/INTENT.md (never over an existing
+//   one: .new beside it) and fills check.selfTest.steps and finalForm.criteria in .evrim/config.json
+//   only where they are empty (the owner's values stay).
 import path from "node:path";
 import process from "node:process";
 import { exists, readJson, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, findRoot } from "../lib/config.js";
 import { project } from "./_project.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
+import { BANK_IDS, MAX_QUESTIONS, assessComplexity, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor } from "../intent/adaptive-interview.js";
 import { lastRound } from "../check/check.js";
 import { suggest } from "../stack/stack.js";
+
+// --answers-file <json>: nested {answers, asked} / {state:{...}} or a flat answer map.
+function loadAnswersFile(p) {
+    if (typeof p !== "string" || !p.trim()) throw new Error("kullanım: --answers-file <json> (cevapları içeren dosya yolu gerekli)");
+    const full = path.resolve(process.cwd(), p);
+    const data = readJson(full, null);
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`--answers-file okunamadı ya da JSON nesnesi değil: ${p}`);
+    const src = data.state && typeof data.state === "object" && !Array.isArray(data.state) ? data.state : data;
+    let answers = {};
+    if (src.answers && typeof src.answers === "object" && !Array.isArray(src.answers)) answers = { ...src.answers };
+    else {
+        answers = { ...src };
+        delete answers.answers; delete answers.asked; delete answers.questionBudget; delete answers.state;
+    }
+    const askedSrc = Array.isArray(src.asked) ? src.asked : Array.isArray(data.asked) ? data.asked : [];
+    return { answers, asked: askedSrc.map((x) => String(x)) };
+}
+
+// "Bilmiyorum / emin değilim" cevabı soruya uygun güvenli varsayılana çevrilir:
+// kart sorusunda kartın kendi varsayılanı, banka sorusunda safeDefault.
+function resolveAnswers(raw, c) {
+    const out = {};
+    for (const [id, value] of Object.entries(raw || {})) {
+        if (isUnsureAnswer(value)) {
+            const cardQ = (c.questions || []).find((q) => q.id === id);
+            const cardDefault = cardQ && Array.isArray(cardQ.options) && cardQ.default !== undefined && cardQ.options[cardQ.default] !== undefined
+                ? cardQ.options[cardQ.default] : null;
+            out[id] = cardDefault ?? safeDefaultFor(id) ?? value;
+        } else out[id] = value;
+    }
+    return out;
+}
+
+// nextQuestion'ı simüle ederek bir parti soru toplar (girdi değiştirilmez).
+function collectNext(state, request, limit, budgetOverride) {
+    if (!(limit > 0)) return [];
+    const sim = {
+        answers: { ...(state.answers || {}) },
+        asked: [...(state.asked || [])],
+        questionBudget: budgetOverride !== undefined ? budgetOverride : state.questionBudget,
+        ...(Array.isArray(state.exclude) && state.exclude.length ? { exclude: [...state.exclude] } : {})
+    };
+    const out = [];
+    while (out.length < limit) {
+        const q = nextQuestion(sim, request);
+        if (q.done || !q.id) break;
+        out.push(q);
+        sim.asked.push(q.id);
+    }
+    return out;
+}
+
+// Söylenmeyen ama beklenen ihtiyaçlar i1, i2... kimliğiyle alt bölümde:
+// coverage regex'i (/\[E:([\w-]+)\]/) [E:i1] biçimini de yakalar.
+function implicitNeedsFor(request, answers) {
+    return extractImplicitNeeds(request, answers).map((n, i) => ({ id: `i${i + 1}`, text: n.text, confidence: n.confidence, why: n.why }));
+}
+
+function renderWithImplicit(c, answers, implicit) {
+    const md = renderIntent(c, answers);
+    if (!implicit.length) return md;
+    const section = [
+        `## Söylenmeyen ama beklenen`,
+        ``,
+        ...implicit.map((n) => `- [E:${n.id}] ${n.text}`),
+        ``
+    ].join("\n");
+    return md.includes("## Ölçüm") ? md.replace("## Ölçüm", `${section}## Ölçüm`) : `${md}\n${section}`;
+}
 
 export async function run(args) {
     const [sub, ...rest] = args._;
@@ -31,20 +106,80 @@ export async function run(args) {
         return c.missing.length ? 1 : 0;
     }
     const request = [sub, ...rest].filter(Boolean).join(" ");
-    if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] | coverage | kinds");
+    if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--answers-file json] | coverage | kinds");
     const c = card(request, { kind: typeof args.kind === "string" ? args.kind : null });
     const s = suggest(request);
-    if (args.json) { console.log(JSON.stringify({ ...c, stack: s })); return 0; }
-    console.log(renderIntent(c));
-    console.log(`Yığın önerisi: ${s.stack} — ${s.why}`);
-    const ask = c.questions.filter((q) => q.answered === null);
-    console.log(ask.length ? `\nSorulacak (${ask.length}, seçenekli, 1-3'lük partiler): ${ask.map((q) => q.id).join(", ")}` : "\nSorulacak soru yok: hepsi istekte cevaplı ya da varsayılanla.");
+    const answersFile = args["answers-file"] ?? args.answersFile;
+    let answers = {};
+    let fileAsked = [];
+    if (answersFile !== undefined) {
+        const loaded = loadAnswersFile(answersFile);
+        answers = resolveAnswers(loaded.answers, c);
+        fileAsked = loaded.asked;
+    }
+    let complexity = null;
+    let budget = null;
+    let unanswered = null;
+    let effective = null;
+    let nextBatch = [];
+    let implicit = [];
+    if (args.adaptive) {
+        complexity = assessComplexity(request);
+        budget = complexity.questionBudget;
+        const cardHasLike = c.questions.some((q) => q.id === "like");
+        const seededAsked = [...new Set([...fileAsked, ...Object.keys(answers).filter((id) => BANK_IDS.has(id) || id === "like")])];
+        const state = {
+            answers: { ...answers },
+            asked: seededAsked,
+            questionBudget: budget,
+            // Karttaki like sorusu kalır; banka like sorusu iki kez çıkmaz.
+            ...(cardHasLike ? { exclude: ["like"] } : {})
+        };
+        // Cevapsız banka sorusu sayısı (bütçesiz havuz, en çok MAX_QUESTIONS):
+        // etkili soru sayısı bununla bütçenin küçüğü.
+        unanswered = collectNext(state, request, MAX_QUESTIONS, MAX_QUESTIONS).length;
+        effective = Math.min(unanswered, budget);
+        nextBatch = collectNext(state, request, Math.min(3, effective));
+        implicit = implicitNeedsFor(request, answers);
+    }
+    if (args.json) {
+        if (!args.adaptive) { console.log(JSON.stringify({ ...c, stack: s })); return 0; }
+        console.log(JSON.stringify({
+            ...c,
+            stack: s,
+            complexity,
+            questionBudget: budget,
+            unansweredQuestions: unanswered,
+            effectiveQuestions: effective,
+            answers,
+            implicitNeeds: implicit,
+            next: nextBatch,
+            nextQuestion: nextBatch[0] ?? null
+        }));
+        return 0;
+    }
+    if (args.adaptive) {
+        console.log(renderWithImplicit(c, answers, implicit));
+        console.log(`Yığın önerisi: ${s.stack} — ${s.why}`);
+        console.log(`Karmaşıklık: ${complexity.level} (skor ${complexity.score}), soru bütçesi ${budget}, etkili soru ${effective} (cevapsız ${unanswered}).`);
+        console.log(nextBatch.length
+            ? `\nSıradaki sorular (${nextBatch.length}, ilk parti en çok 3):\n${nextBatch.map((q) => `- ${q.question} [${q.id}]${q.safeDefault ? ` (bilmiyorum derseniz: ${q.safeDefault})` : ""}`).join("\n")}`
+            : "\nSıradaki soru yok: bütçe doldu ya da hepsi cevaplı.");
+        const ask = c.questions.filter((q) => q.answered === null && answers[q.id] === undefined);
+        const shown = ask.slice(0, budget);
+        console.log(ask.length ? `\nKartta sorulacak (${shown.length}, bütçe içinde): ${shown.map((q) => q.id).join(", ")}` : "\nKartta sorulacak soru yok: hepsi istekte cevaplı ya da varsayılanla.");
+    } else {
+        console.log(renderIntent(c, answers));
+        console.log(`Yığın önerisi: ${s.stack} — ${s.why}`);
+        const ask = c.questions.filter((q) => q.answered === null);
+        console.log(ask.length ? `\nSorulacak (${ask.length}, seçenekli, 1-3'lük partiler): ${ask.map((q) => q.id).join(", ")}` : "\nSorulacak soru yok: hepsi istekte cevaplı ya da varsayılanla.");
+    }
     if (!args.apply) { console.log("Yazmak için: --apply"); return 0; }
     const root = findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
     if (!root) throw new Error("burada claudevolution kurulu değil: önce cv init");
     const file = path.join(root, "docs", "INTENT.md");
     const target = exists(file) ? file + ".new" : file;
-    writeText(target, renderIntent(c));
+    writeText(target, args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
     const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
     if (own) {
         own.check = own.check || {};
