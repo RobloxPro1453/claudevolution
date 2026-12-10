@@ -41,3 +41,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-10 · butunluk2 (v1.0.36) · olcum ana kopyadan kosar ve kabul commit'i denetlenir; kilit token/pid atomik, bozuk kilit taze sayilir; kota kapisi boyut basina fail-safe; guard alt-komut allowlist; paylasim kilit altinda · test 368 → 369 · kabul
 - 2026-12-10 · kilit-duzeltme (v1.0.37) · filelock rename tabanli release ve stale devralma yarisi kapatildi; pidAlive tutarsiz sonuc canli sayar · test 369 → 376 · kabul
 - 2026-12-10 · kilit-duzeltme (v1.0.38) · filelock rename tabanli release ve stale devralma yarisi kapatildi; pidAlive tutarsiz sonuc canli sayar · ölçüler eşit · kabul
+- 2026-12-10 · butunluk3 (v1.0.39) · baglam scout-run-fix arasinda tasinir, toleransli ledger, repomap coder'a; filo all-exhausted en az doluyu secer ve fleetEngines veri ureticisi · test 376 → 379 · kabul
