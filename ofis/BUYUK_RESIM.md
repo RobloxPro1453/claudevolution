@@ -380,3 +380,4 @@ içi faz 6'da dolar, ekranlar değişmez.
   hatası yüzünden yerinde bırakıldı (commitleri `main`'de, kayıp yok).
   Lokal tag: `checkpoint-20261209-anadal`; push yok.
 - Sıradaki tur: sahibin plan onayı → Faz 1 (fork iskeleti). Bu tur kod başlatılmaz.
+- MOTOR v2 (10.12.2026): 52 motor paketi tek oturumda koşulup `evrim/v2-entegrasyon`da birleştirildi; Ofis O1–O10 paketleri fork dalına ayrı entegrasyonla girecek (O3 e2e koşusu sürerken). Tek-exe kısıtı kalktı (madde 17): O4 beta pack klasör teslimi + ekran kanıtları hazır.
