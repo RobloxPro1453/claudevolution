@@ -12,6 +12,31 @@ export const CONFIG_REL = ".evrim/config.json";
 
 export const defaults = () => readJson(path.join(TEMPLATE_DIR, ".evrim", "config.json"), {});
 
+// Schema versioning skeleton (v2 plan §2 D6 / §3 E7): step i turns a raw config document from
+// schema FIRST_SCHEMA + i into FIRST_SCHEMA + i + 1, in place. The list is EMPTY today on purpose —
+// no real shape change yet, so the latest known schema is still 1 and every step run is a no-op.
+// A future step is added only here (one function per version bump); migrate.js runs the steps,
+// loadConfig/validate share this single source so the two never drift apart.
+export const FIRST_SCHEMA = 1;
+export const SCHEMA_STEPS = [];
+export const LATEST_SCHEMA = FIRST_SCHEMA + SCHEMA_STEPS.length;
+// A config without the field (older than the field, or hand-trimmed) is the first known shape.
+export const DEFAULT_SCHEMA = FIRST_SCHEMA;
+export function schemaVersion(cfg) {
+    return (cfg && cfg.schema) ?? DEFAULT_SCHEMA;
+}
+// Runs steps[from - first ..] in order and returns the latest schema. Out-of-range versions are
+// refused (the caller blocks the update); a missing/null version is understood as the default.
+export function upgradeDoc(doc, from, first = FIRST_SCHEMA, steps = SCHEMA_STEPS) {
+    const latest = first + steps.length;
+    const v = from === undefined || from === null ? first : from;
+    if (!Number.isInteger(v)) throw new Error(`şema sürümü okunamadı (${JSON.stringify(from)})`);
+    if (v < first) throw new Error(`şema ${v}, bu paketin okuyabildiği en eski şemadan (${first}) eski`);
+    if (v > latest) throw new Error(`şema ${v}, bu paketin bildiği en yeni şemadan (${latest}) yeni: paketi güncelleyin (claudevrim guncelle)`);
+    for (const step of steps.slice(v - first)) step(doc);
+    return latest;
+}
+
 // The project root is the nearest folder upwards that holds .evrim/config.json.
 export function findRoot(start = process.cwd()) {
     let dir = path.resolve(start);
@@ -30,6 +55,9 @@ export function loadConfig(root) {
     const cfg = deepMerge(defaults(), own);
     // Safety lists are never inherited loosely: the project's own list is used as written.
     if (Array.isArray(own.forbiddenWrite)) cfg.forbiddenWrite = own.forbiddenWrite;
+    // Missing/null schema field: understood as the default (in memory only; the file is not rewritten
+    // here). A present value is kept exactly as written — validation, not the loader, judges it.
+    cfg.schema ??= DEFAULT_SCHEMA;
     cfg.root = root;
     return cfg;
 }
@@ -169,7 +197,8 @@ const isOptStr = (v) => v === undefined || v === null || typeof v === "string";
 export function validate(cfg) {
     const errors = [], warnings = [];
     const err = (m) => errors.push(m), warn = (m) => warnings.push(m);
-    if (cfg.schema !== 1) err("schema 1 olmalı");
+    const sv = schemaVersion(cfg);
+    if (!Number.isInteger(sv) || sv < FIRST_SCHEMA || sv > LATEST_SCHEMA) err(`schema ${LATEST_SCHEMA} olmalı`);
     if (!cfg.project || typeof cfg.project !== "string") err("project (proje adı) boş");
     if (!cfg.baseBranch) err("baseBranch (ana dal) boş");
     if (cfg.projectMode !== undefined && cfg.projectMode !== null && !["greenfield", "adopted"].includes(cfg.projectMode)) {

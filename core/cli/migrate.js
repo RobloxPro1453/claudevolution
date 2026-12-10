@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { deepMerge, exists, readText, writeText } from "../lib/util.js";
-import { CONFIG_REL, TEMPLATE_DIR, VERSION, defaults, realInside, safeRel, validate } from "../lib/config.js";
+import { CONFIG_REL, FIRST_SCHEMA, LATEST_SCHEMA, SCHEMA_STEPS, TEMPLATE_DIR, VERSION, defaults, realInside, safeRel, schemaVersion, upgradeDoc, validate } from "../lib/config.js";
 import { loopWorkflowText, skillSources, stampSkill, templateFile } from "./init.js";
 import * as knowledge from "../autonomy/knowledge.js";
 import { planSettings } from "../lib/hooks.js";
@@ -28,18 +28,10 @@ export const BACKUP_DIR = ".evrim/backups";
 // Owner data that an update must never touch; shown in the preview so the owner sees it is safe.
 export const PROTECTED = [".evrim/otonom/", ".evrim/metrics.jsonl", ".evrim/METRICS.md", ".evrim/KARARNAMELER.md", "docs/", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md"];
 
-// ------------------------------------------------------------------ versioned steps (H1)
-// Step i takes a raw config document from schema FIRST + i to FIRST + i + 1. Empty today: schema 1 is current.
-export const FIRST_SCHEMA = 1;
-export const SCHEMA_STEPS = [];
-export function upgradeDoc(doc, from, first = FIRST_SCHEMA, steps = SCHEMA_STEPS) {
-    const latest = first + steps.length;
-    if (!Number.isInteger(from)) throw new Error(`şema sürümü okunamadı (${JSON.stringify(from)})`);
-    if (from < first) throw new Error(`şema ${from}, bu paketin okuyabildiği en eski şemadan (${first}) eski`);
-    if (from > latest) throw new Error(`şema ${from}, bu paketin bildiği en yeni şemadan (${latest}) yeni: paketi güncelleyin (claudevrim guncelle)`);
-    for (const step of steps.slice(from - first)) step(doc);
-    return latest;
-}
+// ------------------------------------------------------------------ versioned steps (H1, E7 skeleton)
+// Canonical definition lives in core/lib/config.js (load/validate share it without a cycle);
+// re-exported here so existing callers/tests keep importing the step runner from migrate.
+export { FIRST_SCHEMA, SCHEMA_STEPS, upgradeDoc };
 
 // ------------------------------------------------------------------ config merge + repairs (H2, H3)
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -110,16 +102,20 @@ export function planConfig(root) {
     if (r.error) return { blocked: r.error };
     if (!r.own) return { item: null, notes: ["config.json yok: önce cv init"] };
     const doc = structuredClone(r.own), notes = [];
-    try { doc.schema = upgradeDoc(doc, doc.schema ?? FIRST_SCHEMA); } catch (e) { return { blocked: e.message }; }
+    // Missing schema field is understood as DEFAULT_SCHEMA; with today's empty step list no step
+    // runs (schemaFrom === LATEST_SCHEMA), so this alone never turns into a file write below.
+    const schemaFrom = schemaVersion(doc);
+    try { doc.schema = upgradeDoc(doc, schemaFrom); } catch (e) { return { blocked: e.message }; }
+    const stepped = schemaFrom < LATEST_SCHEMA;
     const added = fillMissing(doc, defaults());
     const repaired = REPAIRS.filter((rep) => rep.run(doc));
     if (Array.isArray(doc.codePaths) && doc.codePaths.some((c) => /^scripts\/?$/.test(String(c))) && !(doc.forbiddenWrite || []).includes("^scripts/")) {
         notes.push("scripts/ kod klasörünüz olarak tanımlı: ucuz modele yasaklamadım (ders 30). Derleme/test betikleriyse forbiddenWrite'a \"^scripts/\" ekleyin.");
     }
     const want = jsonText(doc);
-    if (!added.length && !repaired.length) return { item: null, notes };
+    if (!added.length && !repaired.length && !stepped) return { item: null, notes };
     return {
-        item: { rel: CONFIG_REL, kind: "onarım", old: r.raw, want, added, repaired: repaired.map((x) => ({ id: x.id, why: x.why })) },
+        item: { rel: CONFIG_REL, kind: "onarım", old: r.raw, want, added, repaired: repaired.map((x) => ({ id: x.id, why: x.why })), schemaFrom, schemaTo: doc.schema },
         notes
     };
 }
