@@ -340,6 +340,7 @@ export function chooseMaster(engines, opts = {}) {
         handoff: result.handoff,
         reason: result.reason,
         threshold: result.threshold,
+        exhausted: result.exhausted === true,
         family: chosenFamily,
         crossFamily: previousId && previousFamily && chosenFamily
             ? {
@@ -356,6 +357,7 @@ export function chooseMaster(engines, opts = {}) {
             return {
                 ...r,
                 family: familyOf(r.engine),
+                eligible: r.quotaUsedPct == null || r.quotaUsedPct < result.threshold,
                 warm: warmIds.has(r.id),
                 projectedPct: projection ? projection.projectedPct : null,
                 willExceed: projection ? projection.willExceed : false,
@@ -918,8 +920,11 @@ export class MasterBrain {
         const skip = new Set([...blocked, ...done]);
         const plan = planTasks(tasks.filter((t) => !skip.has(taskIdOf(t))), engines, { settings: this.settings });
 
+        // Hepsi doluyken (all-exhausted) devir yok: hedef de dolu bir motordur,
+        // bayrağı ona vermek sıfır kayıplı devir olmaz. Son iyi master yerinde kalır.
+        const exhaustedPick = selection.exhausted === true || selection.reason === "all-exhausted";
         let handoffResult = null;
-        if (this.settings.autoHandoff && previous && selection.master && previous !== selection.master) {
+        if (this.settings.autoHandoff && !exhaustedPick && previous && selection.master && previous !== selection.master) {
             const families = {};
             for (const e of engines) if (e.family) families[e.id] = e.family;
             if (previousFamily) families[previous] = previousFamily;
@@ -944,8 +949,12 @@ export class MasterBrain {
                 });
             }
         }
-        this.currentMaster = selection.master;
-        this.currentFamily = selection.family;
+        // Hepsi doluyken seçim en az doluyu gösterse de son iyi master korunur:
+        // dolu hedefe geçmek "devir" değildir, koltuk boşalınca seçim yeniden yapılır.
+        if (!(exhaustedPick && previous)) {
+            this.currentMaster = selection.master;
+            this.currentFamily = selection.family;
+        }
         this.ticks += 1;
 
         const result = {

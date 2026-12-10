@@ -110,6 +110,25 @@ test("band: tüm motorlar tükendiyse en iyi yine seçilir", () => {
     eq(r.master, "a");
     eq(r.handoff, false, "devredecek uygun motor yok");
     eq(r.reason, "all-exhausted");
+    eq(r.exhausted, true, "uygun motor yok");
+});
+
+test("band: hepsi doluyken en yüksek skorlu değil en az dolu seçilir", () => {
+    const top = { id: "top", intelligence: 90, efficiency: 90, quotaHealth: 90, warmContext: 90, quotaUsedPct: 99 };
+    const least = { id: "least", intelligence: 40, efficiency: 40, quotaHealth: 40, warmContext: 40, quotaUsedPct: 86 };
+    const mid = { id: "mid", intelligence: 70, efficiency: 70, quotaHealth: 70, warmContext: 70, quotaUsedPct: 92 };
+    const r = band.chooseMaster([top, least, mid]);
+    eq(r.master, "least", "skorda sonuncu ama en az dolu");
+    eq(r.exhausted, true);
+    eq(r.reason, "all-exhausted");
+    eq(r.ranked[0].id, "top", "skor sıralaması ranked'te korunur");
+    // Eşit dolulukta skor, skor eşitliğinde kimlik artan çözer.
+    const tied = (id, score) => ({ id, intelligence: score, efficiency: score, quotaHealth: score, quotaUsedPct: 90 });
+    eq(band.chooseMaster([tied("b", 70), tied("a", 70)]).master, "a", "doluluk+skor eşitse kimlik artan");
+    eq(band.chooseMaster([tied("a", 70), tied("c", 80)]).master, "c", "doluluk eşitse skor yüksek");
+    // Uygun motor varsa exhausted false; boş listede de öyle.
+    eq(band.chooseMaster([least, { ...mid, quotaUsedPct: 10 }]).exhausted, false);
+    eq(band.chooseMaster([]).exhausted, false, "boş liste dolu sayılmaz");
 });
 
 test("band: boş liste ve bilinmeyen kota güvenli", () => {

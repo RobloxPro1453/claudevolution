@@ -58,6 +58,74 @@ export function workerPool(cfg, env = process.env, opts = {}) {
     };
 }
 
+// Filo motor listesi üreticisi (Adım 1: yalnız veri; choose() bunu ÇAĞIRMAZ,
+// filo bağlama Adım 3 vetosuyla ayrı turda). Saf: dosya/ağ/saat okumaz; tek
+// "dış" işi workerPool'un CLI yoklamasıdır (testler checkCmd enjekte eder).
+// Kota yüzdeleri enjekte edilir (opts.apiUsedPct / opts.planUsedPct): spend
+// hesabını buraya gömmek import döngüsü riski yaratır, çağıran ölçer, bu üretir.
+// Bilinmeyen kota null'dır (band-decision'da "uygun" sayılır, %0 sanılmaz).
+export function fleetEngines(cfg, env = process.env, opts = {}) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const d = (cfg && cfg.delegate) || {};
+    const pool = workerPool(cfg, env, o);
+    const pct = (v) => {
+        if (v == null) return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null;
+    };
+    const apiUsedPct = pct(o.apiUsedPct);
+    const planUsedPct = pct(o.planUsedPct);
+
+    // Zekâ: council tier karşılıkları (opus/sonnet/haiku/economy). opts.intelligence
+    // (ya da eş anlamlısı opts.tiers) sayıysa herkese, neseyse tier/motor kimliğine
+    // göre uygulanır; yoksa hepsi eşit nötr değer alır (sıralamayı uydurma zekâ kurmaz).
+    const DEFAULT_INTELLIGENCE = 50;
+    const intelMap = (o.intelligence && typeof o.intelligence === "object" ? o.intelligence : null)
+        || (o.tiers && typeof o.tiers === "object" ? o.tiers : null);
+    const intelScalar = typeof o.intelligence === "number" && Number.isFinite(o.intelligence) ? o.intelligence : null;
+    const intelligenceOf = (id, tier) => {
+        const hit = intelMap ? (intelMap[id] ?? intelMap[tier]) : null;
+        const n = Number(hit ?? intelScalar ?? DEFAULT_INTELLIGENCE);
+        return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : DEFAULT_INTELLIGENCE;
+    };
+    // efficiency: geçmiş verim kaydı bu üreticide yok (ölçüm Adım 3+ işi); hepsine
+    // eşit nötr 50 verilir ki skor farkını yalnız zekâ + kota sağlığı taşısın.
+    // warmContext: üretim anında canlı oturum bağlamı bilinmez, hepsi 0
+    // (master-brain sıcak bonusunu önceki motora seçimde ayrıca ekler).
+    const base = (id, tier, quotaUsedPct) => ({
+        id,
+        tier,
+        intelligence: intelligenceOf(id, tier),
+        efficiency: 50,
+        // quotaHealth: kalan kota payı; bilinmiyorsa nötr 50 (0 = kesin dolu sanma).
+        quotaHealth: quotaUsedPct == null ? 50 : 100 - quotaUsedPct,
+        warmContext: 0,
+        quotaUsedPct,
+    });
+
+    const engines = [];
+    if (pool.api) {
+        // Sağlayıcı katmanı: config tier'ı economy ise economy; standard aksanı
+        // council'daki gibi sonnet karşılığına iner; belirtilmemişse ucuz API
+        // sınıfı (economy) sayılır.
+        const specTier = String(((d.providers || {})[d.provider] || {}).tier || "").toLowerCase();
+        const tier = ["opus", "sonnet", "haiku", "economy"].includes(specTier) ? specTier
+            : specTier === "standard" ? "sonnet" : "economy";
+        engines.push({ ...base("api", tier, apiUsedPct), mode: "api", name: pool.api.name, provider: pool.api.name, model: pool.api.model, family: "provider", available: pool.api.available });
+    }
+    // self + claude-subagent aynı Claude plan kotasını paylaşır (planUsedPct).
+    engines.push({ ...base("self", "opus", planUsedPct), mode: "self", name: "self", family: "claude", available: true });
+    const subModel = String(pool.subagent.model || "haiku").toLowerCase();
+    const subTier = subModel.includes("opus") ? "opus" : subModel.includes("haiku") ? "haiku" : "sonnet";
+    engines.push({ ...base("claude-subagent", subTier, planUsedPct), mode: "claude-subagent", name: "claude-subagent", model: pool.subagent.model, family: "claude", available: true });
+    // Yerel CLI'lar: kotası bu makineden bilinmez → null ("bilinmiyor" işareti).
+    // council'da CLI'lar ekonomik katman sayılır; tier=economy.
+    for (const cli of pool.secondaryClis) {
+        engines.push({ ...base(cli.name, "economy", null), mode: "local-cli", name: cli.name, cli: cli.name, family: cli.name, available: Boolean(cli.ok), path: cli.path || null });
+    }
+    return engines;
+}
+
 export function policyOf(d) {
     if (POLICIES.includes(d.policy)) return d.policy;
     const first = (d.fallback || []).find((f) => FALLBACKS.includes(f)) || "self";
