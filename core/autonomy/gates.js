@@ -5,6 +5,8 @@
 //   weekly:         ceiling = weeklyBase + weeklySlope * f   (60 + 30·f; f = fraction of the week elapsed)
 //                   usage >= ceiling           -> CIK   (the ceiling rises with time and reopens by itself)
 //                   usage >= ceiling - margin  -> KUCUK
+//   unknown dim.:   each known dimension is judged on the rules above on its own;
+//                   any unknown dimension caps the decision at KUCUK (never GO)
 //
 // Why so strict (universal lesson 8): at 100% the turn dies with an error, no wake-up can be scheduled,
 // and the loop stays dead until the owner returns.
@@ -58,16 +60,25 @@ export function sleepUntil(now, resetsAt, fallback = 3600) {
     return Math.max(60, Math.min(3600, Math.ceil((t - now.getTime()) / 1000) + 120));
 }
 
-// usage: { five, week } in percent (numbers or "unknown"), optional fiveResetsAt / weekResetsAt (ISO), optional state.
+// usage: { five, week } in percent. Each dimension is a finite number or unknown
+// (null / "unknown" / missing), independently — parseUsage may supply only one of them.
+// A known dimension is judged against its own thresholds even when the other is unknown;
+// an unknown dimension caps the decision at KUCUK, never GO. Optional fiveResetsAt /
+// weekResetsAt (ISO), optional state, optional autoFallback (opts or usage).
 export function gate(usage, autonomy, now = new Date(), opts = {}) {
     const baseAuto = autonomy || DEFAULT_AUTONOMY;
     const g = { ...DEFAULT_AUTONOMY.gates, ...(baseAuto.gates || {}) };
     const resetCfg = { ...DEFAULT_AUTONOMY.weeklyReset, ...(baseAuto.weeklyReset || {}) };
     const nowDate = now instanceof Date ? now : new Date(now);
-    const hasNumbers = usage && typeof usage.five === "number" && Number.isFinite(usage.five) && typeof usage.week === "number" && Number.isFinite(usage.week);
+    const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+    let five = isNum(usage && usage.five) ? usage.five : null;
+    let week = isNum(usage && usage.week) ? usage.week : null;
     const state = (usage && usage.state) || (opts && opts.state) || null;
+    let fallback = null;
+    let fiveFromFallback = false;
+    let weekFromFallback = false;
 
-    if (!hasNumbers) {
+    if (five === null || week === null) {
         const allowFallback = (opts?.autoFallback === true || usage?.autoFallback === true) && !opts?.noLocalFallback;
         if (allowFallback) {
             // Calibrated limits for this account (calibrate.js), unless a test feeds its own entries.
@@ -75,84 +86,75 @@ export function gate(usage, autonomy, now = new Date(), opts = {}) {
             const lim = "calibrated" in qo || qo.entries ? null : calibrationLimits();
             const q = estimateQuota(opts.root || (opts.cfg && opts.cfg.root) || ".", opts.cfg || {}, nowDate.getTime(), { ...(lim ? { calibrated: lim } : {}), ...qo });
             if (q.available) {
-                if (state && typeof state === "object") state.unknownStreak = 0;
-                const resolved = {
-                    five: q.fivePct,
-                    week: q.weekPct ?? 0,
-                    fiveResetsAt: q.fiveResetsAt || (usage && usage.fiveResetsAt) || null,
-                    weekResetsAt: (usage && usage.weekResetsAt) || null
-                };
-                const f = weekFraction(nowDate, resetCfg, resolved.weekResetsAt);
-                const ceiling = Math.round(weeklyCeiling(f, g) * 10) / 10;
-                const base = {
-                    f: Math.round(f * 1000) / 1000,
-                    ceiling,
-                    five: resolved.five,
-                    week: resolved.week,
-                    fiveResetsAt: resolved.fiveResetsAt,
-                    quotaSource: "local-blocks",
-                    burnRate: q.burnRate,
-                    projectedTokens: q.projectedTokens,
-                    subagentCount: q.subagentCount,
-                    subagentTokens: q.subagentTokens
-                };
-                if (resolved.five >= g.fiveHourExit) {
-                    return { ...base, decision: "CIK", sleepSeconds: sleepUntil(nowDate, resolved.fiveResetsAt), reason: `5 saatlik yerel blok tahmini %${resolved.five} (çıkış eşiği %${g.fiveHourExit})` };
-                }
-                if (resolved.week >= ceiling) {
-                    return { ...base, decision: "CIK", sleepSeconds: 3600, reason: `haftalık yerel tahmin %${resolved.week}, tavan %${ceiling}` };
-                }
-                if (resolved.five >= g.fiveHourNoNewStep) {
-                    return { ...base, decision: "KUCUK", sleepSeconds: sleepUntil(nowDate, resolved.fiveResetsAt), reason: `5 saatlik yerel blok tahmini %${resolved.five} (yeni adım eşiği %${g.fiveHourNoNewStep})` };
-                }
-                if (resolved.week >= ceiling - g.weeklyMargin) {
-                    return { ...base, decision: "KUCUK", sleepSeconds: 3600, reason: `haftalık yerel tahmin %${resolved.week}, tavana ${Math.round((ceiling - resolved.week) * 10) / 10} puan kaldı` };
-                }
-                const p = pace(resolved, g, nowDate, (g.paceWindowHours || 5) * 3600, g.paceBand || 8, (opts && opts.paceHistory) || []);
-                if (q.approachingCap) {
-                    return {
-                        ...base,
-                        decision: "KISITLI",
-                        sleepSeconds: 1800,
-                        pace: p,
-                        reason: `yerel 5s blok tahmini tavanı zorluyor (${q.projectedTokens}/${q.tokenLimit} token, yakma hızı ${q.burnRate} tok/dk); kısıtlı çalışma`
-                    };
-                }
-                return {
-                    ...base,
-                    decision: "GO",
-                    sleepSeconds: p ? p.wakeSeconds : 90,
-                    pace: p,
-                    reason: `yerel blok tahmini uygun (5s %${resolved.five}, haftalık %${resolved.week} / tavan %${ceiling}, hız ${q.burnRate} tok/dk)` + (p ? `; tempo ${p.mode}: hedef çizgi %${p.target}` : "")
-                };
+                // Fallback fills only the missing dimension(s); a known value is never overwritten.
+                // No weekPct from the estimate -> the week dimension stays unknown (never ?? 0 into a GO).
+                fallback = q;
+                if (five === null && isNum(q.fivePct)) { five = q.fivePct; fiveFromFallback = true; }
+                if (week === null && isNum(q.weekPct)) { week = q.weekPct; weekFromFallback = true; }
             }
         }
-        if (state && typeof state === "object") {
-            state.unknownStreak = (state.unknownStreak || 0) + 1;
-            if (state.unknownStreak >= 3) {
-                return { decision: "CIK", sleepSeconds: 3600, five: usage?.five ?? "unknown", week: usage?.week ?? "unknown", reason: "kota üç kez üst üste okunamadı; bekleniyor" };
+        if (five === null && week === null) {
+            // Both dimensions unknown: the streak contract is unchanged (KUCUK, KUCUK, CIK).
+            if (state && typeof state === "object") {
+                state.unknownStreak = (state.unknownStreak || 0) + 1;
+                if (state.unknownStreak >= 3) {
+                    return { decision: "CIK", sleepSeconds: 3600, five: "unknown", week: "unknown", reason: "kota üç kez üst üste okunamadı; bekleniyor" };
+                }
             }
+            return { decision: "KUCUK", sleepSeconds: 1800, five: "unknown", week: "unknown", reason: "kota okunamadı; yalnız tek küçük adım" };
         }
-        return { decision: "KUCUK", sleepSeconds: 1800, five: usage?.five ?? "unknown", week: usage?.week ?? "unknown", reason: "kota okunamadı; yalnız tek küçük adım" };
     }
+    if (fallback && five !== null && week !== null && state && typeof state === "object") state.unknownStreak = 0;
 
-    const f = weekFraction(nowDate, resetCfg, usage.weekResetsAt);
+    const fiveResetsAt = fiveFromFallback ? (fallback.fiveResetsAt || (usage && usage.fiveResetsAt) || null) : ((usage && usage.fiveResetsAt) || null);
+    const weekResetsAt = (usage && usage.weekResetsAt) || null;
+    const f = weekFraction(nowDate, resetCfg, weekResetsAt);
     const ceiling = Math.round(weeklyCeiling(f, g) * 10) / 10;
-    const base = { f: Math.round(f * 1000) / 1000, ceiling, five: usage.five, week: usage.week };
-    if (usage.five >= g.fiveHourExit) {
-        return { ...base, decision: "CIK", sleepSeconds: sleepUntil(nowDate, usage.fiveResetsAt), reason: `5 saatlik pencere %${usage.five} (çıkış eşiği %${g.fiveHourExit})` };
+    const base = { f: Math.round(f * 1000) / 1000, ceiling, five: five ?? "unknown", week: week ?? "unknown" };
+    if (fallback) {
+        base.fiveResetsAt = fiveResetsAt;
+        base.quotaSource = "local-blocks";
+        base.burnRate = fallback.burnRate;
+        base.projectedTokens = fallback.projectedTokens;
+        base.subagentCount = fallback.subagentCount;
+        base.subagentTokens = fallback.subagentTokens;
     }
-    if (usage.week >= ceiling) {
-        return { ...base, decision: "CIK", sleepSeconds: 3600, reason: `haftalık %${usage.week}, tavan %${ceiling} (tavan zamanla yükselir)` };
+    if (five !== null && five >= g.fiveHourExit) {
+        return { ...base, decision: "CIK", sleepSeconds: sleepUntil(nowDate, fiveResetsAt), reason: fiveFromFallback ? `5 saatlik yerel blok tahmini %${five} (çıkış eşiği %${g.fiveHourExit})` : `5 saatlik pencere %${five} (çıkış eşiği %${g.fiveHourExit})` };
     }
-    if (usage.five >= g.fiveHourNoNewStep) {
-        return { ...base, decision: "KUCUK", sleepSeconds: sleepUntil(nowDate, usage.fiveResetsAt), reason: `5 saatlik pencere %${usage.five} (yeni adım eşiği %${g.fiveHourNoNewStep})` };
+    if (week !== null && week >= ceiling) {
+        return { ...base, decision: "CIK", sleepSeconds: 3600, reason: weekFromFallback ? `haftalık yerel tahmin %${week}, tavan %${ceiling}` : `haftalık %${week}, tavan %${ceiling} (tavan zamanla yükselir)` };
     }
-    if (usage.week >= ceiling - g.weeklyMargin) {
-        return { ...base, decision: "KUCUK", sleepSeconds: 3600, reason: `haftalık %${usage.week}, tavana ${Math.round((ceiling - usage.week) * 10) / 10} puan kaldı` };
+    if (five !== null && five >= g.fiveHourNoNewStep) {
+        return { ...base, decision: "KUCUK", sleepSeconds: sleepUntil(nowDate, fiveResetsAt), reason: fiveFromFallback ? `5 saatlik yerel blok tahmini %${five} (yeni adım eşiği %${g.fiveHourNoNewStep})` : `5 saatlik pencere %${five} (yeni adım eşiği %${g.fiveHourNoNewStep})` };
     }
-    const p = pace(usage, g, nowDate, (g.paceWindowHours || 5) * 3600, g.paceBand || 8, (opts && opts.paceHistory) || []);
-    return { ...base, decision: "GO", sleepSeconds: p ? p.wakeSeconds : 90, pace: p, reason: `kota uygun (5s %${usage.five}, haftalık %${usage.week} / tavan %${ceiling})` + (p ? `; tempo ${p.mode}: hedef çizgi %${p.target}` : "") };
+    if (week !== null && week >= ceiling - g.weeklyMargin) {
+        return { ...base, decision: "KUCUK", sleepSeconds: 3600, reason: weekFromFallback ? `haftalık yerel tahmin %${week}, tavana ${Math.round((ceiling - week) * 10) / 10} puan kaldı` : `haftalık %${week}, tavana ${Math.round((ceiling - week) * 10) / 10} puan kaldı` };
+    }
+    if (five === null || week === null) {
+        // One dimension still unknown: its known counterpart already passed every threshold
+        // above, but an unknown dimension caps the decision at KUCUK — never GO.
+        return { ...base, decision: "KUCUK", sleepSeconds: 1800, reason: "kota kısmen okunamadı; yalnız tek küçük adım" };
+    }
+    const p = pace({ five, week, fiveResetsAt, weekResetsAt }, g, nowDate, (g.paceWindowHours || 5) * 3600, g.paceBand || 8, (opts && opts.paceHistory) || []);
+    if (fallback && fallback.approachingCap) {
+        return {
+            ...base,
+            decision: "KISITLI",
+            sleepSeconds: 1800,
+            pace: p,
+            reason: `yerel 5s blok tahmini tavanı zorluyor (${fallback.projectedTokens}/${fallback.tokenLimit} token, yakma hızı ${fallback.burnRate} tok/dk); kısıtlı çalışma`
+        };
+    }
+    return {
+        ...base,
+        decision: "GO",
+        sleepSeconds: p ? p.wakeSeconds : 90,
+        pace: p,
+        reason: fallback
+            ? `yerel blok tahmini uygun (5s %${five}, haftalık %${week} / tavan %${ceiling}, hız ${fallback.burnRate} tok/dk)` + (p ? `; tempo ${p.mode}: hedef çizgi %${p.target}` : "")
+            : `kota uygun (5s %${five}, haftalık %${week} / tavan %${ceiling})` + (p ? `; tempo ${p.mode}: hedef çizgi %${p.target}` : "")
+    };
 }
 
 export function sameWindow(a, b) {
