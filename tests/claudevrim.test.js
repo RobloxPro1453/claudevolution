@@ -90,3 +90,17 @@ test("claudevrim: kısayollar Node ve Deno yoksa başlatıcıya düşer; başlat
         ok(readText(path.join(PKG_ROOT, `skills/${s}/otonom/SKILL.md`)).includes("/loop başla"), s + " otonom: başla");
     }
 });
+
+test("claudevrim sync: reset --hard yok, fetch zaman aşımı sinyaline sahip", () => {
+    const src = readText(path.join(PKG_ROOT, "bin/claudevrim.js"));
+    const start = src.indexOf("async function sync");
+    const end = src.indexOf("\nasync function runCv", start);
+    ok(start >= 0 && end > start, "sync gövdesi bulunur");
+    const syncSrc = src.slice(start, end);
+    ok(!syncSrc.includes("reset --hard"), "sync içinde reset --hard yok (pull başarısızsa yumuşak dönüş)");
+    ok(syncSrc.includes("diskteki sürüm kullanılıyor"), "pull başarısızsa diskteki sürüm mesajı");
+    ok(syncSrc.includes("AbortController") && syncSrc.includes("setTimeout(() => ctl.abort(), 120000)"), "fetch 120 sn AbortController zaman aşımı");
+    ok(syncSrc.includes("signal: ctl.signal"), "fetch zaman aşımı sinyalini taşır");
+    ok(syncSrc.includes('"tar"') && syncSrc.includes("timeout: 120000"), "tar çağrısı 120 sn zaman aşımı taşır");
+    ok(syncSrc.includes('".yeni-"') && syncSrc.includes("process.pid"), "geçici ad PID bileşenli, sabit değil");
+});

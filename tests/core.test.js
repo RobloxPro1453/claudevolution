@@ -373,3 +373,21 @@ test("gate: tempo ölçülür; kapanan pencere düşük bittiyse 'yavaş kaldı'
     eq(paceReview(old, { five: 60, resets: "A" }, g), null);
     eq(paceReview([{ five: 88, resets: "A", mode: "NORMAL" }], { five: 1, resets: "B" }, g).hint.startsWith("iyi"), true);
 });
+
+test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki konumsalı yemez)", async () => {
+    const { parseArgs } = await import("../core/lib/util.js");
+    // --flag=deger: sonraki arguman konumsal kalir, yenmez.
+    eq(parseArgs(["--flag=deger", "konum"]).flag, "deger", "--flag=deger");
+    eq(parseArgs(["--flag=deger", "konum"])._, ["konum"], "sonraki konumsal yenmez");
+    // Bos deger de gecerlidir.
+    eq(parseArgs(["--flag=", "konum"]).flag, "", "bos deger");
+    eq(parseArgs(["--flag=", "konum"])._, ["konum"], "bos degerde de konumsal yenmez");
+    // Degerdeki "=" korunur (yalniz ilk "=" bolunur).
+    eq(parseArgs(["--flag=9=3"]).flag, "9=3", "= iceren deger");
+    eq(parseArgs(["--flag=--diger"]).flag, "--diger", "tireli deger");
+    // Eski bicimler aynen kalir: --flag deger / --flag (true) / sonraki bayrak deger olmaz.
+    eq(parseArgs(["--flag", "deger"]).flag, "deger", "--flag deger");
+    eq(parseArgs(["--flag"]).flag, true, "yalniz --flag");
+    eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
+    eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
+});
