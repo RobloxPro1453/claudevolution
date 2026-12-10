@@ -1,0 +1,205 @@
+# MOTOR v2.0.0 PLANI — fabrika gibi motor
+
+> Amaç: claudevolution motorunu (paket çekirdeği) v2.0.0'a çıkarmak — kusursuz, ölçülü,
+> kendi kendini kandıramayan bir fabrika. Ofis (egui) bu planın **dışındadır**; Ofis v3,
+> motor v2 kabul ölçütleri tutunca başlar. Bu dosya sahibin isteğiyle açılan plan kaydıdır;
+> paket kuralı ("yeni plan dosyası açılmaz") bu dosya için sahip kararıyla istisnadır.
+> Bu plan `evrim/motor-v2-plan` dalında commit'lidir; ilk dalga paketleriyle birlikte evolve edilecektir.
+
+## 0. Şu anki durum (v1.0.40)
+
+- Sürüm 1.0.40 yayında; test sayısı 401 (Tier A) + 20 kaos (Tier B); baseline yeşil.
+- Bitti: temizlik/blokajlar, yol aşımı, makbuz fail-closed, parser/sync güvenliği,
+  güvenilir evolve ölçümü, kilit/kapı/bekçi/paylaşım sertleştirme, filelock yarış düzeltmesi,
+  token bağlam taşıma + toleranslı ledger + repomap'in coder'a verilmesi, filo adım-0 + veto,
+  adaptive intent, beyan defteri, stack config kablolama, ui-kit tokenları, health şablonu,
+  3 yeni library becerisi, komut listesi tek kaynağı, ölü export temizliği, council maliyeti,
+  doküman uyumu.
+- Repo: tracked ~5 MB / 616 dosya; çalışma ağacı (yerel arşiv hariç) ~14 MB.
+
+## 1. Nasıl deneyeceksin? (kullanıcı yolu)
+
+1. Paketi güncelle: `claudevrim guncelle` (makine paketi senkronlanır, makine becerileri tazelenir).
+2. Projede uygula: proje klasöründe ` .evrim/cv.cmd update --apply` (yedek önce alınır;
+   geri alma `cv update --rollback`). Veri/ayar kaybolmaz; yeni beceri, komut ve config
+   anahtarları eklenir.
+3. OpenCode'da dene: proje klasörünü aç, **"merhaba"** de. Proje `AGENTS.md`'si native okunur;
+   beceriler `.claude/skills` altından Claude-uyumluluk yoluyla görünmelidir (doğrulama adımı Dala E1).
+4. Kısa duman listesi (token yakmaz):
+   - `cv status` — tur/kota/şerit özeti
+   - `cv delegate which` — SAGLAYICI satırı + yeni FILO satırı
+   - `cv statement list` — beyan defteri (boşken boş döner)
+   - `cv intent "küçük bir not uygulaması" --adaptive --json` — karmaşıklık + ilk soru partisi
+   - `cv doctor` — kurulum denetimi
+   - `cv check` / `cv bench` — uzun sürer; yalnız bilinçli koş (Tier A tek başına ~10 dk)
+
+### Native platform desteği gerçeği
+
+| Platform | Makine becerisi (setup) | Proje becerileri (init/update) | Kota bekçisi | Not |
+|---|---|---|---|---|
+| Claude Code | Var | `.claude/skills` | Var (kanca) | Tam destek |
+| Codex | Var | `.codex/skills` | Yok (guard yalnız Claude kancası) | E2'de eşdeğer aranacak |
+| Antigravity | Var | `.agent/skills` + workflow | Yok | `/goal`/`/schedule` akışı var |
+| **OpenCode** | **Yok** | **Native hedef yok** (`.claude/skills` uyumluluğu bekleniyor) | Yok | **Eksik E1: `.opencode/skills` hedefi eklenecek; o zamana dek AGENTS.md + CLI yolu çalışır** |
+
+OpenCode adapter modülü (core/adapters/opencode.js) motor içi araç/izin çevirisi içindir;
+kullanıcıya beceri kurulumu yapmaz. Bu ayrım bilinerek E1 planlandı.
+
+## 2. Kalan eksikler (motor açısından, numaralı)
+
+### Bütünlük ve güvenlik
+- **B1.** Makbuz HMAC imzası yok (fail-closed var, imza yok; elle hesaplanmış imzasız/geçersiz
+  makbuz hâlâ reddedilmeli — 2a yapıldı, 2b duruyor). Anahtar yeri kararı: makine yerel dosyası.
+- **B2.** Tier A, adayın `tests/run.js` çıktısındaki sayımı okur; sahibi onaylı modda aday
+  test koşucusunu sahte satır basacak şekle sokabilir (artık risk). Çapraz denetim yok.
+- **B3.** `cv lesson` `source` etiketi gizlilik taramasından geçmiyor (alan serbest metin).
+- **B4.** `knowledge.jsonl` bozuk satırları bir sonraki yazımda sessizce düşüyor.
+- **B5.** `efficiency-lab` üç-yönlü birleştirmede tip zorlaması farklı nesneleri "aynı" sanıyor.
+- **B6.** Gizlilik desenleri dar: önek siz anahtarlar, Bearer/parola atamaları,
+  tek-etiketli alan adları, UNC yolları kaçıyor.
+- **B7.** `saveState` kilitsiz oku-değiştir-yaz (foreground + şerit aynı göreve yazarsa ezilme).
+- **B8.** `claudevrim` sync davranış testi yok (kaynak-metin denetimi var, alt-süreç testi yok).
+- **B9.** Doctor çıkış sözleşmesi dağınık (çoğu bulgu exit 0; `--run` bozuk config ile koşuyordu — düzeltildi, genel sözleşme merkezileşecek).
+
+### Test altyapısı
+- **T1.** Tam koşu evolveda 15-25 dk sürüyor; shard/paralel koşucu yok (segment koşmak pratik yol).
+- **T2.** `core/cli/*` sarmalayıcılarının çoğu doğrudan `run()` testine sahip değil.
+- **T3.** Zamanlama testi (council paralel) yük altında hâlâ hassas; deterministik tasarım yok.
+- **T4.** Gerçek şablon derleme kanıtı (`CV_TEMPLATE_BUILD=1`) bu turda koşulmadı; `theme.rs` derlemesiz.
+- **T5.** `bench/history` arşivi ve `tests/agent-quality.test.js` yok (bench/ değişikliği ayrıca bildirilir).
+- **T6.** Canlı katman (Kat C) baseline'da yok; canlı davranış iddiası senaryo modele dayanıyor.
+- **T7.** `core/lib/secrets.js` doğrudan testsiz (dolaylı sınanıyor).
+
+### Motor bağlama
+- **M1.** Üç zamanlayıcı ayrı yaşıyor: filo `planTasks`, şerit `planLanes`, proje yöneticisi.
+  Tek karar verilmeden birleştirilemez; kopya `scopesOverlap` iki yerde.
+- **M2.** Doğrulayıcı aynı aileden modeli kullanıyor; çapraz-aile doğrulama parametresi yok.
+- **M3.** Filo 429 sınıfları agent retry yoluna bağlı değil.
+- **M4.** Council Anthropic maliyeti tahmini; ledger'a bilinçli yazılmıyor (çift sayım riski) — karar + telemetri eksik.
+- **M5.** Epoch/compact sayacı var ama run kaydına alan olarak işlenmiyor (ölçüm eksik).
+- **M6.** `autotune` epoch bütçesini büyüten kural gözden geçirilmedi.
+
+### Anlama ve hafıza
+- **A1.** Adaptive `--lock` fazı yok (spec yan dosyası + SHA kilidi).
+- **A2.** Beyan outbox yok: yazma başarısızsa ajan "biliyorum" diyemez kuralı beceride var ama replay yok.
+- **A3.** VISION.md otomatik türetme yok (beyanlar yalnız cycle özetinde görünür).
+- **A4.** Harness `statement.candidate` olayı yok (UI/SDK tarafı Ofis fazı).
+
+### Ürün ve arayüz
+- **P1.** Tauri iskeleti yok (`template:false`); öneri Tauri deyip scaffold hata veriyor.
+- **P2.** `cv check` Tauri'yi bulamıyor (src-tauri yolu), WebView2Loader tek-exe kapısında yok, katman taraması yanlış dizinde.
+- **P3.** `kind:"web"` yok; health.js şablonu BITTI kapısında çalışır ama check turuna girmez.
+- **P4.** PNG→ICO paketleyici (H27) yok.
+- **P5.** craft-libs docking/control/MCP/testkit bağımlılıkları katalogda duruyor, iskelette yok.
+- **P6.** Tauri screenshot sözleşmesi tanımsız (spike gerekli; olmazsa plan B: self-test + istemci ping'i).
+
+### Platform, dağıtım, doküman
+- **D1.** OpenCode native hedefi yok (bkz. bölüm 1).
+- **D2.** Codex/Antigravity kota bekçisi eşdeğeri yok.
+- **D3.** Başlatıcı yol çözümleme: symlink/küçük-büyük harf duyarlılığı, cmd shim `%` genişlemesi sınırları belgeli değil.
+- **D4.** Komut listesi eşitliğini denetleyen test yok (tek kaynak var, kilit yok).
+- **D5.** `docs/STANDARD.md` donmuş v1.0 etiketi taşıyor; kapı sayıları çok yerde tekrarlanıyor.
+- **D6.** `v2.0.0` major sürüm prosedürü evolve'da yok (yalnız patch bump); şema adımı gerekirse `SCHEMA_STEPS` iskeleti boş.
+- **D7.** Eski projede gerçek `guncelle` uyumluluk kanıtı (canlı koşu) yapılmadı; migrate testleri var ama uçtan uca duman yok.
+- **D8.** Proje-içi eski paket kopyası uyarısı yok (`doctor` bayat kopyayı söylemez).
+
+## 3. 40 paketlik dalma haritası (çakışmasız)
+
+Kural: her paket = tek worktree + tek `evrim/<ad>` dalı + **münhasır dosya sahipliği**.
+Aynı dosyaya dokunan paketler aynı dalgada **paralel koşmaz**. Her dalga ~10 paket,
+sonunda tek entegrasyon dalı + tek evolve. Ağır koşu yalnız entegrasyonda (koordinatör).
+
+### Dalga A — Bütünlük (10)
+| Paket | Dosya sahipliği | Bağımlılık |
+|---|---|---|
+| A1 HMAC makbuz | core/delegate/verify.js, tests/upgrade+night | yok |
+| A2 Tier A çapraz denetim | core/bench/bench.js, core/evolve/evolve.js | yok |
+| A3 lesson source tarama | core/evolve/lesson.js, core/cli/lesson.js | yok |
+| A4 knowledge bozuk satır yedeği | core/autonomy/knowledge.js | yok |
+| A5 efficiency-lab derin eşitlik | core/evolve/efficiency-lab.js | yok |
+| A6 privacy desen genişletme | core/lib/secrets.js, core/evolve/privacy.js | A3 ile dosya ayrık |
+| A7 saveState kilidi | core/delegate/agent.js (saveState bölgesi) | yok |
+| A8 claudevrim sync davranışı | tests/claudevrim.test.js (+gerekirse bin/claudevrim.js) | yok |
+| A9 doctor çıkış sözleşmesi | core/cli/doctor.js, core/cli/init.js (yalnız dönüş kodu) | yok |
+| A10 telegram token env-only | core/cli/telegram.js, core/cli/watch.js | yok |
+
+### Dalga B — Test altyapısı (10)
+| Paket | Dosya sahipliği | Bağımlılık |
+|---|---|---|
+| B1 shard koşucu | tests/run.js, tests/harness.js | yok |
+| B2 cli testleri-1 (delegate/intent/gate) | tests/cli-delegate.test.js (yeni) | yok |
+| B3 cli testleri-2 (bench/status/usage/watch/telegram) | tests/cli-*.test.js (yeni) | yok |
+| B4 council zamanlama deterministik | tests/km1-verify-check-council.test.js | yok |
+| B5 kilit soak testi | tests/night.test.js (ek) | Dalga A kilit işleri sonrası |
+| B6 şablon derleme kanıtı | tests/factory.test.js (CV_TEMPLATE_BUILD koşusu + düzeltme) | P1 sonrası anlamlı |
+| B7 bench süre telemetrisi | core/bench/bench.js, core/cli/bench.js | A2 ile aynı dosya → A sonrası |
+| B8 secrets doğrudan test | tests/fixes.test.js (ek) | A6 sonrası |
+| B9 bench/history + agent-quality | bench/ + tests/agent-quality.test.js | **ayrı commit + sahip bildirimi** |
+| B10 flaky tarama koşusu (3x aynı ortam) | kod yok, rapor | B1 sonrası |
+
+### Dalga C — Motor bağlama (10)
+| Paket | Dosya sahipliği | Bağımlılık |
+|---|---|---|
+| C1 planTasks/planLanes tek API | core/delegate/lanes.js, core/fleet/master-brain.js | yok |
+| C2 çapraz-aile doğrulayıcı | core/delegate/verify.js | A1 sonrası (aynı dosya) |
+| C3 429 köprüsü | core/delegate/agent.js (chat bölgesi) | A7 ile aynı dosya → sıra |
+| C4 tek zamanlayıcı kararı | core/autonomy/cycle.js, share.js, core/fleet/project-manager.js | tasarım kararı gerekir |
+| C5 adaptive --lock | core/cli/intent.js, core/intent/adaptive-interview.js | yok |
+| C6 statement outbox+VISION | core/autonomy/statements.js, cycle.js, templates VISION | yok |
+| C7 candidate olayı+replay | core/autonomy/cycle.js (C6 sonrası aynı dosya) | C6 |
+| C8 council ledger telemetrisi | core/orchestrate/council.js, core/autonomy/knowledge.js? (karar) | yok |
+| C9 autotune epoch kuralı | core/delegate/context.js, core/autonomy/autotune.js | yok |
+| C10 cycle diyeti varsayılanı | core/autonomy/cycle.js | C6/C7 ile aynı dosya → sıra |
+
+### Dalga D — Ürün ve arayüz (10)
+| Paket | Dosya sahipliği | Bağımlılık |
+|---|---|---|
+| D1 Tauri minimal iskelet | templates/stacks/rust-tauri/, templates/stacks.json | scaffold binary düzeltmesi (butunluk4'te var) |
+| D2 check Tauri uyarlama | core/check/check.js, pe.js, program.js | D1 sonrası |
+| D3 check kind:web | core/check/check.js, core/lib/config.js (kind validate) | D2 ile aynı dosya → sıra |
+| D4 health verifyCmd kablolama | core/cli/intent.js (web kolu) | yok |
+| D5 PNG→ICO (H27) | core/check/png.js (+cli entegrasyon) | yok |
+| D6 craft-libs paketleme kararı | templates/stacks.json, templates/stacks/rust-egui/Cargo.toml | D1 ile çakışma kontrolü |
+| D7 egui theme uygulama | templates/stacks/rust-egui/src/ui.rs, theme.rs | B6 kanıtı sonrası |
+| D8 Tauri screenshot spike | araştırma + core/check/selftest.js sözleşme metni | D1/D2 sonrası |
+| D9 doctor bayat kopya uyarısı | core/cli/doctor.js | A9 ile aynı dosya → sıra |
+| D10 guncelle uyumluluk kanıtı | tests/migrate.test.js (genişletme) + duman koşusu | yok |
+
+### Dalga E — Platform ve doküman (10)
+| Paket | Dosya sahipliği | Bağımlılık |
+|---|---|---|
+| E1 OpenCode native hedef | core/cli/setup.js, init.js, migrate.js (SKILL_DIRS), tests/office+claudevrim | yok |
+| E2 Codex bekçi eşdeğeri | araştırma + ilgili kanca/beceri dosyaları | yok |
+| E3 başlatıcı yol çözümleme | bin/cv.js, bin/cv | yok |
+| E4 cmd shim sınırı | bin/cv.cmd, bin/cv.ps1,__docs__ | yok |
+| E5 komut listesi eşitlik testi | tests/docs.test.js | yok |
+| E6 STANDARD/KULLANIM tek kaynak | docs/STANDARD.md, KULLANIM.md | yok |
+| E7 şema v2 iskeleti | core/lib/config.js, core/cli/migrate.js | A9/D9 sonrası |
+| E8 major sürüm prosedürü | core/evolve/evolve.js | A2 sonrası |
+| E9 kullanıcı kitabı v2 bölümü | docs/OWNER_GUIDE.md, KULLANIM.md | E6 ile aynı dosyalar → sıra |
+| E10 Ofis v3 giriş ölçütleri | bu planın Ofis bölümü (dosya açılmaz) | motor v2 kabulü |
+
+## 4. v2.0.0 kabul ölçütleri (hepsi şart)
+
+1. Tier A + B, boş makinede art arda 3 kez tam yeşil (flaky yok).
+2. Eski proje fixture'ında gerçek `guncelle` koşusu kanıtı (B10/D10 çıktısı).
+3. OpenCode içinde duman: `merhaba` → durum becerisi, `delegate which` FILO satırı,
+   `statement list`, `intent --adaptive --json` (bölüm 1 listesi).
+4. En az bir ürün yolu uçtan uca kanıtlı: egui şablon derleme (B6) veya Tauri (D1+D2).
+5. Makbuzlar HMAC'li; imzasız makbuz reddediliyor (A1 testi).
+6. Komut listesi eşitlik testi yeşil (E5); dokümanlar tek kaynak (E6/E9).
+
+## 5. Sıra ve ritim
+
+A → B → C → D → E. Her dalga: 10 worktree (münhasır dosyalar) → koordinatör entegrasyon
+(tricky dosyalar: core/cli/delegate.js, core/cli/intent.js, core/autonomy/cycle.js,
+core/delegate/verify.js, core/delegate/agent.js, tests/run.js, tests/core.test.js —
+bunlara aynı dalgada tek sahip) → segment doğrulaması → tek `cv evolve` (bench dokunulmaz,
+A/B katları; B9 ayrı commit + bildirim). Test süresi yönetimi: yalnız entegrasyonda tam koşu;
+paketler hafif segment koşar. Evolve çakışan ölçümler için Tier A 25 dk / dış 35 dk (v1.0.40).
+
+## 6. Ofis v3 notu (motor dışı)
+
+Motor v2 kabulünden sonra: egui tabanlı Ofis, OpenCode fork'u üstünde ince katman
+(BUYUK_RESIM kararları). Bu plan Ofis'e kod eklemez; Ofis'in dayanacağı motor garantilerini
+(beyan defteri, adaptive intent, filo, check kapıları) hazırlar.
