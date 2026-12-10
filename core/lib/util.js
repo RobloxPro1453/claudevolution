@@ -189,8 +189,9 @@ export function pidAlive(pid) {
     if (!pid) return false;
     if (isWindows) {
         const r = run("tasklist", ["/FI", `PID eq ${pid}`, "/NH"], { timeoutMs: 15000 });
-        // A timed-out/failed process listing is not proof of death: say alive, keep the lock (no lost updates).
-        if (r.timedOut || r.code === 124 || r.code === 127) return true;
+        // Any listing failure (timeout, spawn error, nonzero exit) is inconclusive, not proof of
+        // death: saying "alive" at worst keeps a lock waiting; saying "dead" steals a live lock.
+        if (!r.ok) return true;
         return new RegExp(`\\b${pid}\\b`).test(r.text);
     }
     try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
