@@ -2,6 +2,10 @@
 
 En üstte en yeni; kayıt başına ≤5 satır.
 
+## 2026-12-10 - MOTOR v2.0.0 yayında; B9 ayrı commitle girdi
+- v2.0.0 kabul + push tamam (539 test). B9 (`bench/history` arşivi + agent-quality, 11 test) ölçüm takımı kuralıyla ayrı commit olarak doğrudan `main`e girdi (sahip bildirimli); bu kapanış adayıyla 2.0.1 olur ve hepsi push'lanır.
+- Ofis: O1–O10 + W1–W8 `evrim/ofis-giydirme`ye birleşti — tam izolasyon (kendi config/data kökleri, ilk-koşu kopyası), proje-merkezli yeni kabuk, marka temizliği; beta pack çalışıyor, kanıtlar `kanitlar/2026-12-10-final` (fork). Kalan küçük iş: hata sayfası metinleri + hero host adı (W9) ve final repack.
+
 ## 2026-12-10 - MOTOR v2 entegrasyonu (52 paket, tek oturum)
 - Dalgalar A–E: 52 ajan paketi paralel worktree'lerde koştu, `evrim/v2-entegrasyon` dalında A→B→C→D→E sırasıyla birleştirildi (B9 `bench/history` ayrı commit olarak sonra girecek).
 - Kapananlar: HMAC makbuz + Tier A çapraz denetim, shard koşucu, tek planlama API'si, çapraz-aile doğrulayıcı, adaptive `--lock`, tek outbox'lu beyan defteri, koşu otopsisi, `skills`/`propose` komutları, Tauri iskeleti + `kind:web` check, PNG→ICO, OpenCode native hedefi, `evolve --major` prosedürü.
