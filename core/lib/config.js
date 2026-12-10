@@ -256,7 +256,7 @@ export function validate(cfg) {
     if (ck !== undefined && ck !== null) {
         if (!isPlainObj(ck)) err("check: nesne olmalı");
         else {
-            if (ck.kind !== undefined && !["auto", "window", "console"].includes(ck.kind)) err("check.kind: auto | window | console");
+            if (ck.kind !== undefined && !["auto", "window", "console", "web"].includes(ck.kind)) err("check.kind: auto | window | console | web");
             if (ck.program !== undefined && ck.program !== null && !isCmd(ck.program)) err("check.program: null ya da [\"yol\", \"argüman\", ...]");
             if (ck.selfTest !== undefined && ck.selfTest !== true && !(isPlainObj(ck.selfTest) && (ck.selfTest.steps === undefined || (Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.every((s) => typeof s === "string" && s.trim()))))) err("check.selfTest: { \"steps\": [\"create\", \"save\", ...] }");
             if (ck.referenceGate !== undefined && ck.referenceGate !== null && (!isNum(ck.referenceGate) || ck.referenceGate < 0 || ck.referenceGate > 100)) err("check.referenceGate: null ya da 0-100");

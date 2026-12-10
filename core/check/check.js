@@ -9,6 +9,8 @@
 // is set (a "rebuild this" job); in a greenfield app it is a note.
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { spawn, spawnSync } from "node:child_process";
@@ -96,6 +98,9 @@ export function fingerprint(cfg, program) {
     }
     if (program) { try { const s = fs.statSync(program.program); h.update(`${program.program}:${s.size}:${s.mtimeMs}`); } catch (_) { h.update("no-program"); } }
     h.update(JSON.stringify({ check: cfg.check || {}, build: cfg.build, test: cfg.test }));
+    // Web rounds also look at finalForm (verifyCmd/deliverable), which the line above never hashed; hashing
+    // it only for kind:"web" keeps every other kind's fingerprint byte-identical.
+    if (cfg.check && cfg.check.kind === "web") h.update("\0web:" + JSON.stringify({ verifyCmd: (cfg.finalForm || {}).verifyCmd ?? null, deliverable: (cfg.finalForm || {}).deliverable ?? null }));
     return h.digest("hex");
 }
 
@@ -224,6 +229,134 @@ export function contrastRatio(a, b) {
     return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100;
 }
 
+// --- kind:"web" gate (MOTOR v2 P3/D3): the product server's life cycle, not a discovery tool (no CDP/study) ---
+// Contract (existing config fields only; nothing new to validate):
+//   check.program          long-running server [program, ...args], optional. It is started on a free
+//                          127.0.0.1 port handed over as PORT/CV_CHECK_PORT (CV_CHECK_URL carries the URL),
+//                          waited on until it answers HTTP, and killed with its whole tree in `finally`
+//                          (timeout, early exit and a throwing verify included) so no port/process leaks.
+//   finalForm.verifyCmd    [program, ...args] or "program args..." (the BITTI gate's split, office.js),
+//                          run while the server is up, bounded by check.runSeconds, tree-killed on timeout.
+//   neither verifyCmd      the project's own tests/health.js (template): it serves finalForm.deliverable
+//                          (or dist/index.html) on 127.0.0.1:0 itself and closes that server before exiting;
+//                          runProgram's timeout tree-kill is the backstop if it ever hung.
+// A web round with no server command and no verify command fails outright; a bare "it answered" passes
+// only when a server was started and answered but no verify command exists. Claims come from the verify
+// output when it prints health JSON ({ ok, checks: [{ name, ok, detail }] }), else from its exit code.
+function webVerifyParts(cmd) {
+    if (Array.isArray(cmd) && cmd.length > 0 && cmd.every((s) => typeof s === "string" && s)) return [...cmd];
+    if (typeof cmd === "string" && cmd.trim()) {
+        const tokens = (cmd.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((t) => ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")) ? t.slice(1, -1) : t));
+        if (tokens.length) return tokens;
+    }
+    return null;
+}
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function freePort() {
+    return new Promise((resolve, reject) => {
+        const srv = net.createServer();
+        srv.once("error", reject);
+        srv.listen(0, "127.0.0.1", () => { const port = srv.address().port; srv.close(() => resolve(port)); });
+    });
+}
+
+// Any HTTP answer (even 404) means the server is listening; the verify command judges the content.
+function webAnswers(url) {
+    return new Promise((resolve) => {
+        const req = http.get(url, { agent: false }, (res) => { res.resume(); res.on("end", () => resolve(true)); res.on("error", () => resolve(true)); });
+        req.setTimeout(400, () => req.destroy());
+        req.on("error", () => resolve(false));
+    });
+}
+
+function startWebServer(cfg, prog, port, deps) {
+    const windows = process.platform === "win32";
+    const [p, ...argv] = windows ? launchTarget(prog.program, prog.args) : [prog.program, ...prog.args];
+    let text = "", child = null;
+    const spawnImpl = deps.spawn || spawn;
+    try {
+        child = spawnImpl(p, argv, { cwd: cfg.root, windowsHide: true, env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), CV_CHECK_PORT: String(port) }, detached: !windows });
+    } catch (e) {
+        return { child: null, done: true, code: 127, error: e, text: () => String((e && e.message) || e), exited: Promise.resolve({ code: 127 }) };
+    }
+    let settle;
+    const exited = new Promise((resolve) => { settle = resolve; });
+    const server = { child, done: false, code: null, error: null, text: () => text, exited };
+    const append = (d) => { text = (text + String(d)).slice(-MAX_OUTPUT_CHARS); };
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    const finish = (code, e) => { if (!server.done) { server.done = true; server.code = code; if (e) server.error = e; settle({ code }); } };
+    child.on("error", (e) => finish(127, e));
+    child.on("close", (code) => finish(code === null ? 1 : code));
+    return server;
+}
+
+async function stopWebServer(server) {
+    if (!server || !server.child || server.done) return;
+    killProcessTree(server.child);
+    let timer;
+    const grace = new Promise((resolve) => { timer = setTimeout(resolve, 3000); if (timer.unref) timer.unref(); });
+    await Promise.race([server.exited, grace]);
+    clearTimeout(timer);
+}
+
+async function waitForWebServer(url, seconds, server) {
+    const deadline = Date.now() + seconds * 1000;
+    while (Date.now() < deadline) {
+        if (server.done) return false;
+        if (await webAnswers(url)) return true;
+        await sleepMs(100);
+    }
+    return !server.done && (await webAnswers(url));
+}
+
+async function webCheck(cfg, prog, dir, deps) {
+    const run = deps.runProgram || runProgram, seconds = (cfg.check && cfg.check.runSeconds) || RUN_SECONDS;
+    const serverCmd = prog && prog.why === "check.program" ? prog : null;
+    let verify = webVerifyParts(cfg.finalForm && cfg.finalForm.verifyCmd), verifyWhy = "finalForm.verifyCmd";
+    if (!verify) {
+        const health = path.join(cfg.root, "tests", "health.js");
+        if (exists(health)) {
+            verify = process.versions.deno ? [process.execPath, "run", "-A", health] : [process.execPath, health];
+            verifyWhy = "tests/health.js";
+        }
+    }
+    if (!serverCmd && !verify) return result("web", false, "Web check has nothing to run: set check.program (the server command) or finalForm.verifyCmd / a project tests/health.js. Nothing was started, so nothing passes.");
+    let server = null, url = null;
+    try {
+        if (serverCmd) {
+            const port = await freePort();
+            url = `http://127.0.0.1:${port}/`;
+            server = startWebServer(cfg, serverCmd, port, deps);
+            if (!server.child) return result("web", false, `The web server could not be started: ${server.text()}`, { claims: [claim("server starts", false, server.text())] });
+            if (!(await waitForWebServer(url, seconds, server))) {
+                const tail = server.text().trim().split(/\r?\n/).slice(-3).join(" | ");
+                const why = server.done ? `it exited (code ${server.code}) first` : `it did not answer within ${seconds}s`;
+                return result("web", false, `The web server did not come up on ${url}: ${why}.${tail ? ` Output: ${tail}` : ""}`, { claims: [claim("server answers HTTP", false, why)] });
+            }
+        }
+        if (!verify) return result("web", true, `The web server answers on ${url} (no verify command was set).`, { claims: [claim("server answers HTTP", true)] });
+        const env = { ...process.env, ...(url ? { CV_CHECK_URL: url } : {}) };
+        const r = await run(verify[0], verify.slice(1), { cwd: cfg.root, seconds, env });
+        const artifacts = [];
+        try { const f = path.join(dir, "web-verify.txt"); fs.writeFileSync(f, r.text); artifacts.push(slash(path.relative(cfg.root, f))); } catch (_) { /* evidence is a nicety, never the gate */ }
+        let passed = r.code === 0 && !r.timedOut, claims = null;
+        const open = r.text.indexOf("{"), close = r.text.lastIndexOf("}");
+        let parsed = null;
+        try { parsed = open >= 0 && close > open ? JSON.parse(r.text.slice(open, close + 1)) : null; } catch (_) { /* not health JSON: the exit code below decides */ }
+        if (parsed && Array.isArray(parsed.checks) && parsed.checks.length) {
+            claims = parsed.checks.map((ch) => claim(String(ch.name || "check"), !!ch.ok, String((ch && ch.detail) ?? "")));
+            if (parsed.ok === false) passed = false;
+        }
+        if (!claims) claims = [claim(`${verifyWhy} exits 0`, passed, r.timedOut ? `time limit ${seconds}s` : `exit ${r.code}`)];
+        return result("web", passed, `Web verify (${verifyWhy}) ${passed ? "passed" : "failed"} (exit ${r.code}${r.timedOut ? ", time limit" : ""})${url ? ` against ${url}` : ""}.`, { claims, artifacts });
+    } finally {
+        await stopWebServer(server); // the server dies with the round, whatever happened above
+    }
+}
+
 // Runs one round. self = round 0 (the builder's own look, not counted). deps: injectable runner/build.
 export async function runChecks(cfg, { self = false, deps = {}, now = new Date() } = {}) {
     const c = cfg.check || {};
@@ -261,9 +394,11 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
     // (found by the real template build test: "No program to start" right after "build passed").
     if (built && deps.program === undefined) prog = programFor(cfg);
     if (built && c.enabled !== false) {
-        if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used)."));
+        const kind = c.kind && c.kind !== "auto" ? c.kind : prog && isConsoleProgram(prog.program) ? "console" : "window";
+        // kind:"web" (D3 web region above): server life cycle + verify, never screenshot/self-test/single-exe.
+        if (kind === "web") results.push(await webCheck(cfg, prog, dir, deps));
+        else if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used)."));
         else {
-            const kind = c.kind && c.kind !== "auto" ? c.kind : isConsoleProgram(prog.program) ? "console" : "window";
             if (kind === "console") results.push(await runsCheck(cfg, prog, deps));
             else results.push(await screenshotCheck(cfg, prog, dir, deps));
             if (kind !== "console" && (c.selfTest && (c.selfTest.steps || []).length || c.selfTest === true)) results.push(await selfTestCheck(cfg, prog, dir, deps));
