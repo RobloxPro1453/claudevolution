@@ -220,7 +220,13 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
         report.notes.push(msgFor(lang).detected(built.detected.notes.join(", ") || msgFor(lang).detectedNone, showCmd(cfg.build, lang), showCmd(cfg.test, lang)));
     }
     const m = msgFor(cfg.lang || lang);
-    const vars = { project: cfg.project, date: today(), build: showCmd(cfg.build, cfg.lang || lang), test: showCmd(cfg.test, cfg.lang || lang), baseBranch: cfg.baseBranch, tasksDir: cfg.tasks.dir, taskPrefix: cfg.tasks.prefix };
+    const docs = cfg.docs || {};
+    const vars = { project: cfg.project, date: today(), build: showCmd(cfg.build, cfg.lang || lang), test: showCmd(cfg.test, cfg.lang || lang), baseBranch: cfg.baseBranch, tasksDir: cfg.tasks.dir, taskPrefix: cfg.tasks.prefix,
+        docsVision: docs.vision || "docs/VISION.md", docsArchitecture: docs.architecture || "docs/ARCHITECTURE.md",
+        docsDevelopment: docs.development || "docs/DEVELOPMENT.md", docsKnowledge: docs.knowledge || "docs/KNOWLEDGE.md",
+        docsProgress: docs.progress || "docs/PROGRESS.md", docsRoadmap: docs.roadmap || "docs/ROADMAP.md",
+        docsCheckup: docs.checkup || "docs/CHECKUP.md", docsWorker: docs.worker || "docs/WORKER.md",
+        docsChangelog: docs.changelog || "CHANGELOG.md", tasksRules: (cfg.tasks && cfg.tasks.rules) || "docs/tasks/README.md" };
     const fill = (text) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
 
     // 2. Documents and memory files.

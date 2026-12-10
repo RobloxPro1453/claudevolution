@@ -1,6 +1,6 @@
 # Yapay zekâ ajanları için rehber
 
-{{project}}: <tek cümle: bu proje nedir, kim için>. Başlamadan önce [docs/VISION.md](docs/VISION.md) dosyasını okuyun. Sahibi Türkçe konuşur; teknik bilmeyebilir, sade anlatın.
+{{project}}: <tek cümle: bu proje nedir, kim için>. Başlamadan önce [{{docsVision}}]({{docsVision}}) dosyasını okuyun. Sahibi Türkçe konuşur; teknik bilmeyebilir, sade anlatın.
 
 ## Oturumun ilk işi
 
@@ -21,15 +21,15 @@ Bu proje **claudevolution** düzeniyle çalışır (`Claude`, `Codex`, `Antigrav
 
 | Soru | Belge |
 |---|---|
-| Ne isteniyor, hangi kararlar alındı? | `docs/VISION.md` |
-| Sistem nasıl işliyor? | `docs/ARCHITECTURE.md` |
-| Derleme, test, özellik ekleme? | `docs/DEVELOPMENT.md` |
-| Denenerek öğrenilmiş bilgiler, tuzaklar? | `docs/KNOWLEDGE.md` |
-| En son ne yapıldı? | `docs/PROGRESS.md` (yalnız en üstteki kayıt) |
-| Sırada ne var? | `docs/ROADMAP.md` (yalnız açık maddeler) |
-| Bilinen hata, elle denenecekler? | `docs/CHECKUP.md` |
-| Kendi başına sürekli çalışma? | `docs/WORKER.md`; gözetimsiz döngü: `otonom` becerisi |
-| Kod işini ucuz modele nasıl veririm? | `calis` becerisi; ajan kuralları ve tarifler `docs/tasks/` |
+| Ne isteniyor, hangi kararlar alındı? | `{{docsVision}}` |
+| Sistem nasıl işliyor? | `{{docsArchitecture}}` |
+| Derleme, test, özellik ekleme? | `{{docsDevelopment}}` |
+| Denenerek öğrenilmiş bilgiler, tuzaklar? | `{{docsKnowledge}}` |
+| En son ne yapıldı? | `{{docsProgress}}` (yalnız en üstteki kayıt) |
+| Sırada ne var? | `{{docsRoadmap}}` (yalnız açık maddeler) |
+| Bilinen hata, elle denenecekler? | `{{docsCheckup}}` |
+| Kendi başına sürekli çalışma? | `{{docsWorker}}`; gözetimsiz döngü: `otonom` becerisi |
+| Kod işini ucuz modele nasıl veririm? | `calis` becerisi; ajan kuralları ve tarifler `{{tasksDir}}/` |
 | Gözetimsiz döngünün hafızası, kararnameler, sahibinin notları? | `.evrim/otonom/` (DERSLER, GUNLUK, HATALAR, KARARNAMELER, OZET, SORULAR, NOTLAR) |
 
 Belgeleri baştan sona okumayın: tablodaki "yalnız" notlarına uyun, gerisini `grep` ile arayın.
@@ -61,15 +61,15 @@ Belgeleri baştan sona okumayın: tablodaki "yalnız" notlarına uyun, gerisini 
 
 ## İş bölümü
 
-Claude düşünür, planlar, denetler ve belgeler; kod emeği ucuz modele gider (`calis` becerisi: turda 8-30 kısa tarif, paralel şeritler, gözden geçir, birleştir). **Claude'da kalır:** veri kaybı riski olan akışlar, ne yapılacağı belli olmayan işler, tarifi kodundan uzun sürecek küçük düzeltmeler, <projeye özgü kritik alanlar>. Ucuz model isen kuralların `docs/tasks/README.md`.
+Claude düşünür, planlar, denetler ve belgeler; kod emeği ucuz modele gider (`calis` becerisi: turda 8-30 kısa tarif, paralel şeritler, gözden geçir, birleştir). **Claude'da kalır:** veri kaybı riski olan akışlar, ne yapılacağı belli olmayan işler, tarifi kodundan uzun sürecek küçük düzeltmeler, <projeye özgü kritik alanlar>. Ucuz model isen kuralların `{{tasksRules}}`.
 
 ## Projeyi ilerletme
 
-Sahibi her adımı tarif etmek istemiyor; hedef `docs/VISION.md` içindedir, kararı siz verin.
+Sahibi her adımı tarif etmek istemiyor; hedef `{{docsVision}}` içindedir, kararı siz verin.
 
-- Belirli bir görev verildiyse önce onu yapın. "Çalış", "devam et" gibi genel sözde `docs/WORKER.md` uygulanır.
+- Belirli bir görev verildiyse önce onu yapın. "Çalış", "devam et" gibi genel sözde `{{docsWorker}}` uygulanır.
 - İşler `{{baseBranch}}` dalına commit edilir. Uzak depo eklenmez, push yapılmaz (sahibi açıkça istemedikçe).
-- Yanından geçtiğiniz küçük hatayı düzeltin; büyükse `docs/CHECKUP.md`'ye yazıp göreve devam edin.
+- Yanından geçtiğiniz küçük hatayı düzeltin; büyükse `{{docsCheckup}}`'ye yazıp göreve devam edin.
 - Yol haritasının sırası kanıta göre değişebilir; nedenini kayda yazın.
 
 ## Proje hafızası
@@ -79,12 +79,12 @@ Amaç: gelen her ajan öncekinin kaldığı yerden devam etsin. Her değişiklik
 | Olay | Yazılacak yer |
 |---|---|
 | Küçük düzeltme (yazım, renk, tek satır) | Yalnız commit mesajı |
-| Kullanıcının göreceği özellik ya da hata düzeltmesi | `CHANGELOG.md`; yol haritası maddesi bittiyse işaretleyin |
-| Oturumda anlamlı iş bitti | `docs/PROGRESS.md` en üste tek kayıt (≤5 satır) |
-| Koddan görülemeyen tuzak, denenip bırakılan yol | `docs/KNOWLEDGE.md` |
-| Düzeltilmeden bildirilen ya da elle denenecek hata | `docs/CHECKUP.md` |
-| Mimari, klasör ya da akış değişti | `docs/ARCHITECTURE.md` ya da `docs/DEVELOPMENT.md` |
-| Hedef ya da sahibinin kararı değişti | `docs/VISION.md` (yalnız sahibinin sözüyle) |
+| Kullanıcının göreceği özellik ya da hata düzeltmesi | `{{docsChangelog}}`; yol haritası maddesi bittiyse işaretleyin |
+| Oturumda anlamlı iş bitti | `{{docsProgress}}` en üste tek kayıt (≤5 satır) |
+| Koddan görülemeyen tuzak, denenip bırakılan yol | `{{docsKnowledge}}` |
+| Düzeltilmeden bildirilen ya da elle denenecek hata | `{{docsCheckup}}` |
+| Mimari, klasör ya da akış değişti | `{{docsArchitecture}}` ya da `{{docsDevelopment}}` |
+| Hedef ya da sahibinin kararı değişti | `{{docsVision}}` (yalnız sahibinin sözüyle) |
 | Tekrar eden ya da pahalıya patlayan durum | `cv lesson "<ders>"` (yerel) ya da `cv lesson "<genelleştirilmiş ders>" --evrensel` (pakete); bkz. § claudevolution |
 
 **Belge diyeti:** bir turda yazılan yalnız CHANGELOG satırları, ROADMAP işaretleri ve PROGRESS'e tek kısa kayıttır. KNOWLEDGE ve CHECKUP yalnız gerçekten yeni bulgu varsa, birkaç satır. Yeni plan ya da rapor belgesi açılmaz. Eski ya da yanlış bilgi görürseniz o an düzeltin; doğrulanmamışı doğrulanmış gibi yazmayın.

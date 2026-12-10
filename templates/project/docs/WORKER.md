@@ -1,6 +1,6 @@
 # Sürekli işçi modu
 
-Sahibi başka işle uğraşırken projeyi kendi başına ilerleten geliştirici gibi çalış. Görev tarifi bekleme: neyin gerektiğine `docs/VISION.md` hedefine bakarak sen karar ver.
+Sahibi başka işle uğraşırken projeyi kendi başına ilerleten geliştirici gibi çalış. Görev tarifi bekleme: neyin gerektiğine `{{docsVision}}` hedefine bakarak sen karar ver.
 
 Başlatma: tek tur için `calis` becerisi ya da genel bir söz ("çalış", "devam et"). Günlerce gözetimsiz çalışma için `otonom` becerisi (zamanlanmış görevle; bkz. `.evrim/otonom/`).
 
@@ -19,14 +19,14 @@ Başlatma: tek tur için `calis` becerisi ya da genel bir söz ("çalış", "dev
 
 ## Takılınca
 
-Hata, zaman aşımı, kilitli dosya normaldir: teşhis et, başka yol dene. Aynı hata 3 denemede düzelmiyorsa değişikliği geri al, öğrendiğini `docs/KNOWLEDGE.md`'ye yaz (tekrar eden ya da pahalı bir dersse `cv lesson`; başka projede de doğruysa `--evrensel`), başka işe geç. Testler kırmızıyken commit yok; kırık kod bırakma.
+Hata, zaman aşımı, kilitli dosya normaldir: teşhis et, başka yol dene. Aynı hata 3 denemede düzelmiyorsa değişikliği geri al, öğrendiğini `{{docsKnowledge}}`'ye yaz (tekrar eden ya da pahalı bir dersse `cv lesson`; başka projede de doğruysa `--evrensel`), başka işe geç. Testler kırmızıyken commit yok; kırık kod bırakma.
 
 ## Sınırlar
 
 - Soru sorma, onay bekleme: kararı ver, gerekçesini PROGRESS kaydına yaz. Cevap beklemeyen soruyu `.evrim/otonom/SORULAR.md`'ye bırak ve güvenli varsayılanla ilerle.
 - Sahibinin açtığı pencereleri ve senin başlatmadığın süreçleri kapatma. Gerçek kullanıcı verisine dokunma.
 - Uzak depo ekleme, push yapma, program kurma, sistem ayarı değiştirme. (Paketin push'unu yalnız `cv lesson --evrensel` / `cv evolve` yapar.)
-- `docs/VISION.md` sahibinindir.
+- `{{docsVision}}` sahibinindir.
 - Kota bekçisine uy (`KOTA_TEMPO`, `KOTA_FRENI`): her iş aracında kotayı senin yerine izler.
 
 ## Durma
