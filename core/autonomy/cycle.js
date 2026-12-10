@@ -7,6 +7,7 @@ import { gate, pace, sameWindow, weekStartIso } from "./gates.js";
 import { acquire, lockInfo, release } from "./lock.js";
 import * as share from "./share.js";
 import * as memory from "./memory.js";
+import * as knowledge from "./knowledge.js";
 import * as statements from "./statements.js";
 import { find } from "./recover.js";
 import { projectLessons } from "../evolve/merge.js";
@@ -356,6 +357,9 @@ export function prime(cfg, args = {}, now = new Date()) {
         limit: Number(args.limit) || 12
     });
     const decisions = statementBlock(cfg);
+    // Self-reflection (H34): the previous run-end autopsies in a fixed budget (newest 3, short lines,
+    // source-guarded in knowledge.autopsySummary) — no block at all when there is nothing to reflect on.
+    const autopsies = knowledge.autopsySummary(cfg.root);
 
     const lines = [
         `ASAMA: ${cfg.project} · çevrim ${state.total}${state.open ? ` (açık: ${state.open.id})` : ""} · commit'siz: ${state.idleCycles}`,
@@ -368,6 +372,7 @@ export function prime(cfg, args = {}, now = new Date()) {
         ...(notes.unread.length ? ["", "SAHIBININ NOTLARI:", ...notes.unread.map((l) => "  " + l)] : []),
         ...(qAns.answered.length ? ["", "CEVAPLANMIS SORULAR:", ...qAns.answered.map((a) => `  ${a.question} → ${a.answer}`)] : []),
         ...decisions.lines,
+        ...(autopsies.length ? ["", `ONCEKI OTOPSILER (${autopsies.length}):`, ...autopsies.map((l) => "  " + l)] : []),
         "",
         `DERSLER (${primed.length}):`,
         ...(primed.length ? primed.map((l) => `  [${l.source}:${l.score}] ${l.text}`) : ["  (yok)"]),
@@ -376,5 +381,5 @@ export function prime(cfg, args = {}, now = new Date()) {
         ...(memory.journalTail(cfg, 6) || "(boş)").split("\n").map((l) => "  " + l)
     ];
 
-    return { phase, blockers, lessons: primed, statements: decisions.items, lines };
+    return { phase, blockers, lessons: primed, statements: decisions.items, autopsies, lines };
 }

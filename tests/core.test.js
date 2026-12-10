@@ -498,3 +498,60 @@ test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki
     eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
     eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
 });
+
+// ---------------------------------------------------------------- C8 koşu otopsisi / öz-yansıtma (H33/H34)
+test("C8 otopsi: biten koşu aday çıkarmaz; yarım/başarısız koşu knowledge'a aday (aday) düşer, kalıcı ders olmaz, tekrarı birleşir", async () => {
+    const knowledge = await import("../core/autonomy/knowledge.js");
+    const autotune = await import("../core/autonomy/autotune.js");
+    const cfg = project("c8-otopsi");
+    const dir = path.join(cfg.root, cfg.delegate.stateDir);
+    writeJson(path.join(dir, "T-100.json"), { runs: [
+        { at: "2026-11-20T00:00:00Z", steps: 40, stopReason: "finish", status: "done", kind: "first" },
+        { at: "2026-11-20T01:00:00Z", steps: 200, stopReason: "steps", status: "blocked", kind: "first" },
+        { at: "2026-11-20T02:00:00Z", steps: 12, stopReason: "api", apiKind: "billing", status: "blocked", kind: "fix" }
+    ] });
+    eq(knowledge.autopsyOf({ status: "done", stopReason: "finish", steps: 5 }), null, "biten koşuda kanıt yok");
+    eq(knowledge.autopsyOf(null), null, "kayıt yoksa aday yok");
+    const half = knowledge.autopsyOf({ task: "T-100", status: "blocked", stopReason: "steps", steps: 200 });
+    ok(half && half.type === "autopsy-candidate" && half.confidence === "aday", "yarım koşu aday tipi/confidence taşır");
+    ok(half.fact.includes("adım sınırında yarım kaldı") && half.recommendation.includes("adım bütçesini"), "otopsi nedeni + önerisi: " + half.fact);
+    const s = autotune.autopsyRecent(cfg, autotune.runs(cfg), { now: at("2026-11-21T00:00:00Z") });
+    eq([s.scanned, s.candidates.length, s.added, s.merged], [3, 2, 2, 0], "yalnız başarısız/yarım koşular aday oldu");
+    const stored = knowledge.load(cfg.root);
+    eq(stored.length, 2, "iki aday depoda");
+    ok(stored.every((e) => e.type === "autopsy-candidate" && e.confidence === "aday"), "doğrudan kalıcı ders (lesson/observed) değil");
+    ok(stored[0].provenance[0].source.includes("state/delegate"), "kaynak koşu dosyasına işaret eder: " + JSON.stringify(stored[0].provenance));
+    const again = autotune.autopsyRecent(cfg, autotune.runs(cfg), { now: at("2026-11-21T00:00:00Z") });
+    eq([again.added, again.merged, knowledge.load(cfg.root).length], [0, 2, 2], "aynı otopsi ikinci kez yazılmaz, birleşir");
+    eq(knowledge.retrieve(cfg.root, { text: "T-100 adım sınırında", files: ["core/x.js"] }).filter((h) => h.entry.type === "autopsy-candidate").length, 0, "aday retrieve'a kalıcı ders gibi girmez");
+    // Kaynak bekçisi: adayın dosyaları yoksa özet düşer, dosya gelince geri döner.
+    const root2 = tmpDir("c8-guard");
+    knowledge.recordAutopsy(root2, { task: "kaybolan iş", status: "blocked", stopReason: "loop", steps: 9, files: ["src/gone.rs"] }, { now: at("2026-11-21T00:00:00Z") });
+    eq(knowledge.autopsies(root2).length, 0, "dosyası silinen adayın kaynağı bayat: özete girmez");
+    eq(knowledge.autopsySummary(root2).length, 0, "bayat aday özeti boş");
+    writeText(path.join(root2, "src/gone.rs"), "x\n");
+    eq(knowledge.autopsies(root2).length, 1, "dosya dönünce aday özete döner");
+});
+
+test("C8 öz-yansıtma: prime önceki otopsilerin bütçeli özetini gösterir; otopsi yokken blok yok", async () => {
+    const knowledge = await import("../core/autonomy/knowledge.js");
+    const { prime } = await import("../core/autonomy/cycle.js");
+    const cfg = project("c8-prime");
+    ok(!prime(cfg, { task: "rapor işi" }, at("2026-11-21T00:00:00Z")).lines.some((l) => l.startsWith("ONCEKI OTOPSILER")), "otopsi yokken blok da yok");
+    const stops = [["steps", "blocked"], ["loop", "blocked"], ["budget", "blocked"], ["stagnation", "blocked"], ["api", "blocked"]];
+    stops.forEach(([stop, status], i) => {
+        knowledge.recordAutopsy(cfg.root, { task: `gorev-${i + 1} ${stop} denemesi`, status, stopReason: stop, steps: 10 + i, at: `2026-11-2${i}:00:00:00Z` }, { now: at(`2026-11-21T0${i}:00:00Z`) });
+    });
+    eq(knowledge.load(cfg.root).filter((e) => e.type === "autopsy-candidate").length, 5, "beş ayrı otopsi adayı");
+    const pr = prime(cfg, { task: "raport işi" }, at("2026-11-22T00:00:00Z"));
+    ok(pr.lines.includes("ONCEKI OTOPSILER (3):"), "prime bütçesi: en yeni 3 otopsi: " + pr.lines.join(" / "));
+    eq(pr.autopsies.length, 3, "dönüşte özet alanları");
+    ok(pr.autopsies[0].includes("gorev-5") && pr.autopsies[0].includes("API hatasında"), "en yeni otopsi önce: " + pr.autopsies[0]);
+    ok(pr.autopsies.every((l) => l.length <= 180), "her satır bütçe içinde");
+    const idxOtopsi = pr.lines.findIndex((l) => l.startsWith("ONCEKI OTOPSILER"));
+    const idxDers = pr.lines.findIndex((l) => l.startsWith("DERSLER ("));
+    ok(idxOtopsi >= 0 && idxDers > idxOtopsi, "otopsi özeti ders bloğundan önce");
+    const small = knowledge.autopsySummary(cfg.root, { limit: 2, maxChars: 60 });
+    eq(small.length, 2, "küçük bütçe: 2 satır");
+    ok(small.every((l) => l.length <= 60), "küçük bütçe: satır ≤60: " + small.join(" / "));
+});
