@@ -286,6 +286,27 @@ export function scopesOverlap(a, b) {
     }
     return false;
 }
+// Tek API çekirdeği (C1/M1): `planTasks` ve `planLanes` ortak gruplaması.
+// Anahtarlar girdi sırasıyla verilir; `depsOf`/`scopesOf` anahtardan bağımlılık
+// kimliklerini ve kapsam listesini verir. Bilinen bağımlılık ya da örtüşen
+// kapsam aynı gruba girer, bilinmeyen bağımlılık yoksayılır; kapsam kararı
+// yukarıdaki tek `scopesOverlap`'tan verilir. Gruplar, ilk üyenin girdi
+// sırasında; üyeler girdi sırasında dizilir. Çekirdek burada (saf modülde)
+// yaşar: şerit `lanes.js`, `choose.js` üzerinden zaten buraya bağlıdır;
+// tersi (filonun şeridi çekmesi) döngü yaratırdı.
+export function planGroups(keys, opts = {}) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const depsOf = typeof o.depsOf === "function" ? o.depsOf : () => [];
+    const scopesOf = typeof o.scopesOf === "function" ? o.scopesOf : () => undefined;
+    const parent = new Map(keys.map((k) => [k, k]));
+    const find = (t) => { while (parent.get(t) !== t) { parent.set(t, parent.get(parent.get(t))); t = parent.get(t); } return t; };
+    const union = (a, b) => { const x = find(a), y = find(b); if (x !== y) parent.set(y, x); };
+    for (const t of keys) for (const d of depsOf(t) || []) if (parent.has(d)) union(t, d);
+    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) if (scopesOverlap(scopesOf(keys[i]), scopesOf(keys[j]))) union(keys[i], keys[j]);
+    const groups = new Map();
+    for (const t of keys) { const r = find(t); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(t); }
+    return [...groups.values()];
+}
 function covers(engine, requires) {
     if (!requires || requires.length === 0) return true;
     const caps = new Set((engine.capabilities || []).map((c) => c.toLowerCase()));
@@ -410,53 +431,23 @@ export function planTasks(tasks, engines, opts = {}) {
     });
     order.sort((a, b) => b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || a.index - b.index);
 
-    // Birleştir-bul: bağımlılık ve dosya çakışması aynı gruba.
-    const parent = order.map((_, i) => i);
-    const find = (i) => {
-        while (parent[i] !== i) {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        return i;
-    };
-    const union = (a, b) => {
-        const x = find(a);
-        const y = find(b);
-        if (x !== y) parent[y] = x;
-    };
-    const byId = new Map(order.map((t, i) => [t.id, i]));
-    for (let i = 0; i < order.length; i++) {
-        for (const dep of order[i].dependsOn) {
-            const j = byId.get(dep);
-            if (j != null) union(i, j);
-        }
-        for (let j = i + 1; j < order.length; j++) {
-            if (scopesOverlap(order[i].files, order[j].files)) union(i, j);
-        }
-    }
-    const groupMap = new Map();
-    order.forEach((task, i) => {
-        const root = find(i);
-        if (!groupMap.has(root)) {
-            groupMap.set(root, {
-                tasks: [],
-                taskIds: [],
-                files: [],
-                requires: [],
-                first: i,
-                priority: task.priority,
-            });
-        }
-        const group = groupMap.get(root);
-        group.tasks.push(task);
-        group.taskIds.push(task.id);
-        group.files = capList([...group.files, ...task.files]);
-        group.requires = capList([...group.requires, ...task.requires]);
-        group.priority = Math.max(group.priority, task.priority);
-    });
-
-    const groups = [...groupMap.values()].sort((a, b) =>
-        b.priority - a.priority || b.tasks.length - a.tasks.length || a.first - b.first);
+    // Birleştir-bul: bağımlılık ve dosya çakışması aynı gruba (tek çekirdek: planGroups).
+    const taskById = new Map(order.map((t) => [t.id, t]));
+    const indexById = new Map(order.map((t, i) => [t.id, i]));
+    const groups = planGroups(order.map((t) => t.id), {
+        depsOf: (id) => taskById.get(id)?.dependsOn || [],
+        scopesOf: (id) => taskById.get(id)?.files,
+    }).map((ids) => {
+        const gtasks = ids.map((id) => taskById.get(id));
+        return {
+            tasks: gtasks,
+            taskIds: [...ids],
+            files: capList(gtasks.flatMap((t) => t.files)),
+            requires: capList(gtasks.flatMap((t) => t.requires)),
+            first: indexById.get(ids[0]),
+            priority: gtasks.reduce((m, t) => Math.max(m, t.priority), gtasks[0].priority),
+        };
+    }).sort((a, b) => b.priority - a.priority || b.tasks.length - a.tasks.length || a.first - b.first);
 
     const load = new Map(list.map((e) => [e.id, 0]));
     const assignmentById = new Map();

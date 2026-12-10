@@ -486,3 +486,92 @@ test("eklenti: geçersiz kimlik ve boş yetenek reddedilir", () => {
     eq(r.get(null), null);
     eq(r.list().length, 0);
 });
+
+// --- C1 tek çekirdek: planGroups / scopesOverlap (şerit + filo aynı karar) ---
+
+test("C1: lanes ve master aynı scopesOverlap/planGroups kimliğini kullanır, karar matrisi aynı", async () => {
+    const master = await import("../core/fleet/master-brain.js");
+    const lanes = await import("../core/delegate/lanes.js");
+    ok(lanes.scopesOverlap === master.scopesOverlap, "scopesOverlap tek fonksiyon (aynı kimlik)");
+    ok(lanes.planGroups === master.planGroups, "planGroups tek fonksiyon (aynı kimlik)");
+    const cases = [
+        [["src/a.js"], ["src/a.jsx"], false],
+        [["src/**"], ["src/b.js"], true],
+        [null, ["x"], false],
+        [[], ["x"], false],
+        [["x"], undefined, false],
+        [["core"], ["core/a.js"], true],
+        [["a/b.js"], ["a\\b.js"], true],
+        [["./src/a.js"], ["src/a.js"], true],
+        [["*"], ["anything.js"], true],
+        [["src/ui/"], ["src/ui/panel.rs"], true],
+        [["docs/x.md"], ["src/ui/"], false],
+        [["src/a.js"], ["src2/a.js"], false],
+        [["SRC/A.js"], ["src/a.js"], false],
+    ];
+    for (const [a, b, expected] of cases) {
+        eq(master.scopesOverlap(a, b), expected, `master ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+        eq(lanes.scopesOverlap(a, b), expected, `lanes ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+    }
+});
+
+test("C1: planGroups bağımlılık ve kapsamı tek çekirdekte gruplar; bilinmeyen bağımlılık yoksayılır", async () => {
+    const { planGroups } = await import("../core/fleet/master-brain.js");
+    const deps = { "T-3": ["T-1"], "T-5": ["yok-boyle"] };
+    const scopes = { "T-1": undefined, "T-2": ["src/ui/"], "T-4": ["src/ui/panel.rs"], "T-5": ["docs/x.md"] };
+    eq(planGroups(["T-1", "T-2", "T-3", "T-4", "T-5"], { depsOf: (t) => deps[t] || [], scopesOf: (t) => scopes[t] }),
+        [["T-1", "T-3"], ["T-2", "T-4"], ["T-5"]]);
+    eq(planGroups(["a", "b"]), [["a"], ["b"]], "deps/scopes yoksa tekil gruplar");
+    eq(planGroups(["a", "b", "c"], { scopesOf: (t) => ({ a: ["x/"], b: ["x/f.js"], c: ["x/f.js"] })[t] }),
+        [["a", "b", "c"]], "kapsam zinciri tek grup");
+    eq(planGroups([], { depsOf: () => [], scopesOf: () => [] }), [], "boş girdi boş grup listesi");
+});
+
+test("C1: planLanes geriye uyumlu — eski fixes senaryosu birebir aynı şeritler", async () => {
+    const { planLanes } = await import("../core/delegate/lanes.js");
+    const order = ["T-1", "T-2", "T-3", "T-4", "T-5"];
+    const lanes = planLanes(order, 3, { deps: { "T-3": ["T-1"] }, scopes: { "T-2": ["src/ui/"], "T-4": ["src/ui/panel.rs"], "T-5": ["docs/x.md"] } });
+    eq(lanes, [["T-1", "T-3"], ["T-2", "T-4"], ["T-5"]]);
+    eq(planLanes([], 3), [], "boş sıra boş liste");
+    eq(planLanes(["a", "b"], 1), [["a", "b"]], "tek şerit hepsini sırayla alır");
+});
+
+test("C1: planTasks geriye uyumlu ve planLanes ile aynı bölünmeyi verir", async () => {
+    const master = await import("../core/fleet/master-brain.js");
+    const { planLanes } = await import("../core/delegate/lanes.js");
+    const engine = (id, family) => ({ id, family, intelligence: 80, efficiency: 80, quotaHealth: 80, warmContext: 0, quotaUsedPct: 10, capabilities: ["code"] });
+    const engines = [engine("e1", "claude"), engine("e2", "codex")];
+    // Eski master-brain senaryosu: aynı dosyaya dokunanlar aynı motor/şerit, conflicts birebir.
+    const plan = master.planTasks([
+        { id: "t1", files: ["core/a.js"], priority: 9 },
+        { id: "t2", files: ["core"], priority: 8 },
+        { id: "t3", files: ["docs/x.md"], priority: 7 },
+    ], engines, { maxParallel: 4 });
+    eq(plan.conflicts.length, 1);
+    eq(plan.conflicts[0].tasks, ["t1", "t2"]);
+    eq(plan.conflicts[0].files, ["core/a.js", "core"]);
+    // Bağımlılıkla gruplanan işlerde dosya listesi ilk yazımı koruyup tekilleştirir (eski capList adımı).
+    const depPlan = master.planTasks([
+        { id: "a", files: ["Core/A.js"] },
+        { id: "b", files: ["core/a.js"], dependsOn: ["a"] },
+    ], engines);
+    eq(depPlan.groups.length, 1);
+    eq(depPlan.groups[0].files, ["Core/A.js"]);
+    eq(depPlan.assignments.find((x) => x.taskId === "a").lane, depPlan.assignments.find((x) => x.taskId === "b").lane);
+    // Aynı girdi kümesi: filo grupları ile şerit grupları aynı bölünme (sıra duyarsız).
+    const tasks = [
+        { id: "t1", files: ["src/ui/"] },
+        { id: "t2", files: ["src/ui/panel.rs"] },
+        { id: "t3", files: ["docs/x.md"], dependsOn: ["t1"] },
+        { id: "t4", files: ["README.md"] },
+        { id: "t5", files: ["docs/"] },
+    ];
+    const normalize = (parts) => parts.map((p) => [...p].sort()).sort((x, y) => x.join(",") < y.join(",") ? -1 : 1);
+    const fleetParts = normalize(master.planTasks(tasks, engines).groups.map((g) => g.tasks));
+    const laneParts = normalize(planLanes(tasks.map((t) => t.id), 5, {
+        deps: { t3: ["t1"] },
+        scopes: Object.fromEntries(tasks.map((t) => [t.id, t.files])),
+    }));
+    eq(fleetParts, [["t1", "t2", "t3", "t5"], ["t4"]]);
+    eq(laneParts, fleetParts, "filo ve şerit aynı çekirdek bölünmesi");
+});
