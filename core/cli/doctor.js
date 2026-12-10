@@ -26,6 +26,15 @@ function onPath(program) {
     return sh(isWindows ? "where" : "which", [program], { timeoutMs: 15000 }).ok;
 }
 
+// Exit-code contract (public, stable): a finding row is ✓ ok, ! info/warning or ✗ critical.
+//   0 = no ✗ row (✓/! rows may still be listed) · 1 = at least one ✗ row.
+// --install-deps is the one documented exception (it installs, it does not only report):
+//   3 = plan shown, items still missing awaiting --yes · 1 = an install failed · 0 = nothing missing / all installed.
+// Callers that only display the report (cv init's trailing doctor run) ignore the code and keep behaving as before.
+export function doctorExitCode(rows) {
+    return (rows || []).some(([m]) => m === "✗") ? 1 : 0;
+}
+
 export function check(root, { runCommands = false } = {}) {
     const rows = [], todo = [];
     const ok = (t) => rows.push(["✓", t]), bad = (t, action) => { rows.push(["✗", t]); if (action) todo.push(action); }, info = (t, action) => { rows.push(["!", t]); if (action) todo.push(action); };
@@ -118,7 +127,7 @@ export function check(root, { runCommands = false } = {}) {
 
     // --- cannot be checked from here
     todo.push("Claude uygulaması açık kalmalı ve izin modu \"Otomatik\" olmalı (izin penceresi döngüyü kilitler). İlk 10 dakika başında durun.");
-    return { rows, todo, cfg };
+    return { rows, todo, cfg, exitCode: doctorExitCode(rows) };
 }
 
 export async function run(args) {
@@ -142,5 +151,5 @@ export async function run(args) {
     console.log("\nYapmanız gerekenler:");
     r.todo.forEach((t, i) => console.log(`  ${i + 1}. ${t}`));
     console.log("\n(cv doctor hiçbir ayarı değiştirmez; yalnız bakar.)");
-    return r.rows.some(([m, t]) => m === "✗" && t.startsWith("config")) ? 1 : 0;
+    return doctorExitCode(r.rows);
 }
