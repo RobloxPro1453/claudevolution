@@ -39,11 +39,19 @@ Kod yazmadan önce referansın (Obsidian, VS Code, Notion, Figma...) yerleşimin
 - Renk: tek vurgu rengi (seçim, bağlantı); geri kalan gri tonları.
 
 ## egui'de bu ilkeler nasıl uygulanır
+- Tauri/frontend projesinde bu bölüm geçersiz; `templates/ui-kit/tokens.css` uygulanır.
 - Kenar panel: `SidePanel::left(..).resizable(true).default_width(250.0).width_range(180.0..=420.0)`; içindeki satırlar `ui.set_max_width(..)` ya da sabit genişlikle çizilir. Yoksa içerik paneli her karede büyütür ("sonsuza genişleyen kasa").
 - Çerçevesiz düğme: `Button::new(..).frame(false)` ya da kendi `ghost` düğmen; ikonlar vektörle çizilir (`Painter` çizgi/daire) ya da gömülü ikon yazı tipiyle; emoji ve ASCII ok ("v", "<", ">") kullanma.
 - Yazı tipi: Windows'ta sistem yazı tipini yükle (Segoe UI gövde, Consolas kod); Türkçe harfleri dene.
 - Uzun metin `LayoutJob` ile sarılır; `ui.horizontal` içindeki etiket sarılmaz, taşar.
-- Yerleşik tasarım becerileri (paket içinde, ihtiyaçta oku): `design-foundations-tr`, `beautiful-ui-builder-tr`, `ui-design-review-tr`, `frontend-design-anthropic`.
+- Yerleşik tasarım becerileri (paket içinde, ihtiyaçta oku; yalnız etiketi tutan açılır):
+  - `accessibility-wcag22-tr` — ne zaman: tasarlarken/uygularken erişilebilirlik ilk geçiş kontrolü (WCAG 2.2) yaparken.
+  - `beautiful-ui-builder-tr` — ne zaman: yeni ekran/ürün UI'ı üretirken görsel yön ve brief tanımlanacaksa.
+  - `design-foundations-tr` — ne zaman: yeni UI tasarlarken ya da mevcut görünümü iyileştirirken (hiyerarşi, tipografi, boşluk, renk temeli).
+  - `frontend-design-anthropic` — ne zaman: özgün, şablon hissi vermeyen görsel kimlik istenen yeni/yeniden şekillenen UI'da.
+  - `turkish-ui-copy-tr` — ne zaman: Türkçe UI metni (buton, hata, boş durum) yazarken.
+  - `ui-design-review-tr` — ne zaman: var olan UI'ı kalite, kullanılabilirlik, responsive ve erişilebilirlik için incelerken.
+  - `ux-psychology-tr` — ne zaman: algı, dikkat ya da bilişsel yük kararı verirken.
 
 ## Ölçütlü öz-denetim (göz kararı yok)
 `cv check --self` görüntüsünü (ve dar pencere görüntüsünü) yukarıdaki referans maddelerine karşı **madde madde evet/hayır** puanla; sonuca yalnız sayıyı yaz ("10 maddeden 8'i"). "Neredeyse kusursuz", "harika görünüyor" gibi serbest yargı yazılmaz. Mümkünse puanlamayı ayrı bir inceleyici (alt ajan / ucuz model) yapar: kendi işini kendin notlama.

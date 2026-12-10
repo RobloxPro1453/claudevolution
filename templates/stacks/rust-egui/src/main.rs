@@ -8,6 +8,7 @@
 mod engine;
 mod selftest;
 mod storage;
+mod theme;
 mod ui;
 
 use eframe::egui;
