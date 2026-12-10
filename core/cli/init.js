@@ -4,23 +4,61 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { exists, git, isWindows, readJson, readText, slash, today, writeJson, writeText } from "../lib/util.js";
+import { exists, git, isWindows, readJson, readText, slash, today, walkFiles, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, PKG_ROOT, TEMPLATE_DIR, VERSION, defaults, detect } from "../lib/config.js";
 import { writeProject } from "../evolve/merge.js";
 import { planSettings } from "../lib/hooks.js";
 
-function walk(dir, rel = "") {
-    const out = [];
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const r = rel ? rel + "/" + e.name : e.name;
-        if (e.isDirectory()) out.push(...walk(path.join(dir, e.name), r)); else out.push(r);
-    }
-    return out;
-}
 // Line endings and the fill-in date do not make a file "different" (a second init on another day stays a no-op).
 const norm = (s) => s.replace(/\r\n/g, "\n").replace(/\d{4}-\d{2}-\d{2}/g, "<tarih>");
 const sameText = (a, b) => norm(a) === norm(b);
-const showCmd = (c) => (c ? c.join(" ") : "<komut tanımlı değil: .evrim/config.json içinde doldurun>");
+
+// Every intermediate init message (notes + run() console lines) comes from this table: --lang en
+// shows no Turkish here, and the tr entries are the historic texts verbatim (Turkish output unchanged).
+const MSG = {
+    tr: {
+        noCommand: "<komut tanımlı değil: .evrim/config.json içinde doldurun>",
+        detected: (notes, build, test) => `algılanan: ${notes}; derleme: ${build}; test: ${test}`,
+        detectedNone: "tanıdık bir proje dosyası yok",
+        hookAdded: (rel) => `${rel}: kota bekçisi kancası eklendi (sizin ayarlarınız korundu)`,
+        gitignoreAdded: (added) => ".gitignore'a eklendi: " + added,
+        notOwnRepo: "burası henüz kendi git deposu değil: `git init` çalıştırın (otonomi ve şeritler git ister)",
+        universal: (pkg, machine) => `evrensel dersler: paketten ${pkg}, bu makineden ${machine} (.evrim/evrensel.md)`,
+        counts: (created, same, kept) => `  yeni dosya: ${created}   aynı kalan: ${same}   dokunulmayan (sizinki farklı): ${kept}`,
+        beside: (f) => `  yanına bırakıldı: ${f}`,
+        newCopiesExist: "  (farklı dosyaların .new kopyaları zaten duruyor)",
+        note: (n) => "  not: " + n,
+        commitMessage: "claudevolution kuruldu (cv init)",
+        committed: "  commit: claudevolution kuruldu",
+        commitFailed: "  not: ilk commit atılamadı (git kullanıcı adı/e-postası tanımlı mı?); dosyalar hazır, commit'i Claude atar",
+        machineSkill: (platform, status, file) => `  makine becerisi (${platform}) ${status}: ${file}`,
+        machineSkillFailed: (m) => "  not: makine becerisi yazılamadı (cv setup): " + m,
+        ready: "\n✓ Her şey hazır! Bu terminali kapatabilirsiniz. Şimdi Claude, Codex, Antigravity veya OpenCode uygulamasında bu klasörü açın ve \"merhaba\" yazın; gerisini sistem sorar.",
+        skillStatus: { "aynı": "aynı", "yeni": "yeni", "güncellendi": "güncellendi" },
+    },
+    en: {
+        noCommand: "<no command configured: fill it in .evrim/config.json>",
+        detected: (notes, build, test) => `detected: ${notes}; build: ${build}; test: ${test}`,
+        detectedNone: "no familiar project file found",
+        hookAdded: (rel) => `${rel}: quota guard hook added (your settings were preserved)`,
+        gitignoreAdded: (added) => "added to .gitignore: " + added,
+        notOwnRepo: "this is not yet its own git repository: run `git init` (autonomy and lanes need git)",
+        universal: (pkg, machine) => `universal lessons: ${pkg} from the package, ${machine} from this machine (.evrim/evrensel.md)`,
+        counts: (created, same, kept) => `  new files: ${created}   unchanged: ${same}   kept (yours differs): ${kept}`,
+        beside: (f) => `  placed beside it: ${f}`,
+        newCopiesExist: "  (.new copies of the differing files are already there)",
+        note: (n) => "  note: " + n,
+        commitMessage: "claudevolution installed (cv init)",
+        committed: "  commit: claudevolution installed",
+        commitFailed: "  note: first commit could not be made (is your git user name/email set?); the files are ready, Claude will commit them",
+        machineSkill: (platform, status, file) => `  machine skill (${platform}) ${status}: ${file}`,
+        machineSkillFailed: (m) => "  note: machine skill could not be written (cv setup): " + m,
+        ready: "\nNext: open this folder in the Claude, Codex, Antigravity, or OpenCode app and write \"hello\"; the system asks the rest.",
+        skillStatus: { "aynı": "unchanged", "yeni": "new", "güncellendi": "updated" },
+    },
+};
+const msgFor = (lang) => MSG[lang === "en" ? "en" : "tr"];
+const showCmd = (c, lang = "tr") => (c ? c.join(" ") : msgFor(lang).noCommand);
 
 // Write dest unless it exists. Existing and identical: nothing. Existing and different: dest.new (unless noNew).
 export function place(dest, content, report, rel, { noNew = false } = {}) {
@@ -113,13 +151,16 @@ export function buildConfig(root, name, lang, { adoptMode = false } = {}) {
 // The Windows launcher runs Node (or Deno) itself. It must not `call` the package's cv.cmd: call expands
 // % in the arguments a second time, so "--did %34" reached the CLI as argument 3 + "4" (journal lines broke).
 export function cvCmd(pkgRoot) {
-    return ["@echo off", "setlocal", `set "CV_PKG=${pkgRoot}"`, 'if defined CV_HOME set "CV_PKG=%CV_HOME%"',
-        // "& exit /b" on the same line: cv update rewrites this very file while it runs, and cmd reads a batch
-        // file line by line from a byte offset; once the command line is parsed nothing after it is read.
-        "where node >nul 2>nul", "if errorlevel 1 goto :deno", 'node "%CV_PKG%\\bin\\cv.js" %* & exit /b',
-        ":deno", "where deno >nul 2>nul", "if errorlevel 1 goto :claudevrim", 'deno run -A --quiet "%CV_PKG%\\bin\\cv.js" %* & exit /b',
+    return ["@echo off", "setlocal DisableDelayedExpansion", `set "CV_PKG=${pkgRoot}"`, 'if defined CV_HOME set "CV_PKG=%CV_HOME%"',
+        // "exit /b %errorlevel%" on its OWN line after each launch (E4 probe): on the launch
+        // line itself %errorlevel% expands at parse time (before node runs) and "& exit /b"
+        // drops node's code entirely (probed: exit 7 became 0, separate line kept 7).
+        // Mid-run self-rewrite (cv update) is safe: writeShims only rewrites when the content
+        // changed, and a truncated rewrite still ends the batch with the code intact (probed).
+        "where node >nul 2>nul", "if errorlevel 1 goto :deno", 'node "%CV_PKG%\\bin\\cv.js" %*', "exit /b %errorlevel%",
+        ":deno", "where deno >nul 2>nul", "if errorlevel 1 goto :claudevrim", 'deno run -A --quiet "%CV_PKG%\\bin\\cv.js" %*', "exit /b %errorlevel%",
         // An owner with neither: the claudevrim launcher carries its own runtime.
-        ":claudevrim", "claudevrim %* & exit /b", ""].join("\r\n");
+        ":claudevrim", "claudevrim %*", "exit /b %errorlevel%", ""].join("\r\n");
 }
 
 // Machine-specific launchers (git-ignored): they know where this package lives on this machine.
@@ -179,19 +220,27 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
         cfg = built.cfg;
         writeJson(cfgFile, cfg);
         report.created.push(CONFIG_REL);
-        report.notes.push(`algılanan: ${built.detected.notes.join(", ") || "tanıdık bir proje dosyası yok"}; derleme: ${showCmd(cfg.build)}; test: ${showCmd(cfg.test)}`);
+        report.notes.push(msgFor(lang).detected(built.detected.notes.join(", ") || msgFor(lang).detectedNone, showCmd(cfg.build, lang), showCmd(cfg.test, lang)));
     }
-    const vars = { project: cfg.project, date: today(), build: showCmd(cfg.build), test: showCmd(cfg.test), baseBranch: cfg.baseBranch, tasksDir: cfg.tasks.dir, taskPrefix: cfg.tasks.prefix };
+    const m = msgFor(cfg.lang || lang);
+    const docs = cfg.docs || {};
+    const vars = { project: cfg.project, date: today(), build: showCmd(cfg.build, cfg.lang || lang), test: showCmd(cfg.test, cfg.lang || lang), baseBranch: cfg.baseBranch, tasksDir: cfg.tasks.dir, taskPrefix: cfg.tasks.prefix,
+        docsVision: docs.vision || "docs/VISION.md", docsArchitecture: docs.architecture || "docs/ARCHITECTURE.md",
+        docsDevelopment: docs.development || "docs/DEVELOPMENT.md", docsKnowledge: docs.knowledge || "docs/KNOWLEDGE.md",
+        docsProgress: docs.progress || "docs/PROGRESS.md", docsRoadmap: docs.roadmap || "docs/ROADMAP.md",
+        docsCheckup: docs.checkup || "docs/CHECKUP.md", docsWorker: docs.worker || "docs/WORKER.md",
+        docsChangelog: docs.changelog || "CHANGELOG.md", tasksRules: (cfg.tasks && cfg.tasks.rules) || "docs/tasks/README.md" };
     const fill = (text) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
 
     // 2. Documents and memory files.
-    for (const rel of walk(TEMPLATE_DIR)) {
+    for (const rel of walkFiles(TEMPLATE_DIR)) {
         if (rel === CONFIG_REL || rel === "gitignore.add") continue;
         place(path.join(root, rel), fill(readText(templateFile(rel, cfg.lang || lang))), report, rel, { noNew: shouldSkipNew(rel) });
     }
 
-    // 3. Skills: version-stamped copies across Claude Code, Codex, and Antigravity (docs/DECISIONS.md K3).
-    const skillDirs = [".claude/skills", ".codex/skills", ".agent/skills"];
+    // 3. Skills: version-stamped copies across Claude Code, Codex, Antigravity, and OpenCode native
+    // (`.opencode/skills`, added beside `.claude/skills` — the Claude-compatibility copy stays) (docs/DECISIONS.md K3).
+    const skillDirs = [".claude/skills", ".codex/skills", ".agent/skills", ".opencode/skills"];
     for (const [skill, src] of Object.entries(skillSources(cfg.lang || lang))) {
         const stamped = stampSkill(readText(src));
         for (const base of skillDirs) {
@@ -212,14 +261,14 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
     else if (hk.changed) {
         writeText(path.join(root, hk.rel), hk.text);
         if (hk.old === null) report.created.push(hk.rel);
-        else report.notes.push(`${hk.rel}: kota bekçisi kancası eklendi (sizin ayarlarınız korundu)`);
+        else report.notes.push(m.hookAdded(hk.rel));
     }
     const added = ignoreLines(root);
-    if (added.length) report.notes.push(".gitignore'a eklendi: " + added.join(", "));
-    if (!isOwnRepoRoot(root)) report.notes.push("burası henüz kendi git deposu değil: `git init` çalıştırın (otonomi ve şeritler git ister)");
+    if (added.length) report.notes.push(m.gitignoreAdded(added.join(", ")));
+    if (!isOwnRepoRoot(root)) report.notes.push(m.notOwnRepo);
     // 5. Universal lessons of both layers (package + this machine), merged for this project.
     const u = writeProject(root);
-    report.notes.push(`evrensel dersler: paketten ${u.pkg}, bu makineden ${u.machine} (.evrim/evrensel.md)`);
+    report.notes.push(m.universal(u.pkg, u.machine));
     return report;
 }
 
@@ -241,39 +290,40 @@ export async function run(args) {
     const fresh = !isOwnRepoRoot(root);
     if (fresh) { fs.mkdirSync(root, { recursive: true }); git(["init", "-q"], root); }
     const r = init(root, { name: typeof args.name === "string" ? args.name : undefined, lang });
+    // Console language follows the project's stored language (a fresh --lang en project is en from here on).
+    const saved = readJson(path.join(root, CONFIG_REL), {});
+    const m = msgFor(saved.lang === "en" ? "en" : lang);
     console.log(`claudevolution ${VERSION} → ${root}`);
-    console.log(`  yeni dosya: ${r.created.length}   aynı kalan: ${r.same.length}   dokunulmayan (sizinki farklı): ${r.kept.length}`);
-    for (const f of r.newFiles) console.log(`  yanına bırakıldı: ${f}`);
-    if (r.kept.length && !r.newFiles.length) console.log("  (farklı dosyaların .new kopyaları zaten duruyor)");
-    for (const n of r.notes.filter((n) => !(fresh && /henüz kendi git deposu değil/.test(n)))) console.log("  not: " + n);
+    console.log(m.counts(r.created.length, r.same.length, r.kept.length));
+    for (const f of r.newFiles) console.log(m.beside(f));
+    if (r.kept.length && !r.newFiles.length) console.log(m.newCopiesExist);
+    for (const n of r.notes.filter((n) => !(fresh && n === m.notOwnRepo))) console.log(m.note(n));
     // First commit of exactly the files this command wrote (never the owner's other files).
     if (r.created.length) {
         const paths = [...new Set([...r.created, ...r.newFiles, ".gitignore"])].filter((p) => exists(path.join(root, p)));
         git(["add", "--", ...paths], root);
-        const c = git(["commit", "-q", "-m", "claudevolution kuruldu (cv init)", "--", ...paths], root);
-        console.log(c.ok ? "  commit: claudevolution kuruldu" : "  not: ilk commit atılamadı (git kullanıcı adı/e-postası tanımlı mı?); dosyalar hazır, commit'i Claude atar");
+        const c = git(["commit", "-q", "-m", m.commitMessage, "--", ...paths], root);
+        console.log(c.ok ? m.committed : m.commitFailed);
     }
     // Once per machine (idempotent): user-level skills for Claude, Codex, and Antigravity.
     if (!args["no-setup"]) {
         try {
             const { setupAll } = await import("./setup.js");
             for (const s of setupAll()) {
-                if (s.status !== "aynı") console.log(`  makine becerisi (${s.platform}) ${s.status}: ${s.file}`);
+                if (s.status !== "aynı") console.log(m.machineSkill(s.platform, m.skillStatus[s.status] || s.status, s.file));
             }
         } catch (e) {
-            console.log("  not: makine becerisi yazılamadı (cv setup): " + e.message);
+            console.log(m.machineSkillFailed(e.message));
         }
     }
     // A project still waiting for its discovery conversation gets no checklist here: build/test commands and
     // machine settings are decided in that conversation (cv-init runs cv doctor), not by the owner in a terminal.
-    const waiting = readJson(path.join(root, CONFIG_REL), {}).kurulum === "bekliyor";
+    const waiting = saved.kurulum === "bekliyor";
     if (!args["no-doctor"] && !waiting) {
         console.log("");
         const doctor = await import("./doctor.js");
         await doctor.run({ _: [], dir: root, quiet: true });
     }
-    console.log(lang === "tr"
-        ? "\n✓ Her şey hazır! Bu terminali kapatabilirsiniz. Şimdi Claude, Codex veya Antigravity uygulamasında bu klasörü açın ve \"merhaba\" yazın; gerisini sistem sorar."
-        : "\nNext: open this folder in the Claude, Codex, or Antigravity app and write \"hello\"; the system asks the rest.");
+    console.log(m.ready);
     return 0;
 }

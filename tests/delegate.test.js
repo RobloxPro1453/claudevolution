@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { test, tmpDir, eq, ok } from "./harness.js";
+import { test, tmpDir, eq, ok, throws } from "./harness.js";
+import { LockBusyError, acquire as acquireLock, release as releaseLock } from "../core/lib/filelock.js";
 import { run as delegateRun } from "../core/cli/delegate.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig, defaults, validate } from "../core/lib/config.js";
@@ -289,5 +290,232 @@ test("delegate ask: yoğun saatte başlamaz (çıkış 2, API çağrısı yok); 
         if (savedKey === undefined) delete process.env.CV_FAKE_PEAK_KEY; else process.env.CV_FAKE_PEAK_KEY = savedKey;
         server.closeAllConnections?.();
         await new Promise((r) => server.close(r));
+    }
+});
+
+// --- B7: saveState oku-değiştir-yaz kilidi (foreground + şerit aynı göreve yazarsa ezilme yok)
+test("saveState kilidi (B7): aynı görevin iki yazıcısı birbirini ezmez; koşular ve maliyet korunur", () => {
+    const cfg = { root: tmpDir("state"), delegate: { stateDir: ".evrim/state" } };
+    const file = path.join(cfg.root, cfg.delegate.stateDir, "T-001.json");
+    agent.saveState(cfg, { task: "T-001", runs: [], cost: 0 });
+    // İki yazıcı da aynı eski anlık görüntüyü yüklemiş olsun (ön plan + şerit, model döngüsü sırasında):
+    // eski desenle ikinci saveState ilkinin koşusunu/maliyetini sessizce geri alırdı.
+    const snapForeground = agent.loadState(cfg, "T-001"), snapLane = agent.loadState(cfg, "T-001");
+    eq([snapForeground.cost, snapLane.cost, snapForeground.runs.length, snapLane.runs.length], [0, 0, 0, 0], "ikisi de aynı bayat kopyadan başlıyor");
+    agent.updateState(cfg, "T-001", (fresh) => {
+        fresh.cost = (fresh.cost || 0) + 1.5;
+        fresh.runs.push({ id: "foreground", cost: 1.5 });
+        fresh.status = "done";
+        return fresh;
+    });
+    agent.updateState(cfg, "T-001", (fresh) => {
+        fresh.cost = (fresh.cost || 0) + 2.5;
+        fresh.runs.push({ id: "lane", cost: 2.5 });
+        fresh.scout = { by: "lane" };
+        return fresh;
+    });
+    const final = readJson(file);
+    eq([final.cost, final.runs.map((r) => r.id), final.status, final.scout.by], [4, ["foreground", "lane"], "done", "lane"], "iki yazının koşusu da maliyeti de kalmalı");
+    ok(!fs.existsSync(`${file}.lock`), "kilit her yazımdan sonra bırakılmalı");
+});
+
+test("saveState kilidi (B7): kilit alınamazsa açık hata ve dosya değişmez; başka görev bloklanmaz", () => {
+    const cfg = { root: tmpDir("state2"), delegate: { stateDir: ".evrim/state" } };
+    const file1 = path.join(cfg.root, cfg.delegate.stateDir, "T-001.json");
+    agent.saveState(cfg, { task: "T-001", runs: [{ id: "x" }], cost: 1 });
+    agent.saveState(cfg, { task: "T-002", runs: [], cost: 0 });
+    const held = acquireLock(file1); // T-001'in kendi state dosyasının kilidi tutulur
+    try {
+        let err = null;
+        try { agent.updateState(cfg, "T-001", (fresh) => { fresh.cost = 999; return fresh; }, { timeoutMs: 150 }); } catch (e) { err = e; }
+        ok(err instanceof LockBusyError, "dolu kilit LockBusyError olmalı: " + err);
+        ok(/could not save state for task T-001.*refusing to overwrite/.test(err.message), "açık hata metni: " + err.message);
+        throws(() => agent.saveState(cfg, { task: "T-001", runs: [], cost: 999 }, { timeoutMs: 150 }), /refusing to overwrite/, "saveState de kilitsiz ezmemeli");
+        eq(readJson(file1), { task: "T-001", runs: [{ id: "x" }], cost: 1 }, "kilitliyken dosya değişmemeli (sessiz ezme yok)");
+        // Kilit anahtarı görevin kendi state dosyası: T-002, T-001'in kilidinden etkilenmez.
+        agent.updateState(cfg, "T-002", (fresh) => { fresh.cost = 7; fresh.runs.push({ id: "y" }); return fresh; }, { timeoutMs: 150 });
+        eq([agent.loadState(cfg, "T-002").cost, agent.loadState(cfg, "T-002").runs.map((r) => r.id)], [7, ["y"]], "başka görev bloklanmamalı");
+    } finally { releaseLock(held); }
+    agent.updateState(cfg, "T-001", (fresh) => { fresh.cost = 2; return fresh; });
+    eq(agent.loadState(cfg, "T-001").cost, 2, "kilit bırakılınca yazım sürer");
+    ok(!fs.existsSync(`${file1}.lock`), "kilit kalıntısı olmamalı");
+});
+
+// --- MOTOR v2 C2: çapraz-aile doğrulayıcı parametresi (delegate.crossFamilyVerify + delegate.verifyProvider)
+import { familyOfEngine, resolveCrossFamily, reviewWithLenses, verifyTask } from "../core/delegate/verify.js";
+
+const xfCfg = (extra = {}) => ({
+    delegate: {
+        provider: "deepseek",
+        providers: {
+            deepseek: { apiBase: "https://api.deepseek.com", model: "deepseek-flash", keyEnv: "CV_XF_DS_KEY" },
+            anthropic: { apiBase: "https://api.anthropic.com", model: "claude-sonnet", keyEnv: "CV_XF_AN_KEY" }
+        },
+        ...extra
+    }
+});
+const PASS_REVIEW = () => ({ message: { content: JSON.stringify({ verdict: "PASS", perspectives: { security: "PASS", correctness: "PASS", scope: "PASS" }, findings: [] }) } });
+
+test("çapraz-aile: aile mevcut provider/model alanlarından türetilir; config yoksa zorunluluk yok", () => {
+    eq(familyOfEngine("deepseek", { model: "deepseek-flash" }), "deepseek");
+    eq(familyOfEngine("p1", { model: "gpt-5" }), "openai", "bilinen model satıcısı takma addan önce");
+    eq(familyOfEngine("p2", { model: "claude-sonnet" }), "anthropic");
+    eq(familyOfEngine("takma", { model: "gpt-5", family: "ozel" }), "ozel", "açık family alanı kazanır (master-brain sırası)");
+    eq(familyOfEngine(null, {}), null);
+    const def = resolveCrossFamily(xfCfg());
+    eq([def.required, def.sameFamily, def.coderFamily, def.verifyFamily, def.violation], [false, true, "deepseek", "deepseek", false], "yapılandırma yoksa eski davranış: aynı aile olabilir");
+    const req = resolveCrossFamily(xfCfg({ crossFamilyVerify: true, verifyProvider: "anthropic" }));
+    eq([req.required, req.sameFamily, req.coderFamily, req.verifyFamily, req.violation], [true, false, "deepseek", "anthropic", false]);
+    const alias = resolveCrossFamily({ delegate: { provider: "ds1", crossFamilyVerify: true, verifyProvider: "ds2", providers: { ds1: { model: "deepseek-flash" }, ds2: { model: "deepseek-chat", family: "deepseek" } } } });
+    eq([alias.sameFamily, alias.violation], [true, true], "farklı takma adlar ama açıkça aynı aile: yine aynı aile");
+});
+
+test("çapraz-aile: zorunluysa aynı-aile inceleme model çağrılmadan FAIL; config yoksa aynen PASS", async () => {
+    let calls = 0;
+    const chat = async () => { calls++; return PASS_REVIEW(); };
+    const same = await reviewWithLenses(xfCfg({ crossFamilyVerify: true }), "T-1", "spec", "diff", { chat });
+    eq([same.verdict, calls, same.crossFamily.violation], ["FAIL", 0, true], "aynı aile: model harcanmadan FAIL");
+    ok(same.findings.some((f) => f.category === "cross_family_verify" && f.blocker), "blocker bulgu işaretlenmeli: " + JSON.stringify(same.findings));
+    const legacy = await reviewWithLenses(xfCfg(), "T-1", "spec", "diff", { chat });
+    eq([legacy.verdict, calls, legacy.crossFamily.required], ["PASS", 1, false], "config yoksa mevcut davranış korunur");
+});
+
+test("çapraz-aile: verifyProvider doğru sağlayıcıya yönlendirir; ladder coder ailesine düşerse FAIL", async () => {
+    let seenProvider = null;
+    const routed = await reviewWithLenses(xfCfg({ crossFamilyVerify: true, verifyProvider: "anthropic" }), "T-1", "spec", "diff", {
+        chat: async (cfg) => { seenProvider = cfg.delegate.provider; return PASS_REVIEW(); }
+    });
+    eq([routed.verdict, seenProvider, routed.crossFamily.verifyFamily, routed.crossFamily.violation], ["PASS", "anthropic", "anthropic", false], "inceleme anthropic sağlayıcısıyla koşmalı");
+    const fellBack = await reviewWithLenses(xfCfg({ crossFamilyVerify: true, verifyProvider: "anthropic" }), "T-1", "spec", "diff", {
+        chat: async () => ({ ...PASS_REVIEW(), provider: "deepseek", model: "deepseek-flash" })
+    });
+    eq(fellBack.verdict, "FAIL", "gerçek çağrı coder ailesindeyse (ladder düşüşü) sonuç reddedilir");
+    ok(fellBack.findings.some((f) => f.category === "cross_family_verify"), "ladder düşüşü işaretlenmeli");
+    eq(fellBack.crossFamily.actualFamily, "deepseek");
+});
+
+test("çapraz-aile: bilinmeyen aile ve eksik verifyProvider fail-closed FAIL", async () => {
+    let calls = 0;
+    const chat = async () => { calls++; return PASS_REVIEW(); };
+    const noCoder = await reviewWithLenses({ delegate: { providers: { anthropic: { model: "claude-sonnet" } } } }, "T-1", "spec", "diff", { chat, crossFamilyVerify: true, verifyProvider: "anthropic" });
+    eq([noCoder.verdict, calls], ["FAIL", 0], "yazan aile bilinemezse çapraz-aile kanıtlanamaz: çağrı yok");
+    // Gerçek chat ile: providers'ta olmayan açık verifyProvider, sessizce coder'a düşmek yerine reddedilir.
+    const missing = await reviewWithLenses(xfCfg({ crossFamilyVerify: true, verifyProvider: "yok-boyle" }), "T-1", "spec", "diff", {});
+    eq(missing.verdict, "FAIL");
+    ok(missing.findings.some((f) => f.category === "cross_family_verify" && /providers/.test(f.evidence)), "eksik sağlayıcı gerekçesi bulguda olmalı");
+    eq(calls, 0, "model çağrılmamalı");
+});
+
+test("çapraz-aile: verifyTask checks.crossFamily config'ten beslenir; aynı-aile review PASS sonucunu FAIL'e çevirir", async () => {
+    const cfg = project();
+    git(["branch", "-M", "main"], cfg.root);
+    writeText(path.join(cfg.root, "src/b.js"), "export const b = 2;\n");
+    git(["add", "-A"], cfg.root); git(["commit", "-qm", "b"], cfg.root);
+    git(["checkout", "-qb", "cv/T-001"], cfg.root);
+    writeText(path.join(cfg.root, "src/c.js"), "export const c = 3;\n");
+    git(["add", "-A"], cfg.root); git(["commit", "-qm", "c"], cfg.root);
+    git(["checkout", "-q", "main"], cfg.root);
+    const providers = {
+        deepseek: { apiBase: "https://api.deepseek.com", model: "deepseek-flash", keyEnv: "CV_XF_DS_KEY" },
+        anthropic: { apiBase: "https://api.anthropic.com", model: "claude-sonnet", keyEnv: "CV_XF_AN_KEY" }
+    };
+    let seen = null;
+    const chat = async (c) => { seen = c.delegate.provider; return PASS_REVIEW(); };
+    const crossCfg = { ...cfg, baseBranch: "main", delegate: { ...cfg.delegate, providers, crossFamilyVerify: true, verifyProvider: "anthropic" } };
+    const pass = await verifyTask(cfg.root, "T-001", { cfg: crossCfg, review: true, chat });
+    eq([pass.verdict, seen, pass.checks.crossFamily.ok, pass.checks.crossFamily.coderFamily, pass.checks.crossFamily.verifyFamily], ["PASS", "anthropic", true, "deepseek", "anthropic"], "çapraz-aile review PASS");
+    seen = null;
+    const sameCfg = { ...cfg, baseBranch: "main", delegate: { ...cfg.delegate, providers, crossFamilyVerify: true } };
+    const fail = await verifyTask(cfg.root, "T-001", { cfg: sameCfg, review: true, chat });
+    eq([fail.verdict, seen, fail.checks.crossFamily.ok], ["FAIL", null, false], "aynı-aile review çağrılmadan reddedilir");
+    ok(fail.findings.some((f) => f.category === "cross_family_verify"), "bulgu verifyTask sonucuna da taşınmalı");
+});
+
+// --- C3: filo 429 sınıfları agent retry köprüsü (M3) ---
+// quota_exhausted beklemeden yedeğe geçer (aynı basamakta retry kota yakmaz); rate_limit Retry-After'a
+// uyar ve sınırlı sayıda denenir; başlıksız 429 (retryable) tek güvenli denemeyle sınırlı; hard_error denenmez.
+test("429 köprüsü: kota tükendi beklemeden yedeğe, rate-limit Retry-After ile sınırlı, başlıksız tek deneme, hard_error yok", async () => {
+    const cfg429 = () => ({ root: tmpDir("c429"), delegate: { provider: "p", stateDir: "s", providers: { p: { apiBase: "http://x", model: "main", price: { input: 0, cached: 0, output: 0 } } } } });
+    const okRes = () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "ok" } }], usage: {} }) });
+    const errRes = (status, body = "", headers = null) => ({ ok: false, status, text: async () => body, headers: headers ?? { get: () => null } });
+    const getOnly = (map) => ({ get: (n) => (n in map ? map[n] : null) });
+    const run = async (fetch, opts = {}) => {
+        const sleeps = [];
+        let err = null, res = null;
+        try { res = await agent.chat(cfg429(), [{ role: "user", content: "hi" }], "k", [], { fetch, sleep: async (ms) => sleeps.push(ms), rand: () => 0, backoffBaseMs: 100, ...opts }); }
+        catch (e) { err = e; }
+        return { res, err, sleeps };
+    };
+
+    // Kota tükendi (5h kovası rejected, düz nesne başlık): bekleme yok, aynı basamakta retry yok, yedek kazanır.
+    {
+        const calls = [];
+        const fetch = async (_u, init) => {
+            const m = JSON.parse(init.body).model; calls.push(m);
+            return m === "main" ? errRes(429, "limited", { "anthropic-ratelimit-unified-5h-status": "rejected" }) : okRes();
+        };
+        const { res, sleeps } = await run(fetch, { fallbackModels: ["busy"], maxRetries: 4 });
+        eq([res && res.model, calls, sleeps], ["busy", ["main", "busy"], []], "quota_exhausted: beklemeden yedeğe, kota yakacak retry yok");
+    }
+    // Kota tükendi (codex %100, yalnız get() başlığı): tek basamakta tek çağrı, türü billing (devri K25 seçer).
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "", getOnly({ "x-codex-primary-used-percent": "100" })); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([n, sleeps, err && err.kind], [1, [], "billing"], "codex %100 quota_exhausted: 1 çağrı, bekleme yok, billing");
+    }
+    // Kota gövdesi ("exceeded your current quota" billing desenine girmezdi): fleet sınıfı yakalar, hiç retry yok.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "You have exceeded your current quota"); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([n, sleeps, err && err.kind], [1, [], "billing"], "kota gövdesi quota_exhausted: 1 çağrı, billing");
+    }
+    // Geçici rate_limit: Retry-After'a saygı (3 sn), ikinci denemede başarı.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return n === 1 ? errRes(429, "rate", getOnly({ "retry-after": "3" })) : okRes(); };
+        const { res, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 2 });
+        eq([res && res.model, n, sleeps], ["main", 2, [3000]], "rate_limit: Retry-After 3 sn beklendi, retry başarılı");
+    }
+    // Geçici rate_limit sürekli: deneme sınırlı (maxRetries 2 -> 3 çağrı), türü rate.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "rate limit", { "retry-after": "1" }); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 2 });
+        eq([n, sleeps, err && err.kind], [3, [1000, 1000], "rate"], "rate_limit sürekli: sınırlı deneme, Retry-After her seferinde");
+    }
+    // Başlıksız 429 (retryable): tek güvenli deneme; maxRetries 4 olsa da 2 çağrıda durur.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(429, "busy"); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([n, sleeps, err && err.kind], [2, [100], "rate"], "başlıksız 429 retryable: tek retry, sonra durur");
+    }
+    // Başlıksız 429 tek denemede düzelirse başarı (mevcut davranış korunur).
+    {
+        let n = 0;
+        const fetch = async () => { n++; return n === 1 ? errRes(429, "busy") : okRes(); };
+        const { res, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 4 });
+        eq([res && res.model, n, sleeps.length], ["main", 2, 1], "başlıksız 429: tek retry ile success");
+    }
+    // hard_error (x-should-retry: false): aynı basamakta retry yok, bekleme yok, yedeğe geçiş; tek basamakta config.
+    {
+        const calls = [];
+        const fetch = async (_u, init) => {
+            const m = JSON.parse(init.body).model; calls.push(m);
+            return m === "main" ? errRes(429, "nope", { "x-should-retry": "false" }) : okRes();
+        };
+        const { res, sleeps } = await run(fetch, { fallbackModels: ["busy"], maxRetries: 4 });
+        eq([res && res.model, calls, sleeps], ["busy", ["main", "busy"], []], "hard_error: beklemeden yedeğe");
+        const one = await run(async () => errRes(429, "nope", { "x-should-retry": "false" }), { fallbackModels: [], maxRetries: 4 });
+        eq([one.err && one.err.kind, one.sleeps], ["config", []], "hard_error tek basamak: config, bekleme yok");
+    }
+    // Geri kalan değişmedi: 503 transient hâlâ üstel beklemeyle sınırlı sayıda denenir.
+    {
+        let n = 0;
+        const fetch = async () => { n++; return errRes(503, "overloaded"); };
+        const { err, sleeps } = await run(fetch, { fallbackModels: [], maxRetries: 1 });
+        eq([n, sleeps, err && err.kind], [2, [100], "transient"], "503 transient: mevcut retry aynen");
     }
 });

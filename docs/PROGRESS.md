@@ -2,6 +2,12 @@
 
 En üstte en yeni; kayıt başına ≤5 satır.
 
+## 2026-12-10 - MOTOR v2 entegrasyonu (52 paket, tek oturum)
+- Dalgalar A–E: 52 ajan paketi paralel worktree'lerde koştu, `evrim/v2-entegrasyon` dalında A→B→C→D→E sırasıyla birleştirildi (B9 `bench/history` ayrı commit olarak sonra girecek).
+- Kapananlar: HMAC makbuz + Tier A çapraz denetim, shard koşucu, tek planlama API'si, çapraz-aile doğrulayıcı, adaptive `--lock`, tek outbox'lu beyan defteri, koşu otopsisi, `skills`/`propose` komutları, Tauri iskeleti + `kind:web` check, PNG→ICO, OpenCode native hedefi, `evolve --major` prosedürü.
+- Koordinatör düzeltmeleri: HMAC tren kapısı (`listApproved`), telegram token yalnız env (kütüphane yolu dahil), `usage --json` çıkış kodu, üretilen `cv.cmd` çıkış kodu deseni, `intent --json --apply` yazması, metrics `weightOf` tek kaynağı, `tokens.css`↔`theme.rs` senkronu, `combase.dll` sistem listesi.
+- Bu dalın kabul adımı `cv evolve --major` ile v2.0.0'dır (plan `docs/MOTOR_V2_PLAN.md` §4 ölçütleri; evolve ölçümü + D10 güncelleme kanıtı + OpenCode dumanı). Bilinen sınır: egui şablonunda tek-exe kapısı MSVC araç zinciri ister; bu makinede gnullvm `libunwind.dll` import ettiği için kapı bilinçli kırmızı kalır (cargo derleme ve check'in öteki kapıları yeşil).
+
 ## 2026-12-09 — KM3 iskeleti: `ofis/` Tauri v2 + React (10 paralel ajan)
 - **İskelet:** `ofis/` altında Tauri v2 + React 19 + TypeScript + Vite + Tailwind v4; 48px üst şerit, 240px sol menü, 360px sağ çekmece, 5 ekran (Canlı Ofis, Mülakat/Teslim, Görev/Diff, Kota/Filo, Yetenekler/Evrim).
 - **Mock:** `src/api/mockClient.ts` 21 metot; 2 proje, 4 motor, görev/diff/yorum, mülakat/spec, verim laboratuvarı, arşiv. Tüm butonlar gerçek state değiştiriyor; “yakında” yok.

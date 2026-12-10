@@ -1,6 +1,6 @@
-// PNG read and write with the standard library only (node:zlib), enough for app screenshots: 8- and
-// 16-bit (16 kept to its high byte) grey, grey+alpha, RGB, RGBA and palette images, all five filters,
-// non-interlaced. Output is always { width, height, rgba } with 4 bytes a pixel.
+// PNG read, write and ICO packing with the standard library only (node:zlib), enough for app screenshots:
+// 8- and 16-bit (16 kept to its high byte) grey, grey+alpha, RGB, RGBA and palette images, all five
+// filters, non-interlaced. Output is always { width, height, rgba } with 4 bytes a pixel.
 import zlib from "node:zlib";
 import { Buffer } from "node:buffer";
 
@@ -90,4 +90,95 @@ export function encodePng({ width, height, rgba }) {
     const raw = Buffer.alloc((width * 4 + 1) * height);
     for (let y = 0; y < height; y++) Buffer.from(rgba.buffer, rgba.byteOffset + y * width * 4, width * 4).copy(raw, y * (width * 4 + 1) + 1);
     return Buffer.concat([SIG, chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+// --- PNG -> ICO packing (H27) -------------------------------------------------
+// An .ico is a tiny container (ICONDIR + one 16-byte directory entry per image + the image bytes).
+// Since Windows Vista an entry's image may be a whole PNG instead of the old BMP/DIB form, so packing
+// needs no pixel re-encode: each entry carries its PNG verbatim (bit count 32, one plane). That is the
+// path taken here. Icon sizes are square and within 16..256 (256 is written as the byte 0, per spec).
+export const ICON_MIN_SIZE = 16;
+export const ICON_MAX_SIZE = 256;
+
+const iconSizeError = (width, height, where) => new Error(`icon size ${width}x${height} outside ${ICON_MIN_SIZE}..${ICON_MAX_SIZE} (${where})`);
+
+// Fully validate one icon PNG (signature, chunks, inflate, filters via decodePng) and return its size.
+// A broken PNG fails here with the reason named, never as a silently bad .ico.
+export function validateIconPng(input, where = "icon PNG") {
+    const buf = Buffer.isBuffer(input) ? input : Buffer.from(input ?? []);
+    let img;
+    try { img = decodePng(buf); } catch (e) { throw new Error(`broken PNG (${where}): ${e.message}`); }
+    if (img.width !== img.height) throw new Error(`icon PNG (${where}) must be square, got ${img.width}x${img.height}`);
+    if (img.width < ICON_MIN_SIZE || img.width > ICON_MAX_SIZE) throw iconSizeError(img.width, img.height, where);
+    return { width: img.width, height: img.height };
+}
+
+function iconEntry(item, index) {
+    const where = `icon PNG ${index + 1}`;
+    let buf = item;
+    if (item && typeof item === "object" && !Buffer.isBuffer(item) && !(item instanceof Uint8Array)) {
+        if (item.rgba && Number.isFinite(item.width) && Number.isFinite(item.height)) {
+            if (item.width !== item.height) throw new Error(`icon PNG (${where}) must be square, got ${item.width}x${item.height}`);
+            if (item.width < ICON_MIN_SIZE || item.width > ICON_MAX_SIZE) throw iconSizeError(item.width, item.height, where);
+            buf = encodePng(item);
+        } else buf = item.png ?? item.buffer ?? item.data;
+    }
+    if (buf === undefined || buf === null) throw new Error(`${where}: no PNG bytes given`);
+    const png = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+    return { ...validateIconPng(png, where), png };
+}
+
+// Pack one or more icon PNGs (Buffers/Uint8Arrays, { png } wrappers, or { width, height, rgba } images)
+// into a valid PNG-compressed .ico. Entries are written smallest first; duplicate sizes are an error.
+export function pngsToIco(items) {
+    if (!Array.isArray(items) || !items.length) throw new Error("PNG->ICO: at least one icon PNG is required");
+    const entries = items.map(iconEntry);
+    const seen = new Set();
+    for (const e of entries) {
+        if (seen.has(e.width)) throw new Error(`PNG->ICO: duplicate icon size ${e.width} (each size once)`);
+        seen.add(e.width);
+    }
+    entries.sort((a, b) => a.width - b.width);
+    const head = 6 + 16 * entries.length;
+    const total = head + entries.reduce((n, e) => n + e.png.length, 0);
+    const out = Buffer.alloc(total);
+    out.writeUInt16LE(0, 0); out.writeUInt16LE(1, 2); out.writeUInt16LE(entries.length, 4); // ICONDIR: reserved, type icon, count
+    let off = head;
+    entries.forEach((e, i) => {
+        const at = 6 + 16 * i;
+        out[at] = e.width === 256 ? 0 : e.width; out[at + 1] = e.height === 256 ? 0 : e.height;
+        out[at + 2] = 0; out[at + 3] = 0; // colour count, reserved
+        out.writeUInt16LE(1, at + 4); out.writeUInt16LE(32, at + 6); // planes, bit count (PNG entries are 32bpp)
+        out.writeUInt32LE(e.png.length, at + 8); out.writeUInt32LE(off, at + 12);
+        e.png.copy(out, off); off += e.png.length;
+    });
+    return out;
+}
+
+// Pack a single icon PNG into a one-image .ico.
+export function pngToIco(png) { return pngsToIco([png]); }
+
+// Read an .ico back: header checks, then per entry the size (byte 0 means 256), planes/bit count and the
+// image bytes (a Buffer slice of the input; `isPng` says whether the entry is PNG-compressed).
+export function parseIco(input) {
+    const buf = Buffer.isBuffer(input) ? input : Buffer.from(input ?? []);
+    if (buf.length < 6) throw new Error("not an ICO (too short for the header)");
+    const reserved = buf.readUInt16LE(0), type = buf.readUInt16LE(2), count = buf.readUInt16LE(4);
+    if (reserved !== 0) throw new Error(`not an ICO (reserved field is ${reserved}, not 0)`);
+    if (type !== 1) throw new Error(`not an ICO (type ${type}, not 1 for an icon)`);
+    if (!count) throw new Error("not an ICO (no images)");
+    if (buf.length < 6 + 16 * count) throw new Error("ICO cut short (directory does not fit)");
+    const entries = [];
+    for (let i = 0; i < count; i++) {
+        const at = 6 + 16 * i;
+        const bytesInRes = buf.readUInt32LE(at + 8), imageOffset = buf.readUInt32LE(at + 12);
+        if (!bytesInRes || imageOffset < 6 + 16 * count || imageOffset + bytesInRes > buf.length) throw new Error(`ICO entry ${i + 1} points outside the file`);
+        const data = buf.subarray(imageOffset, imageOffset + bytesInRes);
+        entries.push({
+            width: buf[at] || 256, height: buf[at + 1] || 256, colorCount: buf[at + 2], reserved: buf[at + 3],
+            planes: buf.readUInt16LE(at + 4), bitCount: buf.readUInt16LE(at + 6),
+            bytesInRes, imageOffset, data, isPng: isPng(data),
+        });
+    }
+    return { type, count, entries };
 }

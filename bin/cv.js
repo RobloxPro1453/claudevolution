@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // claudevolution CLI. Each command lives in core/cli/<name>.js and exports run(args, ctx) -> exit code.
 // Runs on Node >= 18 or Deno 2 (bin/cv.cmd, bin/cv.ps1 and bin/cv pick whichever is installed).
+import fs from "node:fs";
 import process from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "../core/lib/util.js";
 import { VERSION } from "../core/lib/config.js";
+import { UsageError } from "../core/cli/_usage.js";
 
 const COMMANDS = {
     setup: "makineye bir kez: her yeni oturumun claudevolution'ı tanıdığı kullanıcı becerisi (cv init de yapar)",
@@ -35,8 +37,18 @@ const COMMANDS = {
     evolve: "evrensel evrim: evrim/<ad> dalını ölç, geçerse main'e al, sürüm, CHANGELOG, push",
     lesson: "ders yaz: \"<ders>\" [--evrensel: hemen pakete, ölç, commit, push] [--hata]",
     statement: "sahip beyanları defteri: add \"<metin>\" [--kind karar|kural|tercih|red] [--supersedes id,...] | list [--all] | supersede <id> \"<yeni metin>\"",
+    skills: "beceri kaydı: find \"<sorgu>\" | list | lint [--root klasör] [--limit N] [--json]",
     bench: "paket ölçümü: A testler + B kaos (bedava); --live ile C (ücretli, tavanlı); --baseline"
 };
+
+// Usage-error contract (single type for every command): a command validates its own arguments
+// FIRST — before loading the project/config — and throws UsageError on a bad invocation.
+// The dispatcher writes it to stderr (no "HATA:" prefix, no stack unless CV_DEBUG) and exits 2.
+// Other failures stay exit 1 ("HATA: <message>"); 0 is success. (Doctor findings also exit 1 — see core/cli/doctor.js.)
+// The class itself lives in core/cli/_usage.js (a leaf) and is re-exported here: cli modules importing
+// this entry module statically would deadlock on its top-level await.
+export { UsageError };
+const isUsageError = (e) => !!e && (e instanceof UsageError || e.usage === true || e.name === "UsageError");
 
 // main(args) -> exit code. bin/claudevrim.js (the downloadable launcher) imports and calls it.
 export async function main(argv) {
@@ -47,18 +59,51 @@ export async function main(argv) {
         return name ? 0 : 1;
     }
     if (name === "version" || name === "--version") { console.log(VERSION); return 0; }
-    if (!COMMANDS[name]) { console.error(`Bilinmeyen komut: ${name} (cv help)`); return 1; }
+    if (!COMMANDS[name]) { console.error(`Bilinmeyen komut: ${name} (cv help)`); return 2; }
     try {
         const mod = await import(`../core/cli/${name}.js`);
         const code = await mod.run(parseArgs(rest), { argv: rest });
         return typeof code === "number" ? code : 0;
     } catch (error) {
         // No stack traces for the owner; CV_DEBUG=1 shows them.
+        if (isUsageError(error)) { console.error(error.message); if (process.env.CV_DEBUG) console.error(error.stack); return 2; }
         console.error("HATA: " + error.message);
         if (process.env.CV_DEBUG) console.error(error.stack);
         return 1;
     }
 }
 
-const self = fileURLToPath(import.meta.url);
-if (process.argv[1] && path.resolve(process.argv[1]) === self) process.exit(await main(process.argv.slice(2)));
+// Path-resolution boundaries for the main-module check:
+// - argv[1] may be relative, absolute, or mix separators: path.resolve normalizes both sides
+//   against the cwd, and realpath then follows symlinks/junctions, so a link in another folder
+//   and the real bin/cv.js compare equal (before, that was a silent no-run, exit 0).
+// - Case: realpath preserves the given case on Windows, so case-variants are settled by file
+//   identity (dev+ino), not by lowercasing: the same file in different case matches, a distinct
+//   file that differs only by case (case-sensitive volume) does not. Lowercase comparison is
+//   only a fallback when a path does not exist at all, and only on win32/darwin.
+// - Imported instead of run (claudevrim.js loads main): argv[1] is that other file, no match.
+function canonicalPath(p) {
+    let abs = path.resolve(p), real = false;
+    try { abs = fs.realpathSync(abs); real = true; } catch (_) { /* not there: keep the lexical path */ }
+    return { p: abs.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, ""), real };
+}
+function sameFile(a, b) {
+    try {
+        const sa = fs.statSync(a, { bigint: true }), sb = fs.statSync(b, { bigint: true });
+        return !!sa.ino && sa.ino === sb.ino && sa.dev === sb.dev;
+    } catch (_) { return false; }
+}
+export function samePath(a, b) {
+    if (!a || !b) return false;
+    const ca = canonicalPath(a), cb = canonicalPath(b);
+    if (ca.p === cb.p) return true;
+    if (sameFile(ca.p, cb.p)) return true;
+    if ((!ca.real || !cb.real) && (process.platform === "win32" || process.platform === "darwin"))
+        return ca.p.toLowerCase() === cb.p.toLowerCase();
+    return false;
+}
+export function isMainModule(argv1 = process.argv[1], selfPath = fileURLToPath(import.meta.url)) {
+    return !!argv1 && samePath(argv1, selfPath);
+}
+
+if (isMainModule()) process.exit(await main(process.argv.slice(2)));

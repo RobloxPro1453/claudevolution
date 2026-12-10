@@ -2,8 +2,9 @@
 // work is really finished (BITTI: roadmap done, the .exe there, cv check passed). Replies come only from the one
 // authorised chat: "durum" (status), "yeni: <iş>" (a new job, written to NOTLAR.md as ÖNCE:), "kapat" (asks
 // for a one-time code; "kapat <kod>" within 10 minutes shuts the computer down after 2 minutes, which lets
-// programs save). Standard library only (fetch). The bot token comes from CV_TELEGRAM_TOKEN or the git-ignored
-// .evrim/telegram.json, never a tracked file; the chat id lives there too. Nothing is sent in tests.
+// programs save). Standard library only (fetch). The bot token comes ONLY from CV_TELEGRAM_TOKEN (env);
+// a token left in .evrim/telegram.json is ignored (the CLI warns and strips it, A10); the chat id lives
+// there too. Nothing is sent in tests.
 import crypto from "node:crypto";
 import path from "node:path";
 import process from "node:process";
@@ -16,7 +17,7 @@ const CODE_MINUTES = 10;
 
 export function settings(cfg, env = process.env) {
     const f = readJson(CONFIG_FILE(cfg), {}) || {};
-    const token = env.CV_TELEGRAM_TOKEN || f.token || null;
+    const token = env.CV_TELEGRAM_TOKEN || null; // env-only (A10): a file token is never used, even by library callers
     const chatId = f.chatId != null ? String(f.chatId) : env.CV_TELEGRAM_CHAT || null;
     return { token, chatId, ready: !!(token && chatId) };
 }

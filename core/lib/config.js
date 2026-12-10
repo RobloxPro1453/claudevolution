@@ -12,6 +12,31 @@ export const CONFIG_REL = ".evrim/config.json";
 
 export const defaults = () => readJson(path.join(TEMPLATE_DIR, ".evrim", "config.json"), {});
 
+// Schema versioning skeleton (v2 plan §2 D6 / §3 E7): step i turns a raw config document from
+// schema FIRST_SCHEMA + i into FIRST_SCHEMA + i + 1, in place. The list is EMPTY today on purpose —
+// no real shape change yet, so the latest known schema is still 1 and every step run is a no-op.
+// A future step is added only here (one function per version bump); migrate.js runs the steps,
+// loadConfig/validate share this single source so the two never drift apart.
+export const FIRST_SCHEMA = 1;
+export const SCHEMA_STEPS = [];
+export const LATEST_SCHEMA = FIRST_SCHEMA + SCHEMA_STEPS.length;
+// A config without the field (older than the field, or hand-trimmed) is the first known shape.
+export const DEFAULT_SCHEMA = FIRST_SCHEMA;
+export function schemaVersion(cfg) {
+    return (cfg && cfg.schema) ?? DEFAULT_SCHEMA;
+}
+// Runs steps[from - first ..] in order and returns the latest schema. Out-of-range versions are
+// refused (the caller blocks the update); a missing/null version is understood as the default.
+export function upgradeDoc(doc, from, first = FIRST_SCHEMA, steps = SCHEMA_STEPS) {
+    const latest = first + steps.length;
+    const v = from === undefined || from === null ? first : from;
+    if (!Number.isInteger(v)) throw new Error(`şema sürümü okunamadı (${JSON.stringify(from)})`);
+    if (v < first) throw new Error(`şema ${v}, bu paketin okuyabildiği en eski şemadan (${first}) eski`);
+    if (v > latest) throw new Error(`şema ${v}, bu paketin bildiği en yeni şemadan (${latest}) yeni: paketi güncelleyin (claudevrim guncelle)`);
+    for (const step of steps.slice(v - first)) step(doc);
+    return latest;
+}
+
 // The project root is the nearest folder upwards that holds .evrim/config.json.
 export function findRoot(start = process.cwd()) {
     let dir = path.resolve(start);
@@ -30,27 +55,41 @@ export function loadConfig(root) {
     const cfg = deepMerge(defaults(), own);
     // Safety lists are never inherited loosely: the project's own list is used as written.
     if (Array.isArray(own.forbiddenWrite)) cfg.forbiddenWrite = own.forbiddenWrite;
+    // Missing/null schema field: understood as the default (in memory only; the file is not rewritten
+    // here). A present value is kept exactly as written — validation, not the loader, judges it.
+    cfg.schema ??= DEFAULT_SCHEMA;
     cfg.root = root;
     return cfg;
 }
 
 // Paths the cheap model may never write, whatever the project list says (the guard cannot be configured away).
-export const ALWAYS_FORBIDDEN = [
-    "^\\.git(/|$)",
-    "^\\.evrim/",
-    "^\\.claude/",
-    "^\\.codex/",
-    "^\\.agent/",
-    "^AGENTS\\.md$",
-    "^CLAUDE\\.md$",
-    "^docs/VISION\\.md$",
-    "^docs/WORKER\\.md$",
-    "^docs/tasks/(?!.*\\.report\\.md$)",
-    "(^|/)\\.env($|\\.(?!example$|sample$|template$))",
-    "(^|/)\\.(npmrc|netrc)$",
-    "(^|/)id_(rsa|ed25519)(\\.pub)?$",
-    "\\.(pem|key|p12|pfx)$",
-];
+// The document entries come from the config (docs.agents / docs.vision / docs.worker / tasks.dir), so a
+// project that renames its documents keeps the guard on the new names; with the template defaults the
+// list below is byte-for-byte the old hard-coded one (ALWAYS_FORBIDDEN, no cfg, proves it).
+export function alwaysForbidden(cfg) {
+    const docs = (cfg && cfg.docs) || {};
+    const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const clean = (p, dflt) => String(p || dflt).replace(/\\/g, "/").replace(/^\.\//, "");
+    const exact = (p, dflt) => "^" + esc(clean(p, dflt)) + "$";
+    const tasksDir = clean(cfg && cfg.tasks && cfg.tasks.dir, "docs/tasks").replace(/\/+$/, "");
+    return [
+        "^\\.git(/|$)",
+        "^\\.evrim/",
+        "^\\.claude/",
+        "^\\.codex/",
+        "^\\.agent/",
+        exact(docs.agents, "AGENTS.md"),
+        "^CLAUDE\\.md$",
+        exact(docs.vision, "docs/VISION.md"),
+        exact(docs.worker, "docs/WORKER.md"),
+        "^" + esc(tasksDir) + "/(?!.*\\.report\\.md$)",
+        "(^|/)\\.env($|\\.(?!example$|sample$|template$))",
+        "(^|/)\\.(npmrc|netrc)$",
+        "(^|/)id_(rsa|ed25519)(\\.pub)?$",
+        "\\.(pem|key|p12|pfx)$",
+    ];
+}
+export const ALWAYS_FORBIDDEN = alwaysForbidden();
 // Universal lesson 30: the script files the build and test commands run are never the cheap model's to change
 // (an agent once put "kill every app process" in a build script and cut the other lanes' tests). Derived from
 // the commands themselves, so it holds for every project without a project-specific list.
@@ -78,7 +117,7 @@ export function runnerScripts(cfg) {
     return out;
 }
 export function forbiddenRegexes(cfg) {
-    const list = [...ALWAYS_FORBIDDEN, ...runnerScripts(cfg), ...((cfg && cfg.forbiddenWrite) || [])];
+    const list = [...alwaysForbidden(cfg), ...runnerScripts(cfg), ...((cfg && cfg.forbiddenWrite) || [])];
     return [...new Set(list)].map((s) => new RegExp(s, "i"));
 }
 // A path given by a model: relative, inside the project, no drive letter, no "..".
@@ -169,7 +208,8 @@ const isOptStr = (v) => v === undefined || v === null || typeof v === "string";
 export function validate(cfg) {
     const errors = [], warnings = [];
     const err = (m) => errors.push(m), warn = (m) => warnings.push(m);
-    if (cfg.schema !== 1) err("schema 1 olmalı");
+    const sv = schemaVersion(cfg);
+    if (!Number.isInteger(sv) || sv < FIRST_SCHEMA || sv > LATEST_SCHEMA) err(`schema ${LATEST_SCHEMA} olmalı`);
     if (!cfg.project || typeof cfg.project !== "string") err("project (proje adı) boş");
     if (!cfg.baseBranch) err("baseBranch (ana dal) boş");
     if (cfg.projectMode !== undefined && cfg.projectMode !== null && !["greenfield", "adopted"].includes(cfg.projectMode)) {
@@ -256,7 +296,7 @@ export function validate(cfg) {
     if (ck !== undefined && ck !== null) {
         if (!isPlainObj(ck)) err("check: nesne olmalı");
         else {
-            if (ck.kind !== undefined && !["auto", "window", "console"].includes(ck.kind)) err("check.kind: auto | window | console");
+            if (ck.kind !== undefined && !["auto", "window", "console", "web"].includes(ck.kind)) err("check.kind: auto | window | console | web");
             if (ck.program !== undefined && ck.program !== null && !isCmd(ck.program)) err("check.program: null ya da [\"yol\", \"argüman\", ...]");
             if (ck.selfTest !== undefined && ck.selfTest !== true && !(isPlainObj(ck.selfTest) && (ck.selfTest.steps === undefined || (Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.every((s) => typeof s === "string" && s.trim()))))) err("check.selfTest: { \"steps\": [\"create\", \"save\", ...] }");
             if (ck.referenceGate !== undefined && ck.referenceGate !== null && (!isNum(ck.referenceGate) || ck.referenceGate < 0 || ck.referenceGate > 100)) err("check.referenceGate: null ya da 0-100");

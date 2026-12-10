@@ -71,6 +71,13 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
     anlatmama), Ahmet sade-dil katmanı. Faz 6 "çekirdek" bu anlamdadır.
     DeepSeek Harness (`refs/deepseek-harness-master`, MIT, developer preview,
     web-sunucu modeli) taban adayı değildir; tasarım/desene referanstır.
+17. **Sıra + tek-exe üstüne yazıldı (10.12.2026 sahip emri "başla"):** Ofis artık motor
+    v2 (fabrika planı, `docs/MOTOR_V2_PLAN.md`) bitmesi beklenmeden **paralel** ilerler;
+    motor ve Ofis aynı oturumda koşar. Ofis tesliminde **tek-exe kısıtı kalktı** —
+    paketli klasör (Electron `pack` çıktısı / kurulumcu) geçerlidir; madde 1'deki
+    LibreChat elemesinin tek-exe gerekçesi düşer (MongoDB/web-servisi gerekçesi aynen
+    geçerlidir, taban kararı değişmez: OpenCode fork, MIT). §1'deki "tek exe" hedef
+    cümlesi bu maddeyle güncellenmiş sayılır.
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 
@@ -373,3 +380,4 @@ içi faz 6'da dolar, ekranlar değişmez.
   hatası yüzünden yerinde bırakıldı (commitleri `main`'de, kayıp yok).
   Lokal tag: `checkpoint-20261209-anadal`; push yok.
 - Sıradaki tur: sahibin plan onayı → Faz 1 (fork iskeleti). Bu tur kod başlatılmaz.
+- MOTOR v2 (10.12.2026): 52 motor paketi tek oturumda koşulup `evrim/v2-entegrasyon`da birleştirildi; Ofis O1–O10 paketleri fork dalına ayrı entegrasyonla girecek (O3 e2e koşusu sürerken). Tek-exe kısıtı kalktı (madde 17): O4 beta pack klasör teslimi + ekran kanıtları hazır.

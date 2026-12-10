@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawn, spawnSync } from "node:child_process";
-import { appendText, exists, expand, extractJson, gitEnv, num, readJson, readText, slash, writeJson, writeText } from "../lib/util.js";
+import { appendText, exists, expand, extractJson, gitEnv, num, readJson, readText, slash, walkFiles, writeJson, writeText } from "../lib/util.js";
 import * as configLib from "../lib/config.js";
 import { isSensitiveFile } from "../evolve/privacy.js";
 import { slotCount, withSlot } from "./slots.js";
@@ -17,6 +17,8 @@ import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
 import { repoMap } from "./repomap.js";
 import { spentToday, spentTotal, stateDirOf } from "./ledger.js";
 import { launchTarget } from "../lib/process.js";
+import { LockBusyError, withFileLock } from "../lib/filelock.js";
+import { KINDS as FLEET_KINDS, classify429 } from "../fleet/quota-pool.js";
 
 // The code map for read-only passes (repomap.js); empty when the project has none or it cannot be built.
 const mapBlock = (cfg, deps = {}) => {
@@ -168,22 +170,13 @@ export function makeTools(ctx) {
         if (want !== sha1(readText(full))) throw new Error(`${rel} changed since you last read it; read it again before changing it`);
     };
     const tick = () => { ctx.track.clock = (ctx.track.clock || 0) + 1; return ctx.track.clock; };
-    function walk(root, dir, rel, out, limit) {
-        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-            const r = rel ? rel + "/" + e.name : e.name;
-            if (skip.test(r)) continue;
-            const full = path.join(dir, e.name);
-            if (!realInside(root, full, linkDirs)) continue;
-            if (e.isDirectory()) walk(root, full, r, out, limit); else out.push(r);
-            if (out.length >= limit) return;
-        }
-    }
+    const walk = (dir, rel, out, limit) => walkFiles(dir, { rel, out, limit, skip: (r, e, full) => skip.test(r) || !realInside(ctx.readRoot, full, linkDirs) });
     const git = (args) => sh("git", args, ctx.wt, 60000);
     const tools = {
         list_files: {
             description: "List files under a folder of the project (relative path, '' for the root). Build output and dependencies are skipped.",
             parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
-            run: async ({ path: p }) => { const { rel, full } = inside(ctx.readRoot, p, linkDirs, { allowRoot: true }); const out = []; walk(ctx.readRoot, full, rel, out, 300); return out.sort().join("\n") || "(empty)"; }
+            run: async ({ path: p }) => { const { rel, full } = inside(ctx.readRoot, p, linkDirs, { allowRoot: true }); const out = []; walk(full, rel, out, 300); return out.sort().join("\n") || "(empty)"; }
         },
         read_file: {
             description: `Read a project file with line numbers, at most ${READ_LINES} lines per call. Use start_line/end_line; search first to find the lines you need.`,
@@ -203,7 +196,7 @@ export function makeTools(ctx) {
             run: async ({ pattern, path: p }) => {
                 const re = new RegExp(pattern), { rel, full } = inside(ctx.readRoot, p, linkDirs, { allowRoot: true });
                 let files = [];
-                if (rel && fs.statSync(full).isFile()) files = [rel]; else walk(ctx.readRoot, full, rel, files, 3000);
+                if (rel && fs.statSync(full).isFile()) files = [rel]; else walk(full, rel, files, 3000);
                 const hits = [];
                 for (const f of files) {
                     let text;
@@ -313,63 +306,8 @@ const schema = (tools, names) => names.map((name) => ({ type: "function", functi
 
 // Run output without the noise that changes on every run (timings, dates, process ids, temp paths, addresses):
 // two runs of one unchanged failing test must look the same, or the guards below never see the repeat.
-export function normalizeOutput(text) {
-    return String(text || "")
-        .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, "<time>")
-        .replace(/\b\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\b/g, "<time>")
-        .replace(/\b\d+(?:[.,]\d+)?\s*(?:ms|µs|us|ns|s|sec|secs|seconds?|sn|saniye|dk|min|minutes?)\b/gi, "<dur>")
-        .replace(/\b(pid|process|thread)(\s*[:=#]?\s*)\d+/gi, "$1$2<n>")
-        .replace(/\b0x[0-9a-f]{6,}\b/gi, "<addr>")
-        .replace(/(?:[A-Za-z]:)?[\\/][^\s:'"]*?[\\/](?:temp|tmp)[\\/][^\s:'")]+/gi, "<tmp>")
-        .replace(/[ \t]+$/gm, "");
-}
-const READ_TOOLS = new Set(["read_file", "list_files", "search"]);
-const isFailure = (name, result) => { const s = String(result); return s.startsWith("ERROR") || (name === "run" && /^exit [1-9]\d*/.test(s)); };
-
-// Loop detection. Counts (1) the same tool with the same arguments failing the same way, including a build
-// or test that exits non-zero (it never started with "ERROR", so it was never counted), and (2) the same
-// read repeated while no file changed in between (the answer cannot be different). Returns the count and
-// its kind ("fail" | "read"); a write resets the read counts.
-export function loopGuard() {
-    const seen = new Map();
-    let clock = null;
-    return (name, args, result, writeClock = 0) => {
-        if (writeClock !== clock) {
-            for (const k of [...seen.keys()]) if (k.startsWith("R\u0000")) seen.delete(k);
-            clock = writeClock;
-        }
-        let key, kind;
-        if (isFailure(name, result)) { kind = "fail"; key = "F\u0000" + name + "\u0000" + JSON.stringify(args) + "\u0000" + normalizeOutput(result).slice(0, 400); }
-        else if (READ_TOOLS.has(name)) { kind = "read"; key = "R\u0000" + name + "\u0000" + JSON.stringify(args); }
-        else return { n: 0, kind: null };
-        const n = (seen.get(key) || 0) + 1;
-        seen.set(key, n);
-        return { n, kind };
-    };
-}
-
-// Stagnation circuit breaker (consilium/stagnation.rs): SHA-1 of (command + git diff + normalized run output).
-export function stagnationFingerprint(diff, output, command) {
-    return crypto.createHash("sha1")
-        .update(String(command || ""))
-        .update("\u0000")
-        .update(String(diff || ""))
-        .update("\u0000")
-        .update(normalizeOutput(output))
-        .digest("hex");
-}
-
-export function stagnationGuard() {
-    const seen = new Set();
-    return (command, diff, output) => {
-        const s = String(output || "");
-        if (!/^exit [1-9]\d*/.test(s) && !s.startsWith("ERROR")) return { stalled: false, fingerprint: null };
-        const fp = stagnationFingerprint(diff, s, command);
-        const stalled = seen.has(fp);
-        seen.add(fp);
-        return { stalled, fingerprint: fp };
-    };
-}
+import { loopGuard, normalizeOutput, stagnationFingerprint, stagnationGuard } from "./agent-guards.js";
+export { loopGuard, normalizeOutput, stagnationFingerprint, stagnationGuard };
 
 async function captureChanges(ctx) {
     if (!ctx || typeof ctx.git !== "function" || !ctx.wt || !exists(ctx.wt)) return "";
@@ -393,11 +331,8 @@ async function captureChanges(ctx) {
 
 // ------------------------------------------------------------------------------------------- model
 // Exponential backoff with bounded jitter: base * 2^attempt (+ 0..25% jitter), capped at maxMs.
-export function backoffDelay(attempt, baseMs = 1500, maxMs = 60000, rand = Math.random) {
-    const exp = Math.min(maxMs, Math.max(0, baseMs) * Math.pow(2, Math.max(0, attempt)));
-    const jitter = Math.floor(exp * 0.25 * Math.max(0, Math.min(1, Number(rand()) || 0)));
-    return Math.min(maxMs, exp + jitter);
-}
+import { backoffDelay, classifyFailure, retryAfterMs } from "./agent-retry.js";
+export { backoffDelay, classifyFailure, retryAfterMs };
 
 // Build failover ladder: primary provider/model followed by opts.fallbackModels / cfg.delegate.fallbackModels.
 export function buildLadder(cfg, primaryKey, opts = {}) {
@@ -455,37 +390,7 @@ function apiKey(cfg) {
     return key;
 }
 
-const isUnavailableMsg = (status, text) => status === 404 || /model.*not[ _-]?found|does not exist|unavailable|not available/i.test(String(text || ""));
-
-// Why a call failed, from the status and the provider's error code, never from display words alone
-// (craft-anything ai/src/failure.rs + OMK specs/090-quota-no-retry, MIT/Apache-2.0):
-//   billing  402 / insufficient balance or quota: waiting cannot help -> next rung at once, no wait
-//   auth     401 / 403 / invalid key: this key will not work -> next rung at once
-//   rate     429: wait (Retry-After if given, at most 60 s) and retry
-//   transient 408 / 5xx / network: wait with backoff and retry
-//   unavailable model or service -> next rung at once;  config  other 4xx: the request itself is wrong
-export function classifyFailure(status, text = "") {
-    const t = String(text || "");
-    if (status === 402 || /insufficient[ _-]?(?:balance|quota|funds|credit)|billing|quota[ _-]?exceeded|payment required/i.test(t)) return "billing";
-    if (status === 401 || status === 403 || /invalid[ _-]?api[ _-]?key|authentication|unauthori[sz]ed|permission[ _-]?denied/i.test(t)) return "auth";
-    if (isUnavailableMsg(status, t)) return "unavailable";
-    if (status === 429) return "rate";
-    if (status === 408 || status >= 500 || !status) return "transient";
-    return "config";
-}
-// A provider's wait hint (Retry-After header or "retry after N s" in the text), bounded to 60 s.
-export function retryAfterMs(headerValue, text = "") {
-    let s = null;
-    const h = String(headerValue ?? "").trim();
-    if (/^\d+(\.\d+)?$/.test(h)) s = Number(h);
-    else if (h) { const at = Date.parse(h); if (Number.isFinite(at)) s = (at - Date.now()) / 1000; }
-    if (s === null) {
-        const m = String(text || "").match(/(?:retry[- ]after(?:-ms)?|try again in)\s*:?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?|m|min|minutes?)?/i);
-        if (m) s = Number(m[1]) * (/^ms|^milli/i.test(m[2] || "") || /retry-after-ms/i.test(m[0]) ? 0.001 : /^m/i.test(m[2] || "") ? 60 : 1);
-    }
-    if (s === null || !Number.isFinite(s) || s < 0) return null;
-    return Math.min(60000, Math.round(s * 1000));
-}
+import { responseHeaders } from "./agent-retry.js";
 
 // The request that goes out must be one the API accepts, whatever the stored history holds
 // (DeepSeek thinking mode, ERRATA E15; OMK openai-completions.ts requiresReasoningContentOnAssistantMessages;
@@ -564,16 +469,33 @@ export async function chat(cfg, messages, key, toolList, fetchImplOrOpts = fetch
             if (!res.ok) {
                 let errText = "";
                 try { errText = (await res.text()).slice(0, 300); } catch (_) { /* ignore */ }
-                const kind = classifyFailure(res.status, errText);
+                let kind = classifyFailure(res.status, errText);
+                // Fleet 429 bridge (M3): only a 429 this path would otherwise retry as "rate" is refined by
+                // the fleet classifier (quota-pool classify429, headers + body). Its billing/auth/unavailable
+                // 429s already fail over above with no wait and keep that behaviour; every non-429 status is
+                // untouched. quota_exhausted (5h/7d bucket rejected, codex at 100%, quota body) joins billing:
+                // waiting on the same rung cannot refill the bucket, so it fails over at once and no retry
+                // burns quota. hard_error (x-should-retry: false, request-error body) is never retried either.
+                // rate_limit keeps the bounded retry below (Retry-After honoured); a bare 429 (retryable)
+                // gets the fleet's single safe retry only.
+                let fleetKind = null, fleetHeaders = null;
+                if (res.status === 429 && kind === "rate") {
+                    fleetHeaders = responseHeaders(res);
+                    fleetKind = classify429({ status: res.status, headers: fleetHeaders, body: errText });
+                    if (fleetKind === FLEET_KINDS.QUOTA_EXHAUSTED) kind = "billing";
+                    else if (fleetKind === FLEET_KINDS.HARD_ERROR) kind = "config";
+                }
                 lastErr = `HTTP ${res.status}${errText ? ": " + errText : ""}`;
                 lastKind = kind;
                 if (kind === "billing" || kind === "auth" || kind === "unavailable") {
                     if (dead) dead.add(rungId);
                     break; // waiting cannot help this rung: fail over at once, with no wait (OMK spec 090)
                 }
+                if (fleetKind === FLEET_KINDS.HARD_ERROR) break; // a bad request, not a dead rung: next rung at once, no wait, rung not marked dead
                 if (kind === "rate" || kind === "transient") {
-                    if (attempt < maxRetries) {
-                        const hint = kind === "rate" ? retryAfterMs(res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null, errText) : null;
+                    const cap = fleetKind === FLEET_KINDS.RETRYABLE ? Math.min(maxRetries, 1) : maxRetries;
+                    if (attempt < cap) {
+                        const hint = kind === "rate" ? retryAfterMs((fleetHeaders && fleetHeaders["retry-after"]) ?? (res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null), errText) : null;
                         await sleepFn(hint ?? backoffDelay(attempt, baseMs, maxMs, rand));
                         continue;
                     }
@@ -687,8 +609,8 @@ export const stateDir = stateDirOf;
 export { spentToday, spentTotal };
 export const laneDir = (cfg, lane) => path.join(expand(cfg.delegate.worktreeRoot, cfg.root, cfg.project), "lane-" + lane);
 export const branchOf = (cfg, task) => cfg.delegate.branchPrefix + task;
-const loadState = (cfg, task) => readJson(path.join(stateDir(cfg), task + ".json"), { task, runs: [], cost: 0 });
-const saveState = (cfg, state) => writeJson(path.join(stateDir(cfg), state.task + ".json"), state);
+import { loadState, saveState, updateState } from "./agent-state.js";
+export { loadState, saveState, updateState };
 
 // Spend ledger lives in ledger.js (readLedger/spentToday/spentTotal).
 
@@ -816,7 +738,6 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     const spec = readText(specPath);
     const budget = num((spec.match(/^Budget:\s*\$?([\d.]+)/m) || [])[1], cfg.delegate.defaultBudget);
     const maxSteps = num((spec.match(/^Steps:\s*(\d+)/m) || [])[1], cfg.delegate.defaultSteps);
-    const state = loadState(cfg, task);
     const before = (await ctx.git(["rev-parse", "HEAD"])).text.trim(), startedAt = new Date().toISOString();
     ctx.readRoot = ctx.wt;
     // Seen files live on ctx across passes (scout -> run -> fix): keep the map (adopting a track.seen
@@ -893,11 +814,16 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
 
     const files = (await ctx.git(["diff", "--numstat", before, head])).text.split(/\r?\n/).filter(Boolean).map((l) => l.split("\t")).filter((x) => x[2] && !x[2].endsWith(".report.md")).map((x) => `${x[2]} +${x[0]} -${x[1]}`);
     const summary = { files, tests: tests.split("\n")[0], testsBy, stop: r.stopReason, firstReportLine: finish.report.split(/\r?\n/).find((l) => l.trim()) || "" };
-    Object.assign(state, { cost: (state.cost || 0) + r.cost, status: finish.status, tests, summary, branch: branchOf(cfg, task), lane: ctx.lane, treeSha });
-    state.runs.push({ startedAt, at: timestamp, kind: feedbackFile ? "fix" : "first", before, after: head, treeSha, cost: r.cost, steps: r.steps, tokens: r.tokens, status: finish.status, stopReason: r.stopReason, testsBy, offpeak: offpeak(p, new Date(startedAt)) });
-    saveState(cfg, state);
+    // B7: re-read + mutate + write under this task's state-file lock (updateState). No snapshot is
+    // kept across the model loop: a foreground/lane writer may have saved meanwhile, and costing or
+    // appending from a stale copy here would silently undo that writer.
+    const savedState = updateState(cfg, task, (fresh) => {
+        Object.assign(fresh, { cost: (fresh.cost || 0) + r.cost, status: finish.status, tests, summary, branch: branchOf(cfg, task), lane: ctx.lane, treeSha });
+        fresh.runs.push({ startedAt, at: timestamp, kind: feedbackFile ? "fix" : "first", before, after: head, treeSha, cost: r.cost, steps: r.steps, tokens: r.tokens, status: finish.status, stopReason: r.stopReason, testsBy, offpeak: offpeak(p, new Date(startedAt)) });
+        return fresh;
+    });
     if (finish.status !== "done") writeFailureLog(cfg, task, { kind: feedbackFile ? "fix" : "first", stopReason: r.stopReason, apiKind: r.apiKind, steps: r.steps, cost: r.cost, tests, files, report: finish.report, at: timestamp });
-    ctx.log(`${task}: ${finish.status.toUpperCase()} (${r.stopReason}), tests (${testsBy || "-"}): ${tests.split("\n")[0]}, cost $${r.cost.toFixed(3)} (task total $${state.cost.toFixed(3)})\nchanged: ${files.join(", ") || "(nothing)"}`);
+    ctx.log(`${task}: ${finish.status.toUpperCase()} (${r.stopReason}), tests (${testsBy || "-"}): ${tests.split("\n")[0]}, cost $${r.cost.toFixed(3)} (task total $${savedState.cost.toFixed(3)})\nchanged: ${files.join(", ") || "(nothing)"}`);
     return { status: finish.status, stopReason: r.stopReason, apiKind: r.apiKind, tests, treeSha, buildOk, testOk };
 }
 
@@ -951,10 +877,12 @@ export async function scout(ctx, task, deps = {}) {
     const r = await loop(ctx, messages, key, ctx.kit.askTools, 80, 0.30, "answer", deps.chat, { effort: effortFor(cfg, "scout") });
     // Only real notes are kept: a scout stopped by the API or the step limit has nothing to pass on.
     if (r.stopReason === "finish") writeText(path.join(stateDir(cfg), task + ".scout.md"), r.finish.report.trim() + "\n");
-    const state = loadState(cfg, task);
-    state.cost = (state.cost || 0) + r.cost;
-    state.scout = { at: new Date().toISOString(), cost: r.cost, steps: r.steps, stop: r.stopReason };
-    saveState(cfg, state);
+    // B7: same locked read-modify-write as runTask (a run ending meanwhile keeps its cost/runs).
+    updateState(cfg, task, (fresh) => {
+        fresh.cost = (fresh.cost || 0) + r.cost;
+        fresh.scout = { at: new Date().toISOString(), cost: r.cost, steps: r.steps, stop: r.stopReason };
+        return fresh;
+    });
     ctx.log(`${task}: scout ${r.stopReason}, ${r.steps} steps, $${r.cost.toFixed(3)}`);
 }
 

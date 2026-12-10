@@ -26,7 +26,7 @@
   "codePaths": ["src/", "tests/"],
   "forbiddenWrite": [
     "^\\.git(/|$)", "^\\.gitignore$", "^\\.gitattributes$",
-    "^\\.evrim/", "^\\.claude/", "^\\.codex/", "^\\.agent/",
+    "^\\.evrim/", "^\\.claude/", "^\\.codex/", "^\\.agent/", "^\\.opencode/",
     "^AGENTS\\.md$", "^docs/VISION\\.md$", "^docs/WORKER\\.md$",
     "^docs/tasks/(?!.*\\.report\\.md$)",
     "^(build|dist|node_modules|vendor)/",
@@ -34,7 +34,7 @@
   ],
   "skipDirs": "^(\\.git|node_modules|build|dist|target|vendor|\\.evrim/state)(/|$)",
 
-  "_comment_docs": "Becerilerin okuduğu belge adları. Bir belgeyi yeniden adlandırırsanız burayı değiştirin; beceri metni değişmez.",
+  "_comment_docs": "Becerilerin ve şablon belgelerin (AGENTS.md, docs/WORKER.md içindeki {{docsVision}} gibi değişkenler) okuduğu belge adları: tek kaynak burası. Bir belgeyi yeniden adlandırırsanız burayı değiştirin; beceri ve şablon metni değişmez. Ucuz modele her zaman yasak yollar (core/lib/config.js ALWAYS_FORBIDDEN) bu adlardan türetilir.",
   "docs": {
     "agents": "AGENTS.md",
     "vision": "docs/VISION.md",

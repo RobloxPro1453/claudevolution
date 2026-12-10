@@ -9,9 +9,11 @@ Bu belge sahibine aittir. Ajanlar hedefi değiştirmez; öneriyi `docs/ROADMAP.m
 
 ## Sahibinin kararları
 
-Tarihli, tek satır; en yenisi üstte. Bir karar değişirse eskisini silmeyin, üstünü çizin.
+> **Otomatik türetilir:** İşaretli aralığın arası `.evrim/beyanlar.jsonl` defterinden tek yönlü (jsonl -> md) üretilir; tarihli, tek satır, en yenisi üstte yazılır, değişen karar silinmez üstü çizilir. Burayı elle düzenlemeyin: sonraki açılışta ezilir ve elle yazılan deftere geri yazılmaz. Yeni karar için `cv statement add "<metin>"` kullanın. İşaretli aralığın dışı — bu başlık ve belgenin geri kalanı — türetmeye dokunulmaz, sahibine aittir; hedefi, bitiş çizgisini ve değişmezleri buradan düzenleyin.
 
+<!-- cv:vision-kararlar baslangic -->
 - {{date}}: <karar> (neden: <tek cümle>)
+<!-- cv:vision-kararlar bitis -->
 
 ## Bitiş çizgisi
 

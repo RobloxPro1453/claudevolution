@@ -1,11 +1,12 @@
 // ProMax M4: subtext engine (cv intent), stack choice and the Rust skeleton (cv stack), layer check, contrast,
 // one-approval prerequisites, new skills reaching old projects. No network, no model. The real Rust build of
-// the skeleton runs only with CV_TEMPLATE_BUILD=1 (minutes; verified 2026-11-21, core/stack/README.md).
+// the skeleton runs only with CV_TEMPLATE_BUILD=1 (minutes; env yoksa atlandığı loglanır, geçersiz değer
+// fail-closed reddedilir — bkz. şablon derleme testi).
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { eq, ok, test, tmpDir } from "./harness.js";
-import { git, readJson, readText, run, writeJson, writeText } from "../core/lib/util.js";
+import { git, readJson, readText, run, tail, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
 import { card, classify, coverage, likeWhat, renderIntent } from "../core/intent/intent.js";
@@ -158,15 +159,33 @@ test("göç: M4 becerileri (desktop-design, clean-architecture, rust-desktop) es
     ok(fs.existsSync(path.join(dir, ".agent/skills/desktop-design/SKILL.md")) && readText(path.join(dir, ".claude/skills/benim/SKILL.md")).includes("benim"));
 });
 
-test("şablon gerçek derleme (yalnız CV_TEMPLATE_BUILD=1): cargo build + cv check GEÇTİ", async () => {
-    if (process.env.CV_TEMPLATE_BUILD !== "1") return;
+test("şablon gerçek derleme kanıtı (CV_TEMPLATE_BUILD=1 gerekir; yoksa atlandığı loglanır)", async () => {
+    // Kapı: env yoksa/"" /"0" ise derleme koşulmaz ama sessizce ✓ de yazılmaz — atlama logda görünür,
+    // yoksa env'siz koşu "derleme kanıtı var" diye okunur (sahte kanıt). Tanınmayan değer ("true" yazım
+    // yanlışı gibi) fail-closed reddedilir: koşmak isteyen kişi koştuğunu sanıp atlanmış sayılmaz.
+    const gate = process.env.CV_TEMPLATE_BUILD;
+    if (gate !== "1") {
+        if (gate !== undefined && gate !== "" && gate !== "0") throw new Error(`CV_TEMPLATE_BUILD değeri tanınmıyor (${JSON.stringify(gate)}): gerçek derleme için "1" ver ya da hiç verme`);
+        console.log("  ⊘ şablon derleme atlandı: CV_TEMPLATE_BUILD=1 değil — gerçek derleme koşulmadı");
+        return;
+    }
+    console.log("  … şablon gerçek derleme başlıyor (cargo test --release + cv check) — dakikalar sürebilir");
     const dir = project("tmpl-build");
     scaffold("rust-egui", dir, { name: "Tmpl Deneme" });
     const c = readJson(path.join(dir, ".evrim/config.json"));
     Object.assign(c, { build: ["cargo", "build", "--release"], finalForm: { ...c.finalForm, deliverable: `target/release/tmpl_deneme${process.platform === "win32" ? ".exe" : ""}` } });
     c.check.selfTest = { steps: ["create", "save", "reopen", "search"] };
     writeJson(path.join(dir, ".evrim/config.json"), c);
-    ok(run("cargo", ["test", "--release"], { cwd: dir, timeoutMs: 20 * 60000 }).ok, "cargo test");
+    const started = Date.now();
+    const build = run("cargo", ["test", "--release"], { cwd: dir, timeoutMs: 20 * 60000 });
+    const secs = ((Date.now() - started) / 1000).toFixed(1);
+    // Hata metni kanıtın parçası: timeout / cargo yok / derleme hatası birbirinden ayrılır, kuyruk rapora girer.
+    if (!build.ok) {
+        const why = build.timedOut ? "zaman aşımı (çevre yükü olabilir)" : build.missing ? "cargo bulunamadı" : `cargo test çıkış kodu ${build.code}`;
+        throw new Error(`şablon derlemesi başarısız (${why}, ${secs} sn):\n${tail(build.text, 40)}`);
+    }
+    console.log(`  … cargo test geçti (${secs} sn); cv check koşuluyor`);
     const r = await runChecks(loadConfig(dir));
     ok(r.passed, JSON.stringify(r.results.map((x) => [x.id, x.passed, x.note])));
+    console.log(`  … şablon derleme kanıtı tamam: cargo test + cv check geçti (cargo ${secs} sn, toplam ${((Date.now() - started) / 1000).toFixed(1)} sn)`);
 });

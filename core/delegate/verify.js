@@ -3,7 +3,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { exists, extractJson, git, readJson, readText, run as defaultRun, slash, writeJson } from "../lib/util.js";
+import crypto from "node:crypto";
+import { Buffer } from "node:buffer";
+import { exists, extractJson, git, home, readJson, readText, run as defaultRun, slash, writeJson } from "../lib/util.js";
 import * as configLib from "../lib/config.js";
 import { allowFakeKey, isSensitiveFile } from "../evolve/privacy.js";
 import { chat, provider } from "./agent.js";
@@ -21,6 +23,9 @@ const TEST_DECL_RE = /\b(?:test|it)\s*\(\s*[`'"]|#\[test\]|^\s*def\s+test_\w+|\b
 const SKIP_TEST_RE = /\b(?:test|it|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|#\[ignore\]|@pytest\.mark\.skip\b|\bt\.Skip\s*\(/;
 const EMPTY_TEST_LINE_RE = /\b(?:test|it)\s*\([^,]+,\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{\s*\}\s*\)|^\s*def\s+test_\w+\s*\([^)]*\)\s*:\s*(?:pass|\.\.\.)\s*$/;
 const PRESENCE_ONLY_RE = /\.\s*(?:toBeDefined|toBeTruthy)\s*\(\s*\)/;
+
+import { RECEIPT_KEY_FILE, loadReceiptKey, receiptKeyPath, receiptPayloadString, signReceipt, verifyReceiptSignature } from "./receipt-crypto.js";
+export { RECEIPT_KEY_FILE, loadReceiptKey, receiptKeyPath, receiptPayloadString, signReceipt, verifyReceiptSignature };
 
 // A diff that carries "a/" and "b/" prefixes even on a machine with `diff.noprefix=true`: the scanners
 // below find file names on "+++ b/<path>" lines, so the prefix must not depend on local git config.
@@ -344,9 +349,58 @@ function prepareExecWorktree(root, branch, cfg, opts) {
     };
 }
 
+// --- Cross-family review (MOTOR v2 §2 M2 / §3 C2): the reviewer must not be the writer's family.
+// Parameters (existing config fields only; no new registry or file is consulted):
+//   cfg.delegate.crossFamilyVerify  boolean; unset/false = legacy behaviour (same family may review)
+//   cfg.delegate.verifyProvider     delegate.providers key the reviewer runs on (unset = cfg.delegate.provider, as before)
+//   opts.crossFamilyVerify / opts.verifyProvider take precedence when set; opts.coderProvider / opts.coderFamily /
+//   opts.verifyFamily let a programmatic caller state the writer/verifier out-of-band (e.g. the writer was the
+//   main model, not an API provider) instead of the cfg defaults below.
+// Family resolution follows core/fleet/master-brain.js familyOf (family > provider > modelFamily > vendor on the
+// provider spec), then a known model vendor prefix (gpt- -> openai, claude- -> anthropic, ...), then the
+// providers-map key. The writer is cfg.delegate.provider unless overridden: agent.runTask codes with provider(cfg).
+// Fail-closed when required: a same-family reviewer, an unresolvable family, or an explicit verifyProvider with
+// no providers entry is a blocker BEFORE any model call — independence that cannot be proven is not independence,
+// the same stance as the receipt checks in verifyTask. A reply naming its actual provider/model (the real chat()
+// returns both) is re-checked after the call, so a failover-ladder rung in the coder's family still fails.
+import { familyOfEngine, resolveCrossFamily } from "./cross-family.js";
+export { familyOfEngine, resolveCrossFamily };
+
 // Multi-perspective adversarial LLM rubric review (security, correctness, scope) with XML isolation & JSON extraction.
 export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {}) {
-    const p = provider(cfg) || {};
+    const xf = resolveCrossFamily(cfg, opts);
+    const xfFinding = (evidence, description) => ({
+        category: "cross_family_verify",
+        perspective: "correctness",
+        severity: "major",
+        blocker: true,
+        protects: "Cross-family independent review (never same-family self-grade)",
+        evidence,
+        description
+    });
+    const xfFail = (finding) => ({ ok: false, verdict: "FAIL", perspectives: { security: "FAIL", correctness: "FAIL", scope: "FAIL" }, findings: [finding], crossFamily: xf });
+    if (xf.missingVerifyProvider) {
+        xf.violation = true;
+        return xfFail(xfFinding(
+            `verifyProvider "${xf.verifyProvider}" is not in delegate.providers`,
+            `Cross-family review is configured for provider "${xf.verifyProvider}" but it has no delegate.providers entry; refusing to review`
+        ));
+    }
+    if (xf.required && (xf.sameFamily || xf.unknown)) {
+        xf.violation = true;
+        return xfFail(xfFinding(
+            `coder provider "${xf.coderProvider || "?"}" (family ${xf.coderFamily || "unknown"}) vs reviewer provider "${xf.verifyProvider || "?"}" (family ${xf.verifyFamily || "unknown"})`,
+            xf.sameFamily
+                ? `Cross-family review required, but the reviewer is the same family (${xf.verifyFamily}) as the coding provider; set delegate.verifyProvider to a different-family provider`
+                : `Cross-family review required, but a family could not be resolved from the existing provider/model fields (coder family ${xf.coderFamily || "unknown"}, reviewer family ${xf.verifyFamily || "unknown"}); set an explicit family on the provider specs or pass opts.coderFamily/opts.verifyFamily`
+        ));
+    }
+    // Route the review call to the configured verifier provider: chat()'s failover ladder starts at
+    // cfg.delegate.provider, so the effective cfg for this call (and only this call) points at verifyProvider.
+    const d = (cfg && cfg.delegate) || {};
+    const effCfg = xf.verifyProvider && xf.verifyProvider !== d.provider ? { ...cfg, delegate: { ...d, provider: xf.verifyProvider } } : cfg;
+    let p = {};
+    try { p = provider(effCfg) || {}; } catch (_) { p = {}; }
     const chatFn = opts.chat || chat;
     const key = opts.key || (p.keyEnv && process.env[p.keyEnv]) || (opts.chat ? "offline-review-key" : "");
     if (!key) {
@@ -359,7 +413,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
             evidence: `${p.keyEnv || "API key"} is not set`,
             description: `Cannot run --review without ${p.keyEnv || "API key"}`
         };
-        return { ok: false, verdict: "FAIL", perspectives: { security: "FAIL", correctness: "FAIL", scope: "FAIL" }, findings: [finding] };
+        return { ok: false, verdict: "FAIL", perspectives: { security: "FAIL", correctness: "FAIL", scope: "FAIL" }, findings: [finding], crossFamily: xf };
     }
 
     const rawDiff = String(diffText || "");
@@ -394,7 +448,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
 
     let reply;
     try {
-        reply = await chatFn(cfg, messages, key, [], opts.chatOpts || {});
+        reply = await chatFn(effCfg, messages, key, [], opts.chatOpts || {});
     } catch (e) {
         const finding = {
             category: "review_error",
@@ -453,6 +507,20 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
         };
     });
 
+    // The ladder may have fallen over to a coder-family rung even when the intended reviewer was
+    // cross-family: the real chat() names the rung it actually used, so check that, not the intention.
+    if (xf.required && reply && typeof reply === "object" && (typeof reply.provider === "string" || typeof reply.model === "string")) {
+        const providers = (cfg.delegate && cfg.delegate.providers) || {};
+        const actualSpec = reply.provider && providers[reply.provider] ? providers[reply.provider] : { provider: reply.provider, model: reply.model };
+        xf.actualFamily = familyOfEngine(reply.provider, actualSpec);
+        if (!xf.actualFamily || !xf.coderFamily || xf.actualFamily === xf.coderFamily) {
+            findings.push(xfFinding(
+                `review actually ran on provider "${reply.provider || "?"}" model "${reply.model || "?"}" (family ${xf.actualFamily || "unknown"}), coder family ${xf.coderFamily || "unknown"}`,
+                `Cross-family review required, but the review call landed on the coder's family (failover ladder); refusing the review result`
+            ));
+        }
+    }
+
     const rawVerdict = String(parsed.verdict || "").toUpperCase();
     const anyLensFail = Object.values(perspectives).some((v) => v === "FAIL");
     const anyBlocker = findings.some((f) => f.blocker === true);
@@ -469,7 +537,7 @@ export async function reviewWithLenses(cfg, taskId, specText, diffText, opts = {
         });
     }
     const verdict = failed ? "FAIL" : "PASS";
-    return { ok: verdict === "PASS", verdict, perspectives, findings };
+    return { ok: verdict === "PASS", verdict, perspectives, findings, crossFamily: xf };
 }
 
 // Independently verify a task branch using the adversarial binary rubric (PASS | FAIL).
@@ -488,8 +556,11 @@ export async function verifyTask(root, taskId, opts = {}) {
         build: { ok: true, skipped: true, code: 0 },
         test: { ok: true, skipped: true, code: 0 },
         review: { ok: true, skipped: !opts.review, verdict: null, perspectives: null, findingsCount: 0 },
+        crossFamily: { ok: true, skipped: !opts.review, required: false, coderProvider: null, coderFamily: null, verifyProvider: null, verifyFamily: null, actualFamily: null },
         receipt: { present: false, fresh: false, treeSha: null }
     };
+    const xf0 = resolveCrossFamily(cfg, opts);
+    checks.crossFamily = { ...checks.crossFamily, required: xf0.required, coderProvider: xf0.coderProvider, coderFamily: xf0.coderFamily, verifyProvider: xf0.verifyProvider, verifyFamily: xf0.verifyFamily };
 
     const brOk = git(["rev-parse", "--verify", branch], root);
     if (!brOk.ok) {
@@ -627,9 +698,17 @@ export async function verifyTask(root, taskId, opts = {}) {
     const receiptPath = path.join(root, ".evrim", "receipts", `${taskId}.json`);
     const prevReceipt = readJson(receiptPath, null);
     checks.receipt.present = !!prevReceipt;
-    // Fresh = same tree and measured with the same commands (H54); no checkDigest means never fresh.
+    // A previous receipt is evidence only if its HMAC signature verifies. Legacy unsigned receipts
+    // (written before A1, or by the coding agent's runner) are never fresh: they are rejected where
+    // relied on (--skip-run), and simply overwritten by a fresh full verification.
+    const receiptKey = loadReceiptKey(opts);
+    const prevSig = prevReceipt ? verifyReceiptSignature(prevReceipt, receiptKey) : null;
+    const prevSigned = prevSig === "ok";
+    checks.receipt.signatureValid = prevSigned;
+    checks.receipt.signature = prevSig;
+    // Fresh = trusted signature + same tree and measured with the same commands (H54); no checkDigest means never fresh.
     const digest = checkDigest(cfg, specText);
-    checks.receipt.fresh = !!(prevReceipt && treeSha && prevReceipt.treeSha === treeSha && prevReceipt.checkDigest && prevReceipt.checkDigest === digest);
+    checks.receipt.fresh = !!(prevSigned && treeSha && prevReceipt.treeSha === treeSha && prevReceipt.checkDigest && prevReceipt.checkDigest === digest);
     checks.receipt.treeSha = prevReceipt ? prevReceipt.treeSha || null : null;
 
     let buildOk = cfg.build ? null : true;
@@ -637,6 +716,22 @@ export async function verifyTask(root, taskId, opts = {}) {
     const runImpl = opts.run || defaultRun;
 
     if (opts.skipRun) {
+        // Fail-closed: an unsigned or tampered receipt proves nothing, whatever its fields claim.
+        if (prevReceipt && !prevSigned) {
+            const tampered = prevSig === "invalid";
+            findings.push({
+                category: tampered ? "invalid_receipt_signature" : (prevSig === "no-key" ? "receipt_signature_unverifiable" : "unsigned_receipt"),
+                severity: tampered ? "critical" : "major",
+                blocker: true,
+                protects: "Receipt must be machine-signed (HMAC) and unmodified",
+                evidence: `${slash(path.relative(root, receiptPath))}: signature=${prevSig}`,
+                description: tampered
+                    ? `Receipt for ${taskId} fails its HMAC signature (modified after signing or signed with another key); run verify without --skip-run`
+                    : prevSig === "no-key"
+                        ? `Cannot verify the signature of the receipt for ${taskId}: the machine receipt key is unavailable; run verify without --skip-run`
+                        : `Receipt for ${taskId} is unsigned (legacy or hand-written receipts are rejected); run verify without --skip-run to produce a signed receipt`
+            });
+        }
         // Fail-closed: a required receipt that is absent is a blocker on its own, not an else-if afterthought.
         if (opts.requireReceipt && !prevReceipt) {
             findings.push({
@@ -682,7 +777,8 @@ export async function verifyTask(root, taskId, opts = {}) {
         if (prevReceipt && checks.receipt.fresh && !selfGraded) {
             if (typeof prevReceipt.buildOk === "boolean") buildOk = prevReceipt.buildOk;
             if (typeof prevReceipt.testOk === "boolean") testOk = prevReceipt.testOk;
-        } else if (selfGraded && checks.receipt.fresh && prevReceipt.buildOk !== false && prevReceipt.testOk !== false) {
+        } else if (selfGraded && prevReceipt.buildOk !== false && prevReceipt.testOk !== false) {
+            // Reported even when the signature also fails: an agent-claimed receipt never proves anything.
             findings.push({
                 category: "self_graded_receipt",
                 severity: "major",
@@ -797,7 +893,32 @@ export async function verifyTask(root, taskId, opts = {}) {
             perspectives: rev.perspectives || null,
             findingsCount: rev.findings.length
         };
+        if (rev.crossFamily) {
+            checks.crossFamily = {
+                ...checks.crossFamily,
+                skipped: false,
+                ok: !rev.crossFamily.violation && !rev.findings.some((f) => f.category === "cross_family_verify"),
+                required: rev.crossFamily.required,
+                coderProvider: rev.crossFamily.coderProvider,
+                coderFamily: rev.crossFamily.coderFamily,
+                verifyProvider: rev.crossFamily.verifyProvider,
+                verifyFamily: rev.crossFamily.verifyFamily,
+                actualFamily: rev.crossFamily.actualFamily || null
+            };
+        }
         findings.push(...rev.findings);
+    }
+
+    // Fail-closed: a run whose receipt cannot be signed produced no trustworthy evidence.
+    if (!receiptKey) {
+        findings.push({
+            category: "receipt_signing_failed",
+            severity: "critical",
+            blocker: true,
+            protects: "Receipt must be signed before it can prove anything",
+            evidence: `receipt key unavailable (expected at ${opts.receiptKey ? "opts.receiptKey" : receiptKeyPath(opts)})`,
+            description: `Cannot sign the receipt for ${taskId}; it will be written unsigned and rejected by later --skip-run checks`
+        });
     }
 
     const hasBlocker = findings.some((f) => f.blocker === true || f.blocker === "yes");
@@ -805,7 +926,7 @@ export async function verifyTask(root, taskId, opts = {}) {
     const ok = verdict === "PASS";
     const timestamp = new Date().toISOString();
 
-    writeJson(receiptPath, {
+    const payload = {
         taskId,
         branch,
         base,
@@ -817,11 +938,15 @@ export async function verifyTask(root, taskId, opts = {}) {
         ok,
         skippedRun: !!opts.skipRun,
         // Who produced buildOk/testOk: this verifier, or (skip-run) whoever wrote the receipt it reused.
-        testsBy: opts.skipRun ? (buildOk === null && testOk === null ? null : (prevReceipt && prevReceipt.testsBy) || "verifier") : "verifier",
+        // An unsigned/tampered previous receipt is never trusted, so its testsBy is not inherited either.
+        testsBy: opts.skipRun ? (buildOk === null && testOk === null ? null : (prevSigned && prevReceipt.testsBy) || "verifier") : "verifier",
         findingsCount: findings.length,
         timestamp
-    });
-    checks.receipt = { present: true, fresh: true, treeSha };
+    };
+    const sig = signReceipt(payload, receiptKey);
+    if (sig) payload.hmac = sig;
+    writeJson(receiptPath, payload);
+    checks.receipt = { present: true, fresh: !!sig, treeSha, signed: !!sig, signatureValid: !!sig };
 
     return { ok, verdict, taskId, branch, base, treeSha, checks, findings };
 }

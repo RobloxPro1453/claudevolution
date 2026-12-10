@@ -91,28 +91,31 @@ async function withEnvAsync(vars, fn) {
 }
 
 // ---------------------------------------------------------------- 1. Multi-platform installer & adopt
-test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigravity) kapsar", async () => {
+test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigravity, OpenCode) kapsar", async () => {
     const fakeHome = tmpDir("setup-home");
     const defaultEnv = { USERPROFILE: fakeHome, HOME: fakeHome };
     const defaultTargets = userSkillTargets(defaultEnv);
-    eq(defaultTargets.map((t) => t.id), ["claude", "codex", "antigravity"]);
+    eq(defaultTargets.map((t) => t.id), ["claude", "codex", "antigravity", "opencode"]);
     ok(defaultTargets[0].file.endsWith(path.join(".claude", "skills", "claudevolution", "SKILL.md")), "claude hedef yolu");
     ok(defaultTargets[1].file.endsWith(path.join(".codex", "skills", "claudevolution", "SKILL.md")), "codex hedef yolu");
     ok(defaultTargets[2].file.endsWith(path.join(".gemini", "antigravity", "skills", "claudevolution", "SKILL.md")), "antigravity hedef yolu");
+    ok(defaultTargets[3].file.endsWith(path.join(".config", "opencode", "skills", "claudevolution", "SKILL.md")), "opencode hedef yolu");
 
     const customClaude = path.join(fakeHome, "custom-claude");
     const customCodex = path.join(fakeHome, "custom-codex");
     const customAgy = path.join(fakeHome, "custom-agy");
+    const customOpencode = path.join(fakeHome, "custom-opencode");
     const customEnv = {
         USERPROFILE: fakeHome,
         HOME: fakeHome,
         CLAUDE_CONFIG_DIR: customClaude,
         CODEX_HOME: customCodex,
         ANTIGRAVITY_HOME: customAgy,
+        OPENCODE_CONFIG_DIR: customOpencode,
     };
 
     const first = setupAll({ env: customEnv });
-    eq(first.length, 3);
+    eq(first.length, 4);
     ok(first.every((r) => r.status === "yeni"), "ilk kurulum tüm hedeflerde yeni olmalı");
     for (const r of first) {
         ok(fs.existsSync(r.file), `dosya oluşmalı: ${r.file}`);
@@ -127,16 +130,16 @@ test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigra
     // Change one file to verify stale skill update detection.
     writeText(first[1].file, "eski\n");
     const third = setupAll({ env: customEnv });
-    eq(third.map((r) => r.status), ["aynı", "güncellendi", "aynı"]);
+    eq(third.map((r) => r.status), ["aynı", "güncellendi", "aynı", "aynı"]);
 
-    // cv init places skills across .claude, .codex, .agent + .agent/workflows/loop.md + projectMode.
+    // cv init places skills across .claude, .codex, .agent, .opencode + .agent/workflows/loop.md + projectMode.
     const greenDir = tmpDir("green-init");
     init(greenDir, { name: "green-proj" });
     const greenCfg = loadConfig(greenDir);
     eq(greenCfg.projectMode, "greenfield");
     eq(validate(greenCfg).errors, []);
 
-    for (const base of [".claude/skills", ".codex/skills", ".agent/skills"]) {
+    for (const base of [".claude/skills", ".codex/skills", ".agent/skills", ".opencode/skills"]) {
         for (const sk of ["durum", "calis", "otonom", "damit", "cv-init"]) {
             ok(fs.existsSync(path.join(greenDir, base, sk, "SKILL.md")), `eksik beceri: ${base}/${sk}`);
         }
@@ -154,6 +157,7 @@ test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigra
         CLAUDE_CONFIG_DIR: path.join(fakeHome, "cli-claude"),
         CODEX_HOME: path.join(fakeHome, "cli-codex"),
         ANTIGRAVITY_HOME: path.join(fakeHome, "cli-agy"),
+        OPENCODE_CONFIG_DIR: path.join(fakeHome, "cli-opencode"),
         CV_NO_NOTIFY: "1",
     }, async () => {
         const origLog = console.log;
@@ -164,6 +168,7 @@ test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigra
             console.log = origLog;
         }
         ok(fs.existsSync(path.join(fakeHome, "cli-agy", "skills", "claudevolution", "SKILL.md")), "initRun agy makine becerisi");
+        ok(fs.existsSync(path.join(fakeHome, "cli-opencode", "skills", "claudevolution", "SKILL.md")), "initRun opencode makine becerisi");
         ok(fs.existsSync(path.join(cliDir, ".agent/workflows/loop.md")), "initRun loop.md");
         ok(readText(path.join(cliDir, ".agent/workflows/loop.md")).includes("cv cycle begin"), "en loop.md içeriği");
     });
@@ -209,6 +214,7 @@ test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigra
         CLAUDE_CONFIG_DIR: path.join(cliHome, ".claude"),
         CODEX_HOME: path.join(cliHome, ".codex"),
         ANTIGRAVITY_HOME: path.join(cliHome, ".gemini/antigravity"),
+        OPENCODE_CONFIG_DIR: path.join(cliHome, ".config/opencode"),
         CV_NO_NOTIFY: "1",
     };
     const devRes = spawnSync(
@@ -227,6 +233,7 @@ test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigra
     ok(cvRes.stdout.includes("zaten en güncel sürüm kurulu"), "aynı sürümde güncel mesajı vermeli");
     ok(fs.existsSync(path.join(cliHome, ".codex/skills/claudevolution/SKILL.md")), "claudevrim codex skill");
     ok(fs.existsSync(path.join(cliHome, ".gemini/antigravity/skills/claudevolution/SKILL.md")), "claudevrim agy skill");
+    ok(fs.existsSync(path.join(cliHome, ".config/opencode/skills/claudevolution/SKILL.md")), "claudevrim opencode skill");
 
     // Version upgrade check: 1.0.20 (outdated gelistirici clone) -> local bare repo package upgrade + idempotent 2nd run.
     const upgRoot = tmpDir("cv-upgrade-check");
@@ -247,7 +254,7 @@ test("office: setupAll, init ve adopt tüm platformları (Claude, Codex, Antigra
     const [maj, min, pat] = curVer.split(".").map((n) => parseInt(n, 10) || 0);
     const upgradedVer = `${maj}.${min}.${pat + 1}`;
     writeJson(path.join(seedWork, "package.json"), { ...currentPkg, version: upgradedVer });
-    for (const rel of ["bin/cv.js", "core/lib/config.js", "core/lib/util.js", "core/lib/process.js", "core/lib/secrets.js", "core/cli/setup.js", "templates/user/claudevolution/SKILL.md", "templates/project/.evrim/config.json"]) {
+    for (const rel of ["bin/cv.js", "core/lib/config.js", "core/lib/util.js", "core/lib/process.js", "core/lib/secrets.js", "core/cli/setup.js", "core/cli/_usage.js", "templates/user/claudevolution/SKILL.md", "templates/project/.evrim/config.json"]) {
         writeText(path.join(seedWork, rel), readText(path.join(PKG_ROOT, rel)));
     }
     git(["add", "-A"], seedWork);
@@ -720,4 +727,53 @@ test("office: checkFinalForm(), KARAR: BITTI kapısı ve güvenli notifyOwner() 
     ok(tplAgents.includes("/goal") && tplAgents.includes("/schedule") && tplAgents.includes("/loop başla"), "AGENTS şablonu tum platformlari kapsar");
     const agyWf = readText(path.join(cfgReady.root, ".agent/workflows/loop.md"));
     ok(agyWf.includes("schedule") && agyWf.includes("manage_task") && agyWf.includes("[quota]"), ".agent/workflows/loop.md Antigravity araclari");
+});
+
+// ---------------------------------------------------------------- 7. E1: OpenCode native hedefleri (v2 Dalga E)
+test("office: E1 OpenCode native — setup global hedefi + init/update .opencode/skills (idempotent, .claude uyumlulugu korunur)", async () => {
+    // Global skill root: OPENCODE_CONFIG_DIR > $XDG_CONFIG_HOME/opencode > ~/.config/opencode.
+    const fakeHome = tmpDir("e1-home");
+    const byId = (env) => Object.fromEntries(userSkillTargets(env).map((t) => [t.id, t.file]));
+    eq(byId({ USERPROFILE: fakeHome, HOME: fakeHome }).opencode,
+        path.join(fakeHome, ".config", "opencode", "skills", "claudevolution", "SKILL.md"), "varsayilan ~/.config/opencode/skills");
+    eq(byId({ USERPROFILE: fakeHome, HOME: fakeHome, XDG_CONFIG_HOME: path.join(fakeHome, "xdg") }).opencode,
+        path.join(fakeHome, "xdg", "opencode", "skills", "claudevolution", "SKILL.md"), "XDG_CONFIG_HOME kazanir");
+    eq(byId({ USERPROFILE: fakeHome, HOME: fakeHome, XDG_CONFIG_HOME: path.join(fakeHome, "xdg"), OPENCODE_CONFIG_DIR: path.join(fakeHome, "ocfg") }).opencode,
+        path.join(fakeHome, "ocfg", "skills", "claudevolution", "SKILL.md"), "OPENCODE_CONFIG_DIR XDG'i ezer");
+
+    // setupAll: opencode hedefi de yazilir ve ikinci kosuda idempotent.
+    const env = { USERPROFILE: fakeHome, HOME: fakeHome, OPENCODE_CONFIG_DIR: path.join(fakeHome, "ocfg") };
+    const first = setupAll({ env });
+    eq(first.map((r) => r.id), ["claude", "codex", "antigravity", "opencode"]);
+    ok(first.every((r) => r.status === "yeni"), "ilk setupAll: tum hedefler yeni");
+    ok(fs.existsSync(first[3].file), `opencode makine becerisi yazilmali: ${first[3].file}`);
+    const second = setupAll({ env });
+    ok(second.every((r) => r.status === "aynı"), "ikinci setupAll idempotent olmali");
+
+    // init: proje becerileri .opencode/skills'e native yazilir; .claude/skills uyumluluk kopyasi aynen kalir.
+    const dir = tmpDir("e1-init");
+    init(dir, { name: "e1-proj" });
+    for (const base of [".opencode/skills", ".claude/skills"]) {
+        ok(fs.existsSync(path.join(dir, base, "durum", "SKILL.md")), `init yazmali: ${base}/durum`);
+        ok(fs.existsSync(path.join(dir, base, "cv-init", "SKILL.md")), `init yazmali: ${base}/cv-init`);
+    }
+    eq(readText(path.join(dir, ".opencode/skills/durum/SKILL.md")),
+        readText(path.join(dir, ".claude/skills/durum/SKILL.md")), "native ve uyumluluk kopyasi ayni damgali icerik");
+    const again = init(dir, { name: "e1-proj" });
+    ok(!again.created.some((r) => r.startsWith(".opencode/skills/")), "ikinci init .opencode/skills'e yeni dosya yazmamali (idempotent)");
+    ok(again.same.some((r) => r === ".opencode/skills/durum/SKILL.md"), "ikinci init .opencode becerisini ayni saymali");
+
+    // update (migrate): silinen .opencode becerisi planlanir, uygulanir, ikinci planda kalmaz; sahibin kendi becerisi korunur.
+    const mig = await import("../core/cli/migrate.js");
+    ok(mig.SKILL_DIRS.includes(".opencode/skills") && mig.SKILL_DIRS.includes(".claude/skills"), "SKILL_DIRS native + uyumluluk");
+    writeText(path.join(dir, ".opencode/skills/benim-aracim/SKILL.md"), "# sahibin becerisi\n");
+    fs.rmSync(path.join(dir, ".opencode/skills/durum"), { recursive: true, force: true });
+    const plan = mig.planUpdate(dir);
+    ok(plan.items.some((i) => i.rel === ".opencode/skills/durum/SKILL.md" && i.kind === "yeni"), "update plani silinen .opencode becerisini yeni olarak planlamali");
+    ok(plan.kept.some((k) => k.includes(".opencode/skills/benim-aracim/")), "sahibin .opencode becerisi kept listesinde");
+    mig.migrate(dir, plan);
+    ok(fs.existsSync(path.join(dir, ".opencode/skills/durum/SKILL.md")), "update .opencode becerisini geri yazmali");
+    eq(readText(path.join(dir, ".opencode/skills/benim-aracim/SKILL.md")), "# sahibin becerisi\n", "sahibin becerisine dokunulmamali");
+    const plan2 = mig.planUpdate(dir);
+    ok(!plan2.items.some((i) => i.rel.startsWith(".opencode/skills/")), "ikinci update planinda .opencode kalem olmamali (idempotent)");
 });

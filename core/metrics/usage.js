@@ -19,18 +19,13 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { Buffer } from "node:buffer";
-import { home } from "../lib/util.js";
+import { home, walkFiles } from "../lib/util.js";
 
 const dayOf = (iso) => String(iso || "").slice(0, 10);
 const empty = () => ({ input: 0, cached: 0, output: 0, reasoning: 0, calls: 0 });
 const addTo = (acc, u) => { for (const k of ["input", "cached", "output", "reasoning"]) acc[k] += u[k] || 0; acc.calls++; };
 
-function walk(dir, out = []) {
-    let es = [];
-    try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return out; }
-    for (const e of es) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p, out); else out.push(p); }
-    return out;
-}
+const walk = (dir) => walkFiles(dir, { absolute: true, tolerant: true });
 
 // One Codex rollout: [{ day, input, cached, output, reasoning }].
 export function codexEvents(text) {

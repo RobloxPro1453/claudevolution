@@ -57,7 +57,7 @@ test("adopt: her parça bir yere eşlenir; config alanları taşınır", () => {
     ok(p.rows.some((r) => r.src.startsWith("docs/tasks/DS-*.md (1 tarif, 1 rapor)")), "tarifler sayılır");
     const c = p.cfg;
     eq([c.project, c.baseBranch, c.tasks.prefix, c.tasks.pattern, c.metrics.table], ["Eski", "develop", "DS", "^DS-\\d+\\.md$", "docs/workflow/METRICS.md"]);
-    eq(c.forbiddenWrite, ["^vendor/", "^\\.evrim/", "^\\.claude/"]);
+    eq(c.forbiddenWrite, ["^vendor/", "^\\.evrim/", "^\\.claude/", "^\\.opencode/"]);
     eq(c.delegate.commitTrailer, "Co-Authored-By: DeepSeek <noreply@deepseek.com>");
     eq(c.delegate.worktreeRoot, "~/eski-calisma/{project}");
     eq(c.metrics.claudeProjectDir, null, "makineye özgü yol alınmaz");

@@ -1,6 +1,6 @@
 # Guide for AI agents
 
-{{project}}: <one sentence: what this project is, who it is for>. Read [docs/VISION.md](docs/VISION.md) before you start. The owner may not be technical: explain plainly.
+{{project}}: <one sentence: what this project is, who it is for>. Read [{{docsVision}}]({{docsVision}}) before you start. The owner may not be technical: explain plainly.
 
 ## First thing in a session
 
@@ -21,15 +21,15 @@ This project runs on **claudevolution** (works with `Claude`, `Codex`, `Antigrav
 
 | Question | Document |
 |---|---|
-| What is wanted, which decisions were made? | `docs/VISION.md` |
-| How does the system work? | `docs/ARCHITECTURE.md` |
-| Build, test, adding a feature? | `docs/DEVELOPMENT.md` |
-| Knowledge learned by trying, pitfalls? | `docs/KNOWLEDGE.md` |
-| What was done last? | `docs/PROGRESS.md` (top entry only) |
-| What is next? | `docs/ROADMAP.md` (open items only) |
-| Known bugs, things to try by hand? | `docs/CHECKUP.md` |
-| Working on your own continuously? | `docs/WORKER.md`; unattended loop: the `otonom` skill |
-| How do I hand code work to the cheap model? | the `calis` skill; agent rules and specs in `docs/tasks/` |
+| What is wanted, which decisions were made? | `{{docsVision}}` |
+| How does the system work? | `{{docsArchitecture}}` |
+| Build, test, adding a feature? | `{{docsDevelopment}}` |
+| Knowledge learned by trying, pitfalls? | `{{docsKnowledge}}` |
+| What was done last? | `{{docsProgress}}` (top entry only) |
+| What is next? | `{{docsRoadmap}}` (open items only) |
+| Known bugs, things to try by hand? | `{{docsCheckup}}` |
+| Working on your own continuously? | `{{docsWorker}}`; unattended loop: the `otonom` skill |
+| How do I hand code work to the cheap model? | the `calis` skill; agent rules and specs in `{{tasksDir}}/` |
 | The unattended loop's memory, decrees, the owner's notes? | `.evrim/otonom/` (DERSLER, GUNLUK, HATALAR, KARARNAMELER, OZET, SORULAR, NOTLAR) |
 
 Do not read documents end to end: follow the "only" notes in the table, `grep` for the rest.
@@ -58,15 +58,15 @@ Do not read documents end to end: follow the "only" notes in the table, `grep` f
 
 ## Division of labour
 
-Claude thinks, plans, reviews and documents; the coding labour goes to the cheap model (`calis` skill: 8-30 short specs per round, parallel lanes, review, merge). **Stays with Claude:** flows with data-loss risk, work whose shape is not yet clear, small fixes whose spec would be longer than the code, <project-specific critical areas>. If you are the cheap model, your rules are `docs/tasks/README.md`.
+Claude thinks, plans, reviews and documents; the coding labour goes to the cheap model (`calis` skill: 8-30 short specs per round, parallel lanes, review, merge). **Stays with Claude:** flows with data-loss risk, work whose shape is not yet clear, small fixes whose spec would be longer than the code, <project-specific critical areas>. If you are the cheap model, your rules are `{{tasksRules}}`.
 
 ## Moving the project forward
 
-The owner does not want to describe every step; the goal is in `docs/VISION.md`, you decide.
+The owner does not want to describe every step; the goal is in `{{docsVision}}`, you decide.
 
-- If you were given a specific task, do that first. On a general word ("work", "continue") follow `docs/WORKER.md`.
+- If you were given a specific task, do that first. On a general word ("work", "continue") follow `{{docsWorker}}`.
 - Work is committed to the `{{baseBranch}}` branch. No remote is added, nothing is pushed (unless the owner asks).
-- Fix small bugs you pass by; if big, write it in `docs/CHECKUP.md` and continue your task.
+- Fix small bugs you pass by; if big, write it in `{{docsCheckup}}` and continue your task.
 - The roadmap order may change on evidence; write why.
 
 ## Project memory
@@ -76,12 +76,12 @@ Goal: every agent continues where the previous one stopped. Not every change goe
 | Event | Where to write |
 |---|---|
 | Small fix (typo, colour, one line) | Commit message only |
-| A feature or bug fix the user will notice | `CHANGELOG.md`; tick the roadmap item if done |
-| Meaningful work finished in a session | One entry at the top of `docs/PROGRESS.md` (≤5 lines) |
-| A pitfall the code does not show, a path tried and dropped | `docs/KNOWLEDGE.md` |
-| A bug reported but not fixed, or something to try by hand | `docs/CHECKUP.md` |
-| Architecture, folders or flow changed | `docs/ARCHITECTURE.md` or `docs/DEVELOPMENT.md` |
-| The goal or an owner decision changed | `docs/VISION.md` (only on the owner's word) |
+| A feature or bug fix the user will notice | `{{docsChangelog}}`; tick the roadmap item if done |
+| Meaningful work finished in a session | One entry at the top of `{{docsProgress}}` (≤5 lines) |
+| A pitfall the code does not show, a path tried and dropped | `{{docsKnowledge}}` |
+| A bug reported but not fixed, or something to try by hand | `{{docsCheckup}}` |
+| Architecture, folders or flow changed | `{{docsArchitecture}}` or `{{docsDevelopment}}` |
+| The goal or an owner decision changed | `{{docsVision}}` (only on the owner's word) |
 | Something that repeats or proved expensive | `cv lesson "<lesson>"` (local) or `cv lesson "<generalised lesson>" --evrensel` (package); see § claudevolution |
 
 **Document diet:** in a round only CHANGELOG lines, ROADMAP ticks and one short PROGRESS entry are written. KNOWLEDGE and CHECKUP only for really new findings, a few lines. No new plan or report document is opened. Fix old or wrong information the moment you see it; never write the unverified as verified.

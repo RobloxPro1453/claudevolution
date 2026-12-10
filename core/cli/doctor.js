@@ -2,10 +2,11 @@
 // Checks what unattended work needs. Changes nothing; reports, and tells the owner in plain words what to do.
 // --run also runs the build and test commands (bounded by buildMinutes / testMinutes).
 import { choose as chooseWorker } from "../delegate/choose.js";
+import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { exists, git, isWindows, readText, run as sh } from "../lib/util.js";
-import { CONFIG_REL, VERSION, findRoot, loadConfig, validate, autonomyDir } from "../lib/config.js";
+import { CONFIG_REL, PKG_ROOT, VERSION, findRoot, loadConfig, validate, autonomyDir } from "../lib/config.js";
 import { planSettings } from "../lib/hooks.js";
 
 // powercfg output is localized; only GUIDs and hex values are stable. In a setting's block the last two
@@ -24,6 +25,56 @@ const GUID = { sleep: "29f6c1db-86da-48c5-9fdb-f2b67b1f44da", hibernate: "9d7815
 function onPath(program) {
     if (/[\\/]/.test(program)) return exists(program);
     return sh(isWindows ? "where" : "which", [program], { timeoutMs: 15000 }).ok;
+}
+
+// Exit-code contract (public, stable): a finding row is ✓ ok, ! info/warning or ✗ critical.
+//   0 = no ✗ row (✓/! rows may still be listed) · 1 = at least one ✗ row.
+// --install-deps is the one documented exception (it installs, it does not only report):
+//   3 = plan shown, items still missing awaiting --yes · 1 = an install failed · 0 = nothing missing / all installed.
+// Callers that only display the report (cv init's trailing doctor run) ignore the code and keep behaving as before.
+export function doctorExitCode(rows) {
+    return (rows || []).some(([m]) => m === "✗") ? 1 : 0;
+}
+
+// --- D9: project-embedded package copy -------------------------------------
+// A project may carry a copy of this package inside itself (README: the default
+// layout keeps the core copy under "<proje>/claudevolution/"; the user skill
+// recognises any subfolder holding bin/cv.js as a package copy the owner dropped
+// in). Such a copy goes stale quietly: its bin/cv.js keeps running old commands
+// while the installed package has moved on. Detection stays narrow, to avoid
+// false alarms on unrelated folders:
+//   - "<root>/claudevolution" with bin/cv.js (the documented place), or
+//   - any other DIRECT child folder with bin/cv.js whose package.json names
+//     itself "claudevolution".
+// The running package itself (PKG_ROOT) is never reported; no copy -> no row.
+// Read-only: the copy's package.json is parsed in place (readJson would also
+// write a .corrupt backup, and doctor changes nothing).
+export function embeddedCopies(root) {
+    const out = [], seen = new Set();
+    const norm = (p) => { const r = path.resolve(p); return isWindows ? r.toLowerCase() : r; };
+    const readPkg = (dir) => {
+        try { const p = JSON.parse(readText(path.join(dir, "package.json"), "")); return p && typeof p === "object" ? p : {}; }
+        catch (_) { return {}; }
+    };
+    const add = (dir) => {
+        const key = norm(dir);
+        if (seen.has(key) || key === norm(PKG_ROOT)) return;
+        seen.add(key);
+        const pkg = readPkg(dir);
+        const version = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim().replace(/^v/i, "") : null;
+        out.push({ rel: path.relative(root, dir).split(path.sep).join("/"), dir: path.resolve(dir), version });
+    };
+    const documented = path.join(root, "claudevolution");
+    if (exists(path.join(documented, "bin", "cv.js"))) add(documented);
+    let entries = [];
+    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch (_) { /* unreadable root: no copies */ }
+    for (const e of entries) {
+        if (!e.isDirectory()) continue;
+        const dir = path.join(root, e.name);
+        if (!exists(path.join(dir, "bin", "cv.js"))) continue;
+        if (readPkg(dir).name === "claudevolution") add(dir);
+    }
+    return out.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
 export function check(root, { runCommands = false } = {}) {
@@ -63,6 +114,17 @@ export function check(root, { runCommands = false } = {}) {
         else if (ver !== VERSION) info(`proje sürümü ${ver}, paket ${VERSION}`, "`cv update` ile farkı görün.");
         else ok(`sürüm ${ver}`);
         if (/<[^>\n]{3,}>/.test(readText(path.join(root, cfg.docs.vision), "").replace(/<!--[\s\S]*?-->/g, ""))) info("VISION henüz doldurulmamış (şablon yer tutucuları duruyor)", "Claude'a \"vizyonu dolduralım\" yazın (cv-init becerisi).");
+    }
+
+    // --- D9: stale embedded package copy ("!" warning by design: the running
+    // package is fine, only the copy inside the project is behind — like the
+    // project-version mismatch above — so this never turns doctor red).
+    {
+        const copies = embeddedCopies(root);
+        const stale = copies.filter((c) => c.version !== VERSION);
+        for (const c of stale) info(`bayat paket kopyası: ${c.rel}/ sürümü ${c.version ?? "okunamadı"}, çalışan paket ${VERSION}`, `${c.rel}/ altındaki paket kopyası eski: onu silin ya da güncel paketle değiştirin; kopyanın bin/cv.js'i eski komutları çalıştırır. Güncellemesi için: claudevrim guncelle (makine paketi ~/.claudevrim/paket).`);
+        if (copies.length && !stale.length) ok(`paket kopyası güncel: ${copies.map((c) => `${c.rel}/`).join(", ")} (${VERSION})`);
+        // no embedded copy: stay silent (the machine package is the normal layout)
     }
 
     // --- git
@@ -118,7 +180,7 @@ export function check(root, { runCommands = false } = {}) {
 
     // --- cannot be checked from here
     todo.push("Claude uygulaması açık kalmalı ve izin modu \"Otomatik\" olmalı (izin penceresi döngüyü kilitler). İlk 10 dakika başında durun.");
-    return { rows, todo, cfg };
+    return { rows, todo, cfg, exitCode: doctorExitCode(rows) };
 }
 
 export async function run(args) {
@@ -142,5 +204,5 @@ export async function run(args) {
     console.log("\nYapmanız gerekenler:");
     r.todo.forEach((t, i) => console.log(`  ${i + 1}. ${t}`));
     console.log("\n(cv doctor hiçbir ayarı değiştirmez; yalnız bakar.)");
-    return r.rows.some(([m, t]) => m === "✗" && t.startsWith("config")) ? 1 : 0;
+    return doctorExitCode(r.rows);
 }

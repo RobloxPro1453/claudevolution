@@ -9,14 +9,16 @@
 // is set (a "rebuild this" job); in a greenfield app it is a note.
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { spawn, spawnSync } from "node:child_process";
 import { exists, git, isWindows, readJson, readText, slash, writeJson } from "../lib/util.js";
-import { decodePng } from "./png.js";
+import { decodePng, parseIco, pngToIco, pngsToIco } from "./png.js";
 import { closestReference, diffShare, isBlank } from "./image.js";
 import { programFor } from "./program.js";
-import { importedDlls, strayDlls } from "./pe.js";
+import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
 import { SCREENSHOT_CONTRACT, SELF_TEST_CONTRACT, verdict } from "./selftest.js";
 
@@ -96,6 +98,9 @@ export function fingerprint(cfg, program) {
     }
     if (program) { try { const s = fs.statSync(program.program); h.update(`${program.program}:${s.size}:${s.mtimeMs}`); } catch (_) { h.update("no-program"); } }
     h.update(JSON.stringify({ check: cfg.check || {}, build: cfg.build, test: cfg.test }));
+    // Web rounds also look at finalForm (verifyCmd/deliverable), which the line above never hashed; hashing
+    // it only for kind:"web" keeps every other kind's fingerprint byte-identical.
+    if (cfg.check && cfg.check.kind === "web") h.update("\0web:" + JSON.stringify({ verifyCmd: (cfg.finalForm || {}).verifyCmd ?? null, deliverable: (cfg.finalForm || {}).deliverable ?? null }));
     return h.digest("hex");
 }
 
@@ -178,27 +183,76 @@ async function runsCheck(cfg, prog, deps) {
 
 // "One .exe, no install": the import table may not need a DLL Windows does not ship. A stray DLL lying next
 // to the .exe still starts but is not one file; one that is missing means the build needs the static C runtime.
-function singleExeCheck(prog) {
+// Exception: a Tauri .exe imports the WebView2 loader (COMPANION_DLLS in pe.js), which is not a runtime
+// problem — it must simply sit next to the .exe or be bundled into its installer, so its absence beside the
+// .exe fails with that reason, never with static-C-runtime advice.
+export function singleExeCheck(prog) {
     let names = null;
     try { names = importedDlls(fs.readFileSync(prog.program)); } catch (_) { /* unreadable: noted below */ }
     if (!names) return result("single-exe", true, "The .exe's import table could not be read, so its DLLs are unknown.");
     const stray = strayDlls(names);
+    const companion = companionDlls(names);
     const dir = path.dirname(prog.program);
     const here = stray.filter((d) => exists(path.join(dir, d)));
     const missing = stray.filter((d) => !here.includes(d));
+    const missingCompanion = missing.filter((d) => companion.includes(d));
+    const missingOther = missing.filter((d) => !companion.includes(d));
     if (!stray.length) return result("single-exe", true, `One .exe: it imports only DLLs Windows ships (${names.length} names read).`);
-    if (!missing.length) return result("single-exe", true, `Not one file, but it starts: ${stray.join(", ")} sit next to the .exe and must be installed with it.`);
-    return result("single-exe", false, `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`);
+    if (!missing.length) return result("single-exe", true, `Not one file, but it starts: ${stray.join(", ")} ${stray.length === 1 && companion.includes(stray[0]) ? "sits" : "sit"} next to the .exe and must be installed with it.`);
+    if (missingCompanion.length && !missingOther.length) return result("single-exe", false, `The .exe needs ${missingCompanion.join(", ")}, which must sit next to the .exe (or be bundled into its installer), so a bare copy will not start on another machine. Ship WebView2Loader.dll beside the .exe and copy both together.`);
+    let note = `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`;
+    if (missingCompanion.length) note += ` (Except ${missingCompanion.join(", ")}: that is not a C-runtime problem — ship it beside the .exe or bundle it.)`;
+    return result("single-exe", false, note);
+}
+
+// PNG -> ICO gate (H27; the packer itself is pngToIco/pngsToIco in png.js). Only when check.icon names
+// the app's icon PNG(s): a path, a list of paths (one multi-size .ico), true for icon.png at the root, or
+// { from, to }. The .ico lands next to the first PNG (or at `to`), is parsed back here, and a missing or
+// broken PNG fails the round with the reason. Unconfigured projects get no icon result at all.
+export function iconCheck(cfg) {
+    const spec = cfg.check && cfg.check.icon;
+    let sources = null, outRel = null;
+    if (spec === true) sources = ["icon.png"];
+    else if (typeof spec === "string") sources = [spec];
+    else if (Array.isArray(spec)) sources = spec;
+    else if (spec && typeof spec === "object") {
+        sources = spec.from ?? spec.pngs ?? spec.png;
+        if (typeof sources === "string") sources = [sources];
+        outRel = spec.to || spec.out || null;
+    }
+    if (!Array.isArray(sources) || !sources.length || sources.some((s) => typeof s !== "string" || !s.trim()))
+        return result("icon", false, "check.icon: name the icon PNG path(s), or true for icon.png at the project root (a list packs one multi-size .ico).", { claims: [claim("Icon PNG packs into a valid .ico", false, "no icon PNG configured")] });
+    const inside = (rel) => { const abs = path.resolve(cfg.root, rel), r = path.relative(cfg.root, abs); return r && r !== ".." && !r.startsWith(".." + path.sep) && !path.isAbsolute(r) ? abs : null; };
+    const bufs = [];
+    for (const rel of sources) {
+        const abs = inside(rel);
+        if (!abs) return result("icon", false, `Icon PNG ${rel} is outside the project.`, { claims: [claim("Icon PNG packs into a valid .ico", false, `${rel}: outside the project`)] });
+        try { bufs.push(fs.readFileSync(abs)); } catch (_) { return result("icon", false, `The icon PNG ${rel} could not be read (missing?).`, { claims: [claim("Icon PNG packs into a valid .ico", false, `${rel} not readable`)] }); }
+    }
+    let ico;
+    try { ico = bufs.length === 1 ? pngToIco(bufs[0]) : pngsToIco(bufs); }
+    catch (e) { return result("icon", false, `PNG->ICO failed for ${sources.join(", ")}: ${e.message}`, { claims: [claim("Icon PNG packs into a valid .ico (PNG-compressed)", false, e.message)] }); }
+    let parsed;
+    try { parsed = parseIco(ico); }
+    catch (e) { return result("icon", false, `The packed .ico did not parse back: ${e.message}`, { claims: [claim("ICO parses back with the same PNG(s) inside", false, e.message)] }); }
+    const destRel0 = outRel || sources[0].replace(/\.png$/i, ".ico");
+    const destRel = /\.ico$/i.test(destRel0) ? destRel0 : destRel0 + ".ico";
+    const dest = inside(destRel);
+    if (!dest) return result("icon", false, `The .ico path ${destRel} is outside the project.`, { claims: [claim("Icon PNG packs into a valid .ico", false, `${destRel}: outside the project`)] });
+    try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, ico); }
+    catch (e) { return result("icon", false, `The .ico ${destRel} could not be written: ${e.message}`, { claims: [claim("Icon PNG packs into a valid .ico", false, e.message)] }); }
+    return result("icon", true, `Packed ${sources.join(", ")} into ${slash(destRel)} (${parsed.entries.length} size(s): ${parsed.entries.map((x) => x.width).join(", ")}; PNG-compressed entries).`, { artifacts: [slash(destRel)], claims: [claim("Icon PNG packs into a valid .ico (PNG-compressed)", true), claim("ICO parses back with the same PNG(s) inside", true)] });
 }
 
 // Layer boundary (clean-architecture skill): Engine -> Tools/Storage -> thin UI. Engine files may not use a
 // window library or the disk; UI files may not touch the disk. Read from the Rust source only (comments and
-// strings are skipped roughly: lines starting with //). Applies when src/engine.rs or src/engine/ exists.
+// strings are skipped roughly: lines starting with //). Applies when an engine.rs or engine/ exists under a
+// Rust source root: src/ for a plain Cargo (egui) app, src-tauri/src/ for a Tauri app (both are scanned
+// when a project carries Rust sources in each).
 export function layersCheck(root) {
-    const src = path.join(root, "src");
     const files = (dir, rel) => { const out = []; let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return out; } for (const e of es) { const r = `${rel}/${e.name}`; if (e.isDirectory()) out.push(...files(path.join(dir, e.name), r)); else if (e.name.endsWith(".rs")) out.push(r); } return out; };
-    const all = files(src, "src");
-    const engine = all.filter((f) => /^src\/engine(\.rs|\/)/.test(f)), ui = all.filter((f) => /^src\/ui(\.rs|\/)/.test(f));
+    const all = [...files(path.join(root, "src"), "src"), ...files(path.join(root, "src-tauri", "src"), "src-tauri/src")];
+    const engine = all.filter((f) => /^(?:src|src-tauri\/src)\/engine(\.rs|\/)/.test(f)), ui = all.filter((f) => /^(?:src|src-tauri\/src)\/ui(\.rs|\/)/.test(f));
     if (!engine.length) return null;
     const claims = [];
     const scan = (list, re, what) => {
@@ -222,6 +276,134 @@ export function contrastRatio(a, b) {
     };
     const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100;
+}
+
+// --- kind:"web" gate (MOTOR v2 P3/D3): the product server's life cycle, not a discovery tool (no CDP/study) ---
+// Contract (existing config fields only; nothing new to validate):
+//   check.program          long-running server [program, ...args], optional. It is started on a free
+//                          127.0.0.1 port handed over as PORT/CV_CHECK_PORT (CV_CHECK_URL carries the URL),
+//                          waited on until it answers HTTP, and killed with its whole tree in `finally`
+//                          (timeout, early exit and a throwing verify included) so no port/process leaks.
+//   finalForm.verifyCmd    [program, ...args] or "program args..." (the BITTI gate's split, office.js),
+//                          run while the server is up, bounded by check.runSeconds, tree-killed on timeout.
+//   neither verifyCmd      the project's own tests/health.js (template): it serves finalForm.deliverable
+//                          (or dist/index.html) on 127.0.0.1:0 itself and closes that server before exiting;
+//                          runProgram's timeout tree-kill is the backstop if it ever hung.
+// A web round with no server command and no verify command fails outright; a bare "it answered" passes
+// only when a server was started and answered but no verify command exists. Claims come from the verify
+// output when it prints health JSON ({ ok, checks: [{ name, ok, detail }] }), else from its exit code.
+function webVerifyParts(cmd) {
+    if (Array.isArray(cmd) && cmd.length > 0 && cmd.every((s) => typeof s === "string" && s)) return [...cmd];
+    if (typeof cmd === "string" && cmd.trim()) {
+        const tokens = (cmd.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((t) => ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")) ? t.slice(1, -1) : t));
+        if (tokens.length) return tokens;
+    }
+    return null;
+}
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function freePort() {
+    return new Promise((resolve, reject) => {
+        const srv = net.createServer();
+        srv.once("error", reject);
+        srv.listen(0, "127.0.0.1", () => { const port = srv.address().port; srv.close(() => resolve(port)); });
+    });
+}
+
+// Any HTTP answer (even 404) means the server is listening; the verify command judges the content.
+function webAnswers(url) {
+    return new Promise((resolve) => {
+        const req = http.get(url, { agent: false }, (res) => { res.resume(); res.on("end", () => resolve(true)); res.on("error", () => resolve(true)); });
+        req.setTimeout(400, () => req.destroy());
+        req.on("error", () => resolve(false));
+    });
+}
+
+function startWebServer(cfg, prog, port, deps) {
+    const windows = process.platform === "win32";
+    const [p, ...argv] = windows ? launchTarget(prog.program, prog.args) : [prog.program, ...prog.args];
+    let text = "", child = null;
+    const spawnImpl = deps.spawn || spawn;
+    try {
+        child = spawnImpl(p, argv, { cwd: cfg.root, windowsHide: true, env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), CV_CHECK_PORT: String(port) }, detached: !windows });
+    } catch (e) {
+        return { child: null, done: true, code: 127, error: e, text: () => String((e && e.message) || e), exited: Promise.resolve({ code: 127 }) };
+    }
+    let settle;
+    const exited = new Promise((resolve) => { settle = resolve; });
+    const server = { child, done: false, code: null, error: null, text: () => text, exited };
+    const append = (d) => { text = (text + String(d)).slice(-MAX_OUTPUT_CHARS); };
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    const finish = (code, e) => { if (!server.done) { server.done = true; server.code = code; if (e) server.error = e; settle({ code }); } };
+    child.on("error", (e) => finish(127, e));
+    child.on("close", (code) => finish(code === null ? 1 : code));
+    return server;
+}
+
+async function stopWebServer(server) {
+    if (!server || !server.child || server.done) return;
+    killProcessTree(server.child);
+    let timer;
+    const grace = new Promise((resolve) => { timer = setTimeout(resolve, 3000); if (timer.unref) timer.unref(); });
+    await Promise.race([server.exited, grace]);
+    clearTimeout(timer);
+}
+
+async function waitForWebServer(url, seconds, server) {
+    const deadline = Date.now() + seconds * 1000;
+    while (Date.now() < deadline) {
+        if (server.done) return false;
+        if (await webAnswers(url)) return true;
+        await sleepMs(100);
+    }
+    return !server.done && (await webAnswers(url));
+}
+
+async function webCheck(cfg, prog, dir, deps) {
+    const run = deps.runProgram || runProgram, seconds = (cfg.check && cfg.check.runSeconds) || RUN_SECONDS;
+    const serverCmd = prog && prog.why === "check.program" ? prog : null;
+    let verify = webVerifyParts(cfg.finalForm && cfg.finalForm.verifyCmd), verifyWhy = "finalForm.verifyCmd";
+    if (!verify) {
+        const health = path.join(cfg.root, "tests", "health.js");
+        if (exists(health)) {
+            verify = process.versions.deno ? [process.execPath, "run", "-A", health] : [process.execPath, health];
+            verifyWhy = "tests/health.js";
+        }
+    }
+    if (!serverCmd && !verify) return result("web", false, "Web check has nothing to run: set check.program (the server command) or finalForm.verifyCmd / a project tests/health.js. Nothing was started, so nothing passes.");
+    let server = null, url = null;
+    try {
+        if (serverCmd) {
+            const port = await freePort();
+            url = `http://127.0.0.1:${port}/`;
+            server = startWebServer(cfg, serverCmd, port, deps);
+            if (!server.child) return result("web", false, `The web server could not be started: ${server.text()}`, { claims: [claim("server starts", false, server.text())] });
+            if (!(await waitForWebServer(url, seconds, server))) {
+                const tail = server.text().trim().split(/\r?\n/).slice(-3).join(" | ");
+                const why = server.done ? `it exited (code ${server.code}) first` : `it did not answer within ${seconds}s`;
+                return result("web", false, `The web server did not come up on ${url}: ${why}.${tail ? ` Output: ${tail}` : ""}`, { claims: [claim("server answers HTTP", false, why)] });
+            }
+        }
+        if (!verify) return result("web", true, `The web server answers on ${url} (no verify command was set).`, { claims: [claim("server answers HTTP", true)] });
+        const env = { ...process.env, ...(url ? { CV_CHECK_URL: url } : {}) };
+        const r = await run(verify[0], verify.slice(1), { cwd: cfg.root, seconds, env });
+        const artifacts = [];
+        try { const f = path.join(dir, "web-verify.txt"); fs.writeFileSync(f, r.text); artifacts.push(slash(path.relative(cfg.root, f))); } catch (_) { /* evidence is a nicety, never the gate */ }
+        let passed = r.code === 0 && !r.timedOut, claims = null;
+        const open = r.text.indexOf("{"), close = r.text.lastIndexOf("}");
+        let parsed = null;
+        try { parsed = open >= 0 && close > open ? JSON.parse(r.text.slice(open, close + 1)) : null; } catch (_) { /* not health JSON: the exit code below decides */ }
+        if (parsed && Array.isArray(parsed.checks) && parsed.checks.length) {
+            claims = parsed.checks.map((ch) => claim(String(ch.name || "check"), !!ch.ok, String((ch && ch.detail) ?? "")));
+            if (parsed.ok === false) passed = false;
+        }
+        if (!claims) claims = [claim(`${verifyWhy} exits 0`, passed, r.timedOut ? `time limit ${seconds}s` : `exit ${r.code}`)];
+        return result("web", passed, `Web verify (${verifyWhy}) ${passed ? "passed" : "failed"} (exit ${r.code}${r.timedOut ? ", time limit" : ""})${url ? ` against ${url}` : ""}.`, { claims, artifacts });
+    } finally {
+        await stopWebServer(server); // the server dies with the round, whatever happened above
+    }
 }
 
 // Runs one round. self = round 0 (the builder's own look, not counted). deps: injectable runner/build.
@@ -256,14 +438,17 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
     }
     const layers = layersCheck(cfg.root);
     if (layers) results.push(layers);
+    if (c.icon) results.push(iconCheck(cfg));
     const built = buildOk;
     // The program is looked for again after the build: a fresh project has no .exe before its first build
     // (found by the real template build test: "No program to start" right after "build passed").
     if (built && deps.program === undefined) prog = programFor(cfg);
     if (built && c.enabled !== false) {
-        if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used)."));
+        const kind = c.kind && c.kind !== "auto" ? c.kind : prog && isConsoleProgram(prog.program) ? "console" : "window";
+        // kind:"web" (D3 web region above): server life cycle + verify, never screenshot/self-test/single-exe.
+        if (kind === "web") results.push(await webCheck(cfg, prog, dir, deps));
+        else if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used; a Tauri app is looked for under src-tauri/target/)."));
         else {
-            const kind = c.kind && c.kind !== "auto" ? c.kind : isConsoleProgram(prog.program) ? "console" : "window";
             if (kind === "console") results.push(await runsCheck(cfg, prog, deps));
             else results.push(await screenshotCheck(cfg, prog, dir, deps));
             if (kind !== "console" && (c.selfTest && (c.selfTest.steps || []).length || c.selfTest === true)) results.push(await selfTestCheck(cfg, prog, dir, deps));

@@ -9,6 +9,15 @@
 //
 // The gates (gates.js) still apply to the shared total; this file only decides whose turn it is.
 // State home: CV_STATE_HOME, else ~/.claudevolution. It is created on first use by a cycle, never by init.
+//
+// C4 KARARI (MOTOR_V2_PLAN §2 M1 / §3 C4): tek zamanlayıcı YOK, tek karar çekirdeği VAR — o da bu
+// dosyanın kapasite/adillik aritmetiği. Sınır gerekçesi: üç kararın girdisi, deposu ve saati ayrı
+// (cycle.begin: kota okuması + kapı/uyku kararı; share.turn: makine payı, ~/.claudevolution kaydı;
+// PM tick/assignSlots: dilim saati + öncelik, .evrim/projects.state.json). Bunları tek zamanlayıcıda
+// birleştirmek politika farklarını (ağırlık vs öncelik 0-9 vs kota temposu) silip kilit sırasını
+// riske atar; oysa ortak olan tek şey aritmetik: en az hizmet skoruna bir pay toleransı ve açlıkta
+// son kapasite rezervi. Politika (sıralama, eşikler, sayaçlar) her tarafta kalır; aritmetik buradan
+// tek kaynaktan verilir. (Kopya scopesOverlap'in tekilleştirilmesi C1'in lanes/master-brain işi.)
 import path from "node:path";
 import process from "node:process";
 import { home, nowIso, readJson, writeJson } from "../lib/util.js";
@@ -31,6 +40,21 @@ const lockOpts = (opts) => {
 const ACTIVE_MS = 48 * 3600 * 1000;
 const key = (root) => path.resolve(root).replace(/\\/g, "/").toLowerCase();
 
+// --- C4 ortak kapasite çekirdeği: saf aritmetik, durum/kilit/saat bilmez ---
+// shareScore: hizmet skoru (kota payı birimi başına çevrim). leastShareScore: aktiflerin en düşüklüğü
+// (boş listede Infinity — Math.min() davranışı korunur). withinShareTurn: bir çevrim öne geçme
+// toleransıyla sıra bende mi? primarySlotCapacity: ayrık slotlarda birincilin alacağı pay; pay>0 ise
+// en az 1, tavan slot sayısı, ve başkası açlıktaysa son slot rezerve (pay [0,1]'e çağıran tarafça
+// kırpılmış gelir). Formüller, taşınmadan önceki gömülü halleriyle birebir aynıdır.
+export function shareScore(used, weight) { return used / weight; }
+export function leastShareScore(entries) { return Math.min(...(entries || []).map((p) => shareScore(p.used, p.weight))); }
+export function withinShareTurn(used, weight, least) { return shareScore(used, weight) <= least + 1 / weight + 1e-9; }
+export function primarySlotCapacity(slotCount, share, hasStarved) {
+    let primaryCount = Math.min(slotCount, Math.max(share > 0 ? 1 : 0, Math.ceil(slotCount * share)));
+    if (hasStarved && primaryCount >= slotCount) primaryCount = Math.max(0, slotCount - 1);
+    return primaryCount;
+}
+
 function load(weekStart) {
     const reg = readJson(registry(), { weekStart: null, projects: {} });
     if (weekStart && reg.weekStart !== weekStart) {
@@ -50,10 +74,9 @@ export function turn(root, name, weight, now = new Date(), weekStart = null, opt
             reg.projects[k] = { used: 0, ...(reg.projects[k] || {}), name, weight, seenAt: nowIso(now) };
             writeJson(registry(), reg);
             const active = Object.entries(reg.projects).filter(([, p]) => now.getTime() - new Date(p.seenAt).getTime() < ACTIVE_MS);
-            const score = (p) => p.used / p.weight;
-            const least = Math.min(...active.map(([, p]) => score(p)));
+            const least = leastShareScore(active.map(([, p]) => p));
             const mine = reg.projects[k];
-            const ok = score(mine) <= least + 1 / mine.weight + 1e-9;
+            const ok = withinShareTurn(mine.used, mine.weight, least);
             return { ok, active: active.map(([, p]) => ({ name: p.name, weight: p.weight, used: p.used })), mine: { used: mine.used, weight: mine.weight } };
         }, lockOpts(opts));
     } catch (e) {

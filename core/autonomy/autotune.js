@@ -15,6 +15,7 @@ import * as knowledge from "./knowledge.js";
 
 export const MIN_RUNS = 6;  // the challenger: fewer runs than this is not evidence
 export const K = 6;         // runs to wait before judging a trial
+export const FAIL_STREAK_LIMIT = 2; // trailing failed runs that stop epoch-budget growth
 export const SETTINGS = {
     "delegate.defaultSteps": { min: 80, max: 400 },
     "delegate.contextBudget": { min: 24000, max: 128000 },
@@ -38,8 +39,11 @@ export function signals(list) {
     const share = (p) => Math.round((list.filter(p).length / n) * 100) / 100;
     const hit = list.reduce((s, r) => s + ((r.tokens && r.tokens.hit) || 0), 0), miss = list.reduce((s, r) => s + ((r.tokens && r.tokens.miss) || 0), 0);
     const firsts = list.filter((r) => r.kind === "first");
+    let failStreak = 0;
+    for (let i = list.length - 1; i >= 0 && list[i].status !== "done"; i--) failStreak++;
     return {
         runs: n,
+        failStreak,
         stepCap: share((r) => r.stopReason === "steps"),
         firstTryDone: firsts.length ? Math.round((firsts.filter((r) => r.status === "done").length / firsts.length) * 100) / 100 : null,
         cacheHit: hit + miss ? Math.round((hit / (hit + miss)) * 100) / 100 : null,
@@ -51,6 +55,17 @@ const get = (o, key) => key.split(".").reduce((v, k) => (v == null ? v : v[k]), 
 function set(o, key, value) { const ks = key.split("."); let t = o; for (const k of ks.slice(0, -1)) t = t[k] = t[k] || {}; t[ks[ks.length - 1]] = value; }
 const clamp = (key, v) => Math.max(SETTINGS[key].min, Math.min(SETTINGS[key].max, Math.round(v)));
 
+// Bounded growth step inside the setting's own window: at most x1.25, never above the ceiling, never a
+// shrink disguised as growth (an owner value at/above the ceiling is left alone), and no jump over the
+// floor from below it (the autotune floor sits above the config validator's minimum, so a value under
+// the floor is the owner's to raise, not ours to leap). null when no admissible growth step exists.
+function growTo(key, current) {
+    const { min, max } = SETTINGS[key];
+    if (!(current >= min) || current >= max) return null;
+    const to = Math.min(max, Math.round(current * 1.25));
+    return to > current ? to : null;
+}
+
 // The rules: signal off -> one bounded change and what should improve. Each returns null when it does not apply.
 export const RULES = [
     (s, cfg) => s.stepCap >= 0.3 && (s.firstTryDone ?? 1) < 0.6 && {
@@ -58,10 +73,16 @@ export const RULES = [
         why: `koşuların %${Math.round(s.stepCap * 100)}'i adım sınırında durdu, ilk denemede biten %${Math.round((s.firstTryDone ?? 0) * 100)}`,
         expect: { metric: "stepCap", direction: "down" }
     },
-    (s, cfg) => s.cacheHit !== null && s.cacheHit < 0.5 && s.avgSteps >= 20 && {
-        key: "delegate.contextBudget", to: clamp("delegate.contextBudget", (get(cfg, "delegate.contextBudget") || 64000) * 1.25),
-        why: `önbellek isabeti %${Math.round(s.cacheHit * 100)}: uzun koşularda sıkıştırma dönemi sık geliyor olabilir`,
-        expect: { metric: "cacheHit", direction: "up" }
+    (s, cfg) => {
+        if (s.cacheHit === null || s.cacheHit >= 0.5 || s.avgSteps < 20) return false;
+        if ((s.failStreak || 0) >= FAIL_STREAK_LIMIT) return false; // failing runs do not earn a bigger epoch
+        const to = growTo("delegate.contextBudget", get(cfg, "delegate.contextBudget") || 64000);
+        if (to === null) return false;
+        return {
+            key: "delegate.contextBudget", to,
+            why: `önbellek isabeti %${Math.round(s.cacheHit * 100)}: uzun koşularda sıkıştırma dönemi sık geliyor olabilir`,
+            expect: { metric: "cacheHit", direction: "up" }
+        };
     }
 ];
 
@@ -116,4 +137,26 @@ export function evaluate(cfg, list = runs(cfg), now = new Date()) {
     }
     writeJson(hypFile(cfg.root), h);
     return { result: t.status, trial: t };
+}
+
+// Run-end autopsy (H33): a failed/half-finished run drops a lesson CANDIDATE into the knowledge store
+// (knowledge.recordAutopsy - confidence "aday", not a permanent lesson). Run-end callers (the delegate
+// runner after a run closes) call autopsyRun for that one record; autopsyRecent sweeps the last runs.
+// Repeated sweeps merge by the store's own dedup, so this never writes the same candidate twice.
+export function autopsyRun(cfg, run, opts = {}) {
+    const task = run && run.task ? String(run.task) : "";
+    const dir = (cfg.delegate && cfg.delegate.stateDir) || ".evrim/state/delegate";
+    const source = opts.source || `${dir}${task ? `/${task}.json` : ""}`;
+    return knowledge.recordAutopsy(cfg.root, run, { ...opts, source });
+}
+
+export function autopsyRecent(cfg, list = runs(cfg), { limit = 20, now = new Date() } = {}) {
+    const recent = (Array.isArray(list) ? list : []).slice(-Math.max(1, Number(limit) || 20));
+    const candidates = [];
+    let added = 0, merged = 0;
+    for (const r of recent) {
+        const x = autopsyRun(cfg, r, { now });
+        if (x.candidate) { candidates.push(x.candidate); added += x.added; merged += x.merged; }
+    }
+    return { scanned: recent.length, candidates, added, merged };
 }

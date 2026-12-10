@@ -21,6 +21,7 @@ import path from "node:path";
 import process from "node:process";
 import { readJson, writeJson } from "../lib/util.js";
 import { withFileLock } from "../lib/filelock.js";
+import { primarySlotCapacity } from "../autonomy/share.js"; // C4: ortak kapasite çekirdeği (share.js)
 
 export const STATE_REL = path.join(".evrim", "projects.state.json");
 export const STATE_VERSION = 1;
@@ -396,11 +397,9 @@ export function assignSlots(projects, slotsEnum, opts = {}) {
                 const sb = b.starved >= starveAfter ? 0 : 1;
                 return sa - sb || b.priority - a.priority || b.starved - a.starved || byId(a, b);
             });
-            let primaryCount = Math.min(slots.length, Math.max(share > 0 ? 1 : 0, Math.ceil(slots.length * share)));
-            // Açlık önleme: öncelikli proje tüm slotları alacaksa son slot açlık çekene bırakılır.
-            if (receivers.some((p) => p.starved >= starveAfter) && primaryCount >= slots.length) {
-                primaryCount = Math.max(0, slots.length - 1);
-            }
+            // C4 çekirdeği: birincil payı + açlıkta son-slot rezervi tek kaynaktan (share.js
+            // primarySlotCapacity); sıralama/politika bu dosyada kalır.
+            const primaryCount = primarySlotCapacity(slots.length, share, receivers.some((p) => p.starved >= starveAfter));
             slots.slice(0, primaryCount).forEach((slot) => give(primary.id, slot));
             slots.slice(primaryCount).forEach((slot, i) => give(receivers[i % receivers.length].id, slot));
         }

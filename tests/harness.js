@@ -33,7 +33,26 @@ export function throws(fn, pattern, what = "") {
     throw new Error(`${what}: hata bekleniyordu`);
 }
 
-export async function runAll() {
+// Shard: koşucu yalnız seçili test dosyalarını alt-süreçlerde koşar (bkz. run.js). Birim test
+// değil dosyadır: kayıtlar içe aktarma anında oluşur ve dosya içi paylaşılan durum (yardımcılar,
+// üst düzey kurulum) dosya içinde aynen korunur; test bazında bölme bunu bozardı.
+export function parseShard(spec) {
+    const m = /^(\d+)\/(\d+)$/.exec(String(spec ?? "").trim());
+    if (!m) throw new Error(`geçersiz shard "${spec}": biçim i/n olmalı (ör. "--shard 1/4")`);
+    const index = +m[1], total = +m[2];
+    if (total < 1 || index < 1 || index > total) throw new Error(`geçersiz shard "${spec}": 1 ≤ i ≤ n olmalı`);
+    return { index, total };
+}
+
+// Deterministik seçim: kanonik listedeki her dosya, sırasına göre tek shard'a gider
+// (k % n == i - 1). Shardlar birbirini dışlar, birleşimi listenin tamamıdır, shard içi sıra
+// kanonik sıradır; shard büyüklükleri en fazla bir dosya oynar.
+export function shardSelection(files, shard) {
+    if (!shard) return [...files];
+    return files.filter((_, k) => k % shard.total === shard.index - 1);
+}
+
+export async function runAll({ summary = true, result = null } = {}) {
     let failed = 0;
     const started = Date.now();
     for (const t of tests) {
@@ -44,6 +63,10 @@ export async function runAll() {
         catch (e) { failed++; console.log("  ✗ " + t.name + "\n      " + String(e.message).split("\n").join("\n      ")); }
     }
     try { fs.rmSync(SANDBOX, { recursive: true, force: true }); } catch (_) { /* temp cleanup is best effort */ }
-    console.log(`\n${tests.length - failed}/${tests.length} test geçti (${((Date.now() - started) / 1000).toFixed(1)} sn)`);
+    // summary/result varsayılanı değiştirmez: çağıran yoksa özet satırı eskisi gibidir
+    // (core/bench/bench.js bu satırdaki [[o]]/[[t]] sayımını okur). Shard ebeveyni özeti
+    // kapatıp sayıları result üzerinden toplar, en sonda tek özet satırı basar.
+    if (result) Object.assign(result, { passed: tests.length - failed, total: tests.length, failed, seconds: (Date.now() - started) / 1000 });
+    if (summary) console.log(`\n${tests.length - failed}/${tests.length} test geçti (${((Date.now() - started) / 1000).toFixed(1)} sn)`);
     return failed;
 }

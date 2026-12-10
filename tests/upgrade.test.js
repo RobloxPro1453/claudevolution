@@ -2,6 +2,7 @@
 // cv adopt kept-docs fix, 5h local blocks & autoFallback, primeLessons & cv cycle prime,
 // agent stagnation/failover/safeStage, independent verifyTask + treeSha receipt, DAG waves & priority/reservoir slots.
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import process from "node:process";
 import { test, tmpDir, eq, ok, throws } from "./harness.js";
@@ -620,6 +621,100 @@ test("verify: testsBy=agent sahte makbuz PASS veremez", async () => {
     const forged = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true });
     eq([forged.ok, forged.verdict], [false, "FAIL"]);
     ok(forged.findings.some((f) => f.category === "self_graded_receipt" && f.blocker === true), "testsBy=agent bulgusu blocker olmalı");
+    ok(forged.findings.some((f) => f.category === "invalid_receipt_signature" && f.blocker === true), "elle düzenlenen makbuzun imzası da bozulmalı");
+});
+
+test("verify: makbuz HMAC imzasi - imzali kabul, imzasiz/kurcalanmis/yanlis anahtar ret", async () => {
+    const passCmd = [process.execPath, process.versions.deno ? "eval" : "-e", "process.exit(0)"];
+    const cfg = makeGitProject("verify-hmac", { build: passCmd, testCmd: passCmd });
+    writeText(path.join(cfg.root, "docs/tasks/T-001.md"), "# T-001\n\nScope: src/feature.js\n\n## Goal\nImplement feature.\n");
+    git(["add", "docs/tasks/T-001.md"], cfg.root);
+    ok(git(["commit", "-qm", "spec"], cfg.root).ok);
+    ok(git(["checkout", "-qb", "cv/T-001"], cfg.root).ok);
+    writeText(path.join(cfg.root, "src/feature.js"), "export const feat = (x) => x + 1;\n");
+    git(["add", "src/feature.js"], cfg.root);
+    ok(git(["commit", "-qm", "implement"], cfg.root).ok);
+    ok(git(["checkout", "-q", "main"], cfg.root).ok);
+
+    const key = crypto.randomBytes(32);
+    const good = await verifyTask(cfg.root, "T-001", { cfg, receiptKey: key });
+    eq([good.ok, good.verdict, good.checks.receipt.signatureValid], [true, "PASS", true], JSON.stringify(good.findings));
+
+    const recPath = path.join(cfg.root, ".evrim/receipts/T-001.json");
+    const rec = readJson(recPath, null);
+    ok(rec && /^[0-9a-f]{64}$/.test(rec.hmac || ""), "makbuz HMAC-SHA256 imzasi tasimali");
+    ok(!JSON.stringify(rec).includes(key.toString("hex")), "anahtar makbuzun icine yazilmamali");
+
+    // Signed receipt is accepted under --skip-run.
+    const reuse = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true, receiptKey: key });
+    eq([reuse.ok, reuse.checks.receipt.fresh, reuse.checks.receipt.signatureValid], [true, true, true], JSON.stringify(reuse.findings));
+
+    // Tampered after signing: any edited field breaks the signature and the claim is not adopted.
+    writeJson(recPath, { ...rec, findingsCount: 99 });
+    const tampered = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true, receiptKey: key });
+    eq([tampered.ok, tampered.verdict], [false, "FAIL"]);
+    ok(tampered.findings.some((f) => f.category === "invalid_receipt_signature" && f.blocker === true), "kurcalanmis imza blocker olmali");
+    ok(tampered.findings.some((f) => f.category === "missing_build_result" && f.blocker === true), "kurcalanmis makbuzun build/test sonucu benimsenmemeli");
+
+    // Legacy unsigned receipt (pre-A1 shape, as agent.js writes it): rejected with a clear message.
+    const { hmac, ...unsigned } = rec;
+    writeJson(recPath, unsigned);
+    const legacy = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true, receiptKey: key });
+    eq([legacy.ok, legacy.verdict], [false, "FAIL"]);
+    const unsignedFinding = legacy.findings.find((f) => f.category === "unsigned_receipt");
+    ok(unsignedFinding && unsignedFinding.blocker === true && /unsigned/.test(unsignedFinding.description) && /without --skip-run/.test(unsignedFinding.description), "imzasiz eski makbuz net mesajla reddedilmeli: " + JSON.stringify(legacy.findings.map((f) => f.category)));
+
+    // Wrong key does not validate a genuinely signed receipt.
+    writeJson(recPath, rec);
+    const wrongKey = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true, receiptKey: crypto.randomBytes(32) });
+    eq(wrongKey.ok, false);
+    ok(wrongKey.findings.some((f) => f.category === "invalid_receipt_signature"), "yanlis anahtar imzayi dogrulamamali");
+});
+
+test("verify: makbuz anahtari makine-yerel dosyada - env yolu ve varsayilan state home", async () => {
+    const passCmd = [process.execPath, process.versions.deno ? "eval" : "-e", "process.exit(0)"];
+    const cfg = makeGitProject("verify-hmac-key", { build: passCmd, testCmd: passCmd });
+    writeText(path.join(cfg.root, "docs/tasks/T-001.md"), "# T-001\n\nScope: src/feature.js\n\n## Goal\nImplement feature.\n");
+    git(["add", "docs/tasks/T-001.md"], cfg.root);
+    ok(git(["commit", "-qm", "spec"], cfg.root).ok);
+    ok(git(["checkout", "-qb", "cv/T-001"], cfg.root).ok);
+    writeText(path.join(cfg.root, "src/feature.js"), "export const feat = (x) => x + 1;\n");
+    git(["add", "src/feature.js"], cfg.root);
+    ok(git(["commit", "-qm", "implement"], cfg.root).ok);
+    ok(git(["checkout", "-q", "main"], cfg.root).ok);
+    const recPath = path.join(cfg.root, ".evrim/receipts/T-001.json");
+
+    // Explicit key file via env: the key lives in a temp dir, never in the repo.
+    const keyHex = crypto.randomBytes(32).toString("hex");
+    const keyFile = path.join(tmpDir("hmac-key"), "key.hex");
+    writeText(keyFile, keyHex + "\n");
+    const prevEnv = process.env.CV_RECEIPT_KEY_PATH;
+    process.env.CV_RECEIPT_KEY_PATH = keyFile;
+    try {
+        const res = await verifyTask(cfg.root, "T-001", { cfg });
+        eq([res.ok, res.checks.receipt.signatureValid], [true, true], JSON.stringify(res.findings));
+        const rec = readJson(recPath, null);
+        ok(rec && /^[0-9a-f]{64}$/.test(rec.hmac || ""), "env anahtariyla imzali makbuz");
+        ok(!JSON.stringify(rec).includes(keyHex), "anahtar metni makbuza/repoya girmemeli");
+        const reuse = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true });
+        eq([reuse.ok, reuse.checks.receipt.signatureValid], [true, true], JSON.stringify(reuse.findings));
+    } finally {
+        if (prevEnv === undefined) delete process.env.CV_RECEIPT_KEY_PATH; else process.env.CV_RECEIPT_KEY_PATH = prevEnv;
+    }
+
+    // Default location: <CV_STATE_HOME>/receipt-hmac.key, created on first use under the state home.
+    const stateHome = tmpDir("hmac-state");
+    const prevState = process.env.CV_STATE_HOME;
+    process.env.CV_STATE_HOME = stateHome;
+    try {
+        const res2 = await verifyTask(cfg.root, "T-001", { cfg });
+        eq([res2.ok, res2.checks.receipt.signatureValid], [true, true], JSON.stringify(res2.findings));
+        ok(fs.existsSync(path.join(stateHome, "receipt-hmac.key")), "varsayilan anahtar dosyasi state home altinda olusmali");
+        const reuse2 = await verifyTask(cfg.root, "T-001", { cfg, skipRun: true, requireReceipt: true });
+        eq([reuse2.ok, reuse2.checks.receipt.signatureValid], [true, true], JSON.stringify(reuse2.findings));
+    } finally {
+        if (prevState === undefined) delete process.env.CV_STATE_HOME; else process.env.CV_STATE_HOME = prevState;
+    }
 });
 
 // ---------------------------------------------------------------- 8. lanes.js DAG waves & blackboard, slots.js priority FIFO & reservoir

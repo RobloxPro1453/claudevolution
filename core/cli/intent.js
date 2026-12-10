@@ -1,19 +1,22 @@
-// cv intent "<istek>" [--kind <tür>] [--apply] [--json] [--adaptive] [--answers-file <json>] | coverage [--delivered] | kinds
+// cv intent "<istek>" [--kind <tür>] [--apply] [--json] [--adaptive] [--lock] [--answers-file <json>] | coverage [--delivered] | kinds
 // The subtext engine (core/intent/README.md): the unsaid part of a short request, as a card.
 // --adaptive: complexity budget (assessComplexity/questionBudget) caps the unanswered questions asked
 //   (effective = min(unanswered, budget); simple 1-2, complex <=7), the first batch (<=3) comes from
 //   nextQuestion; "don't know" answers fall back to the safe default that fits the question.
 // --answers-file <json>: {answers, asked} (or a flat answer map) feeds the interview state; the next
-//   question(s) after those answers are returned. --apply writes docs/INTENT.md (never over an existing
+//   question(s) after those answers are returned. --lock (--adaptive ile) kesinleşen spec'i
+//   .evrim/intent-spec.json'a SHA-256 kilidiyle yazar; kilit dosyası varken sonraki adaptive
+//   koşular kilitli spec ile çelişen değişiklikte ve kilit bozulmuşsa hata verir (sessiz geçme yok,
+//   kilitsiz devam yok). --apply writes docs/INTENT.md (never over an existing
 //   one: .new beside it) and fills check.selfTest.steps and finalForm.criteria in .evrim/config.json
 //   only where they are empty (the owner's values stay).
 import path from "node:path";
 import process from "node:process";
-import { exists, readJson, writeJson, writeText } from "../lib/util.js";
+import { exists, readJson, readText, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, findRoot } from "../lib/config.js";
 import { project } from "./_project.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
-import { BANK_IDS, MAX_QUESTIONS, assessComplexity, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor } from "../intent/adaptive-interview.js";
+import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../intent/adaptive-interview.js";
 import { lastRound } from "../check/check.js";
 import { catalogue, suggest } from "../stack/stack.js";
 
@@ -86,6 +89,54 @@ function renderWithImplicit(c, answers, implicit) {
     return md.includes("## Ölçüm") ? md.replace("## Ölçüm", `${section}## Ölçüm`) : `${md}\n${section}`;
 }
 
+// --lock fazı: kesinleşen spec yan dosyaya (.evrim/intent-spec.json) SHA-256
+// kilidiyle yazılır. Kilit dosyası varken her adaptive koşu önce bütünlüğü
+// doğrular (bozuksa kilitsiz devam edilmez), sonra aday spec'i kilitli spec
+// ile karşılaştırır (çelişide sessiz geçilmez). Kilit yokken ve --lock
+// istenmemişse mevcut davranış aynen korunur.
+const SPEC_LOCK_FILE = ".evrim/intent-spec.json";
+
+function resolveProjectRoot(args) {
+    return findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
+}
+
+function loadSpecLock(root) {
+    const file = path.join(root, ".evrim", "intent-spec.json");
+    if (!exists(file)) return null;
+    const corrupt = (why) => new Error(`KİLİT BOZUK: ${SPEC_LOCK_FILE} ${why}; kilitsiz devam edilmiyor. Dosyayı onarın, geri yükleyin ya da bilinçli olarak kaldırıp --lock ile yeniden kilitleyin.`);
+    const raw = readText(file, "");
+    if (!raw.trim()) throw corrupt("boş ya da okunamadı");
+    let data;
+    try { data = JSON.parse(raw); } catch (e) { throw corrupt(`JSON olarak çözülemedi (${e.message})`); }
+    const verdict = verifySpecLock(data);
+    if (!verdict.ok) throw corrupt(`bütünlük doğrulaması başarısız: ${verdict.problems.join("; ")}`);
+    return data;
+}
+
+function handleSpecLock(args, request, answers, needs, cardKind) {
+    const wantLock = !!args.lock;
+    const root = resolveProjectRoot(args);
+    if (!root) {
+        if (wantLock) throw new Error(`--lock için proje kökü bulunamadı (${CONFIG_REL} yok): önce cv init`);
+        return null;
+    }
+    const existing = loadSpecLock(root);
+    const candidate = buildSpecLock({ request, answers, needs, kind: cardKind });
+    if (existing) {
+        const { conflict, reasons } = specLockConflict(existing, candidate.payload);
+        if (conflict) {
+            throw new Error(`KİLİTLİ SPEC İLE ÇELİŞİ: bu koşunun spec'i ${SPEC_LOCK_FILE} kilidinden farklı (${reasons.join("; ")}); kilitli spec (SHA-256 ${String(existing.sha256).slice(0, 16)}…) değiştirilmedi ve koşu durduruldu. Farklı bir spec isteniyorsa kilidi bilinçli kaldırın (dosyayı silin) ve --lock ile yeniden kilitleyin.`);
+        }
+        return { file: SPEC_LOCK_FILE, sha256: existing.sha256, payloadSha256: existing.payloadSha256, written: false };
+    }
+    if (!wantLock) return null;
+    if (!candidate.locked) {
+        throw new Error(`--lock: açık sorular varken spec kilitlenemez — ${candidate.openQuestions.join("; ")}; önce cevaplayın, kilit dosyası yazılmadı.`);
+    }
+    writeJson(path.join(root, ".evrim", "intent-spec.json"), candidate.payload);
+    return { file: SPEC_LOCK_FILE, sha256: candidate.sha256, payloadSha256: candidate.payloadSha256, written: true };
+}
+
 export async function run(args) {
     const [sub, ...rest] = args._;
     if (sub === "kinds") { for (const k of kinds()) console.log(`${k.id.padEnd(8)} ${k.title} — ${k.expectations.length} beklenti, ${k.questions.length} soru`); return 0; }
@@ -106,7 +157,8 @@ export async function run(args) {
         return c.missing.length ? 1 : 0;
     }
     const request = [sub, ...rest].filter(Boolean).join(" ");
-    if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--answers-file json] | coverage | kinds");
+    if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--lock] [--answers-file json] | coverage | kinds");
+    if (args.lock && !args.adaptive) throw new Error("--lock yalnız --adaptive ile kullanılır: cv intent \"<istek>\" --adaptive --lock [--answers-file json]");
     const c = card(request, { kind: typeof args.kind === "string" ? args.kind : null });
     const s = suggest(request);
     const answersFile = args["answers-file"] ?? args.answersFile;
@@ -123,6 +175,7 @@ export async function run(args) {
     let effective = null;
     let nextBatch = [];
     let implicit = [];
+    let specLockInfo = null;
     if (args.adaptive) {
         complexity = assessComplexity(request);
         budget = complexity.questionBudget;
@@ -141,10 +194,67 @@ export async function run(args) {
         effective = Math.min(unanswered, budget);
         nextBatch = collectNext(state, request, Math.min(3, effective));
         implicit = implicitNeedsFor(request, answers);
+        specLockInfo = handleSpecLock(args, request, answers, implicit, c.kind);
+    }
+    // --apply writes (extracted so --json --apply writes first, then prints JSON with `applied`;
+    // previously the json branch returned before apply and silently skipped the write).
+    function applyIntent() {
+        const root = findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
+        if (!root) throw new Error("burada claudevolution kurulu değil: önce cv init");
+        const file = path.join(root, "docs", "INTENT.md");
+        const target = exists(file) ? file + ".new" : file;
+        writeText(target, args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
+        const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
+        let healthWritten = false;
+        if (own) {
+            own.check = own.check || {};
+            own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
+            if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
+            own.finalForm = own.finalForm || {};
+            // The "Tek .exe" criterion is promised only when the suggested stack really produces one file
+            // (its catalogue entry says so); otherwise the criterion is not written at all.
+            const stackEntry = catalogue().find((e) => e.id === s.stack);
+            const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
+            if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
+            // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
+            // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
+            // comes with the project template. Only where empty, like the fields above: the owner's value stays.
+            if (s.stack === "rust-tauri") {
+                if (!own.finalForm || typeof own.finalForm !== "object" || Array.isArray(own.finalForm)) own.finalForm = {};
+                const vc = own.finalForm.verifyCmd;
+                if (vc == null || vc === "" || (Array.isArray(vc) && vc.length === 0)) {
+                    own.finalForm.verifyCmd = ["node", "tests/health.js"];
+                    healthWritten = true;
+                }
+            }
+            writeJson(cfgFile, own);
+        }
+        return { root, target, file, healthWritten };
     }
     if (args.json) {
+        if (args.apply) {
+            const applied = applyIntent();
+            const rel = path.relative(applied.root, applied.target).split(path.sep).join("/");
+            if (!args.adaptive) { console.log(JSON.stringify({ ...c, stack: s, applied: rel })); return 0; }
+            const outJsonApplied = {
+                ...c,
+                stack: s,
+                complexity,
+                questionBudget: budget,
+                unansweredQuestions: unanswered,
+                effectiveQuestions: effective,
+                answers,
+                implicitNeeds: implicit,
+                next: nextBatch,
+                nextQuestion: nextBatch[0] ?? null,
+                applied: rel
+            };
+            if (specLockInfo) outJsonApplied.specLock = specLockInfo;
+            console.log(JSON.stringify(outJsonApplied));
+            return 0;
+        }
         if (!args.adaptive) { console.log(JSON.stringify({ ...c, stack: s })); return 0; }
-        console.log(JSON.stringify({
+        const outJson = {
             ...c,
             stack: s,
             complexity,
@@ -155,13 +265,16 @@ export async function run(args) {
             implicitNeeds: implicit,
             next: nextBatch,
             nextQuestion: nextBatch[0] ?? null
-        }));
+        };
+        if (specLockInfo) outJson.specLock = specLockInfo;
+        console.log(JSON.stringify(outJson));
         return 0;
     }
     if (args.adaptive) {
         console.log(renderWithImplicit(c, answers, implicit));
         console.log(`Yığın önerisi: ${s.stack} — ${s.why}`);
         console.log(`Karmaşıklık: ${complexity.level} (skor ${complexity.score}), soru bütçesi ${budget}, etkili soru ${effective} (cevapsız ${unanswered}).`);
+        if (specLockInfo) console.log(`Kilitli spec: ${specLockInfo.file} (SHA-256 ${String(specLockInfo.sha256).slice(0, 16)}…) ${specLockInfo.written ? "yazıldı." : "doğrulandı; bu koşu kilitli spec ile aynı."}`);
         console.log(nextBatch.length
             ? `\nSıradaki sorular (${nextBatch.length}, ilk parti en çok 3):\n${nextBatch.map((q) => `- ${q.question} [${q.id}]${q.safeDefault ? ` (bilmiyorum derseniz: ${q.safeDefault})` : ""}`).join("\n")}`
             : "\nSıradaki soru yok: bütçe doldu ya da hepsi cevaplı.");
@@ -175,24 +288,7 @@ export async function run(args) {
         console.log(ask.length ? `\nSorulacak (${ask.length}, seçenekli, 1-3'lük partiler): ${ask.map((q) => q.id).join(", ")}` : "\nSorulacak soru yok: hepsi istekte cevaplı ya da varsayılanla.");
     }
     if (!args.apply) { console.log("Yazmak için: --apply"); return 0; }
-    const root = findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
-    if (!root) throw new Error("burada claudevolution kurulu değil: önce cv init");
-    const file = path.join(root, "docs", "INTENT.md");
-    const target = exists(file) ? file + ".new" : file;
-    writeText(target, args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
-    const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
-    if (own) {
-        own.check = own.check || {};
-        own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
-        if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
-        own.finalForm = own.finalForm || {};
-        // The "Tek .exe" criterion is promised only when the suggested stack really produces one file
-        // (its catalogue entry says so); otherwise the criterion is not written at all.
-        const stackEntry = catalogue().find((e) => e.id === s.stack);
-        const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
-        if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
-        writeJson(cfgFile, own);
-    }
-    console.log(`\nYazıldı: ${path.relative(root, target)}${target !== file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.`);
+    const applied = applyIntent();
+    console.log(`\nYazıldı: ${path.relative(applied.root, applied.target)}${applied.target !== applied.file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.${applied.healthWritten ? " Web yığında finalForm.verifyCmd (node tests/health.js) de yazıldı." : ""}`);
     return 0;
 }

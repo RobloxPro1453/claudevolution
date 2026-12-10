@@ -119,33 +119,61 @@ test("km1 council: CLI koltukları paralel, opencode tanınır, CLAUDECODE temiz
     const pool = detectPool(cfg, {}, { checkCmd: (cmd) => cmd === "opencode" });
     eq(pool.availableClis, ["opencode"], "opencode havuzda bulunmalı");
 
-    const spawns = [], started = [];
+    // Deterministic parallelism proof (MOTOR_V2_PLAN T3/B4): no wall-clock thresholds. Each mock
+    // child stays open until the test releases the gate, so "spawned before anything closed" is an
+    // ordering fact in the event log, not a duration guess that load can invalidate.
+    const spawns = [], events = [];
+    let seq = 0, openSeats = 0, maxOpenSeats = 0;
+    let releaseBoth, releaseGate;
+    const bothStarted = new Promise((resolve) => { releaseBoth = resolve; });
+    const gate = new Promise((resolve) => { releaseGate = resolve; });
     const spawnMock = (_prog, argv, options) => {
         const i = spawns.length;
         spawns.push({ argv, options });
-        started.push(Date.now());
+        events.push({ seq: seq++, type: "spawn", seat: i });
+        openSeats++; maxOpenSeats = Math.max(maxOpenSeats, openSeats);
+        if (spawns.length === 2) releaseBoth();
         const child = new EventEmitter();
         child.pid = 5000 + i;
         child.stdout = new EventEmitter();
         child.stderr = new EventEmitter();
         child.kill = () => { /* kapanış taklidi */ };
-        setTimeout(() => { child.stdout.emit("data", `seat${i}`); child.emit("close", 0); }, 150);
+        gate.then(() => {
+            events.push({ seq: seq++, type: "close", seat: i });
+            openSeats--;
+            child.stdout.emit("data", `seat${i}`);
+            child.emit("close", 0);
+        });
         return child;
     };
     const seat = (id, engine) => ({ id, role: id, engine, tier: "cli-local", model: engine, kind: "cli", prompt: `prompt ${id}` });
     const env = { PATH: process.env.PATH, CLAUDECODE: "1", KEEP: "x" };
-    const t0 = Date.now();
-    const out = await Promise.all([
+    const all = Promise.all([
         executeSeat(cfg, seat("a", "codex"), { pool }, { runCli: true, spawn: spawnMock, env }),
         executeSeat(cfg, seat("b", "opencode"), { pool }, { runCli: true, spawn: spawnMock, env })
     ]);
-    const elapsed = Date.now() - t0;
+
+    // Deadlock guard only, not the proof: passing spawns happen synchronously inside Promise.all, so
+    // this timer can never fire in a passing run; it turns a serial regression into a failure, not a hang.
+    let guard;
+    const bothStartedGuard = new Promise((_resolve, reject) => {
+        guard = setTimeout(() => reject(new Error("bariyer dolmadı: ikinci koltuk hiç başlamadı (seri yürütme?)")), 10000);
+    });
+    try { await Promise.race([bothStarted, bothStartedGuard]); } finally { clearTimeout(guard); }
+
+    // Barrier proof: both seats are open and nothing has closed yet.
+    eq(events.map((e) => e.type), ["spawn", "spawn"], "iki koltuk da kapanıştan önce başlamalı");
+    eq([openSeats, maxOpenSeats], [2, 2], "iki CLI aynı anda açık olmalı");
+    releaseGate();
+    const out = await all;
 
     eq(out.map((e) => e.status), ["ok", "ok"]);
     eq(out.map((e) => e.output), ["seat0", "seat1"], "sonuçlar koltuk sırasında");
     eq(spawns.length, 2);
-    ok(Math.abs(started[1] - started[0]) < 50, "iki CLI aynı anda başlamalı");
-    ok(elapsed < 280, `seri olsaydı ~300ms sürerdi: ${elapsed}ms`);
+    const secondSpawn = events.find((e) => e.type === "spawn" && e.seat === 1).seq;
+    const closes = events.filter((e) => e.type === "close");
+    eq(closes.length, 2, "iki koltuk da kapandı");
+    ok(closes.every((e) => e.seq > secondSpawn), "her kapanış ikinci spawn'dan sonra (sıralama kanıtı)");
     ok(spawns[0].argv.includes("exec"), `codex exec: ${spawns[0].argv.join(" ")}`);
     ok(spawns[1].argv.includes("run"), `opencode run: ${spawns[1].argv.join(" ")}`);
     for (const s of spawns) {

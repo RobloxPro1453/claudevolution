@@ -11,6 +11,28 @@ export const SELF_TEST_CONTRACT = "Give the program a `--self-test <file.json>` 
 
 export const SCREENSHOT_CONTRACT = "Give the program a `--screenshot <file.png>` option: start normally, draw about 120 frames, save the window's picture as a PNG to that file and exit. With the option open the window without taking focus (and on Windows behind other windows), and keep drawing while unfocused. In egui: `ViewportBuilder::with_active(false)` and on Windows `with_window_level(WindowLevel::AlwaysOnBottom)`. Two more runs set the environment: `CV_SHOT_FRAMES` (a frame count, default 120) sets how many frames to draw before saving, and `CV_SHOT_SIZE` like `800x560` sets the window's inner size — one picture cannot show a layout that grows every frame or that does not fit a narrow window. Started without the option, the program opens as usual. A build without the option, or with a blank picture, does not pass.";
 
+// D8 spike decision (2026-12-10, on the spike machine): Tauri screenshot is plan B, not a gate.
+// Seen: the WebView2 runtime is installed, and a CDP probe against the machine's Edge (headless,
+// --remote-debugging-port) navigated a page and returned a real PNG from Page.captureScreenshot —
+// the Chromium CDP mechanism works here. Seen in the cached crate sources (wry 0.58.2, tauri 2.13.0,
+// tauri-utils 2.11.0): tauri.conf window `additionalBrowserArgs` (Windows only) reaches wry, which
+// passes it to CoreWebView2EnvironmentOptions.set_additional_browser_arguments, so a debugging port
+// can be handed to WebView2 as configuration; the same sources warn that setting it replaces wry's
+// default --disable-features=... args and that different args need different data directories.
+// Not seen: any built Tauri exe captured end to end. This tree has no rust-tauri template yet
+// (templates/stacks.json: template:false; the D1 skeleton was still parallel work at spike time) and
+// the tauri CLI is not installed here, so no template app existed to attach CDP to. An Edge capture
+// is not a Tauri capture; claiming the path works would be assumption, not evidence. Therefore the
+// gate below is plan B (self-test + client ping). Exit condition: re-run the spike on a built D1
+// exe — CDP attached through additionalBrowserArgs, captured PNG passing decodePng/isBlank in
+// check.js — and only then may a Tauri build be held to SCREENSHOT_CONTRACT.
+export const TAURI_SCREENSHOT_MODE = "plan-b";
+
+export const PING_STEP = "ping";
+
+// The plan-B contract for a Tauri app until that re-spike passes: no picture is demanded or claimed.
+export const TAURI_PLAN_B_CONTRACT = "For a Tauri app there is no --screenshot gate (plan B, see the D8 note above): give the program the same `--self-test <file.json>` option as SELF_TEST_CONTRACT, and always include a `ping` step — the frontend invoke()s the backend `ping` command (#[tauri::command] fn ping() -> String) and the step passes only when the measured reply is the app's own pong, from the running webview. The ping proves the client side is alive; the other steps prove the core use. Without the option the program starts as usual.";
+
 // Reads a report; throws a plain reason when it cannot be used.
 export function readReport(text) {
     let r;
@@ -39,4 +61,14 @@ export function verdict(text, required = []) {
         ? `The self-test passes: ${claims.map((c) => c.title.replace(/^Self-test: /, "") + (c.detail ? ` (${c.detail})` : "")).join(", ")}.`
         : claims.length ? `The self-test does not pass yet: ${failing.length} of ${claims.length} steps fail (${failing.map((c) => `${c.title.replace(/^Self-test: /, "")}: ${c.detail}`).join("; ")}).` : "The self-test file lists no steps.";
     return { passed, note, claims };
+}
+
+// Plan-B gate for Tauri apps (D8 decision above): the self-test verdict with the client `ping` step
+// always required, even when the caller's step list omits it. A missing or failed ping fails the
+// gate ("not tested" / the app's own detail); no screenshot is looked for and none is claimed.
+// mode is returned so a caller (check.js, D2) can record which gate judged the app.
+export function tauriVerdict(text, required = []) {
+    const need = required.some((s) => same(s, PING_STEP)) ? required : [PING_STEP, ...required];
+    const v = verdict(text, need);
+    return { ...v, mode: TAURI_SCREENSHOT_MODE, note: `Plan B (Tauri screenshot not gated): ${v.note}` };
 }

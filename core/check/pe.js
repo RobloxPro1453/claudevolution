@@ -11,8 +11,18 @@ export const SYSTEM_DLLS = new Set([
     "d3dcompiler_47.dll", "propsys.dll", "uiautomationcore.dll", "msimg32.dll", "winspool.drv", "ncrypt.dll",
     "powrprof.dll", "dbghelp.dll", "cfgmgr32.dll", "hid.dll", "netapi32.dll", "iphlpapi.dll", "oleacc.dll",
     "windowscodecs.dll", "dwrite.dll", "d2d1.dll", "shcore.dll", "wininet.dll", "winhttp.dll", "msvcrt.dll",
-    "ucrtbase.dll",
+    "ucrtbase.dll", "combase.dll",
 ]);
+
+// Not shipped by Windows, yet the legitimate companion of a Tauri .exe: the WebView2 loader shim must sit
+// next to the .exe (or be bundled into its installer); a statically linked build does not import it at all.
+// It is a known companion, not a stray the static-C-runtime advice applies to, so the single-exe gate
+// (check.js) audits its presence beside the .exe instead of treating it like a missing runtime DLL.
+export const COMPANION_DLLS = new Set(["webview2loader.dll"]);
+
+// The companion DLLs among the imported names, lower case (a subset of strayDlls: companionDlls names what
+// must be shipped with the .exe, strayDlls names everything Windows itself does not carry).
+export const companionDlls = (names) => (Array.isArray(names) ? [...new Set(names.map((n) => String(n).toLowerCase()).filter((n) => COMPANION_DLLS.has(n)))] : []);
 
 // A null-terminated ASCII name at a file offset, lower case.
 function nameAt(b, at) {

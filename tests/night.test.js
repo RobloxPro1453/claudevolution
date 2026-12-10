@@ -103,7 +103,8 @@ test("gece: sahip notu çalışan işin sonraki adımına bir kez verilir; makbu
     git(["add", "-A"], v.root); git(["commit", "-qm", "spec"], v.root);
     git(["checkout", "-qb", "cv/T-001"], v.root); writeText(path.join(v.root, "src/x.js"), "x\n"); git(["add", "-A"], v.root); git(["commit", "-qm", "x"], v.root); git(["checkout", "-q", "main"], v.root);
     const first = await verifyTask(v.root, "T-001", { cfg: v });
-    ok(first.ok && readJson(path.join(v.root, ".evrim/receipts/T-001.json")).checkDigest, "makbuzda komut özeti");
+    const digestRec = readJson(path.join(v.root, ".evrim/receipts/T-001.json"));
+    ok(first.ok && digestRec.checkDigest && /^[0-9a-f]{64}$/.test(digestRec.hmac || ""), "makbuzda komut özeti ve HMAC imzası");
     eq((await verifyTask(v.root, "T-001", { cfg: v, skipRun: true })).checks.receipt.fresh, true);
     const other = await verifyTask(v.root, "T-001", { cfg: { ...v, test: nodeArgs("process.exit(3)") }, skipRun: true });
     ok(!other.ok && other.findings.some((f) => f.category === "stale_receipt" && /other commands/.test(f.description)), "başka komutla ölçülmüş makbuz kanıt değil");
@@ -153,4 +154,60 @@ test("gece: BITTI cv check geçmeden gelmez; STATUS.md bekleme nedenini sade sö
     recordHandoff(cfg, { kind: "billing", task: "T-1" });
     const doc = statusDoc(cfg, { now: new Date(Date.UTC(2026, 10, 18, 7, 0)), alive: [{ lane: 1, alive: true, current: "T-2", done: [] }] });
     ok(/Yoğun \(pahalı\) saat: ucuz model \d\d:\d\d'de/.test(doc) && /API bakiyesi bitti/.test(doc) && /Şerit 1: çalışıyor, şu an T-2/.test(doc), doc);
+});
+
+test("gece: kilit soak — eşzamanlı artışlarda kayıp yok; takılma süre sınırıyla düşer (B5)", async () => {
+    // B5 (MOTOR_V2_PLAN §2 T3 + §3 B5): deterministik soak — sabit süreç/artırım sayıları,
+    // rastgelelik ve uyku yok; tüm alt süreçler aynı anda başlar (çakışma azami), sonuç tam
+    // beklenen toplam olmalı: eksik varsa kilitsiz oku-değiştir-yaz ezmesi demektir.
+    // A7'nin saveState kilidi paralel pakette: bu dalda updateState/saveState yoksa yalnız
+    // filelock yolu koşar; A7 merge'ünden sonra aynı test saveState yolunu da otomatik sınar
+    // (koordinatör sırası A7 → B5). İki aşama da tek 25 sn'lik duvar saati üst limitini paylaşır:
+    // aşılırsa alt süreçler öldürülür ve test süre aşımı hatasıyla düşer (sonsuz bekleme yok).
+    const DEADLINE_MS = 25000, LOCK_TIMEOUT_MS = 15000, started = Date.now();
+    const runSoak = async (label, code, procCount) => {
+        const running = new Set(), jobs = [];
+        for (let i = 0; i < procCount; i++) {
+            const args = process.versions.deno ? ["eval", code] : ["--input-type=module", "-e", code];
+            const p = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+            running.add(p);
+            let stderr = "";
+            p.stderr.on("data", (d) => { stderr = (stderr + String(d)).slice(-4000); });
+            jobs.push(new Promise((resolve) => {
+                p.on("error", (e) => { running.delete(p); resolve({ code: -1, stderr: stderr + String(e) }); });
+                p.on("close", (code) => { running.delete(p); resolve({ code, stderr }); });
+            }));
+        }
+        const remaining = DEADLINE_MS - (Date.now() - started);
+        let timer;
+        const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`kilit soak zaman aşımı: ${label} ${DEADLINE_MS} ms içinde bitmedi`)), Math.max(remaining, 0)); });
+        try {
+            const results = await Promise.race([Promise.all(jobs), deadline]);
+            for (const r of results) eq(r.code, 0, `${label} alt süreç çıkışı (stderr: ${r.stderr.trim().slice(-500)})`);
+        } finally {
+            clearTimeout(timer);
+            for (const p of running) { try { p.kill(); } catch (_) { /* çoktan bitti */ } }
+        }
+    };
+    const lockUrl = pathToFileURL(path.resolve("core/lib/filelock.js")).href, utilUrl = pathToFileURL(path.resolve("core/lib/util.js")).href;
+
+    const PROCS = 6, PER_PROC = 20, EXPECTED = PROCS * PER_PROC;
+    const dir = tmpDir("lock-soak"), file = path.join(dir, "counter.json");
+    writeJson(file, { n: 0 });
+    const code = `const { withFileLock } = await import(${JSON.stringify(lockUrl)}); const { readJson, writeJson } = await import(${JSON.stringify(utilUrl)}); for (let i = 0; i < ${PER_PROC}; i++) withFileLock(${JSON.stringify(file)}, () => { const c = readJson(${JSON.stringify(file)}, { n: 0 }); writeJson(${JSON.stringify(file)}, { n: c.n + 1 }); }, { timeoutMs: ${LOCK_TIMEOUT_MS} });`;
+    await runSoak("filelock", code, PROCS);
+    eq(readJson(file, {}).n, EXPECTED, "kilit soak: kayıp artırma yok");
+    ok(!fs.existsSync(`${file}.lock`), "soak sonunda kilit dizini kalmamalı");
+
+    if (typeof agent.updateState === "function" && typeof agent.loadState === "function") {
+        const S_PROCS = 4, S_PER_PROC = 15, S_EXPECTED = S_PROCS * S_PER_PROC;
+        const sdir = tmpDir("state-soak"), cfg = { root: sdir, delegate: { stateDir: ".evrim/state/delegate" } };
+        if (typeof agent.saveState === "function") agent.saveState(cfg, { task: "soak", runs: [], cost: 0, n: 0 }, { timeoutMs: LOCK_TIMEOUT_MS });
+        const agentUrl = pathToFileURL(path.resolve("core/delegate/agent.js")).href;
+        const scode = `const agent = await import(${JSON.stringify(agentUrl)}); if (typeof agent.updateState !== "function") throw new Error("updateState yok"); const cfg = ${JSON.stringify(cfg)}; for (let i = 0; i < ${S_PER_PROC}; i++) agent.updateState(cfg, "soak", (s) => { s.n = (s.n || 0) + 1; s.cost = (s.cost || 0) + 1; s.runs.push({ i: s.n }); return s; }, { timeoutMs: ${LOCK_TIMEOUT_MS} });`;
+        await runSoak("saveState", scode, S_PROCS);
+        const final = agent.loadState(cfg, "soak");
+        eq([final.n, final.cost, final.runs.length], [S_EXPECTED, S_EXPECTED, S_EXPECTED], "saveState soak: kayıp artırma yok");
+        ok(!fs.existsSync(path.join(sdir, cfg.delegate.stateDir, "soak.json.lock")), "saveState soak sonunda kilit dizini kalmamalı");
+    }
 });

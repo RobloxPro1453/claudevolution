@@ -114,6 +114,8 @@ test("token: tarif başlıkları (Acceptance, keşif gereği); doğrulayıcı ka
     eq(parseAcceptance("Acceptance: tests/accept/T-1.test.js\nAcceptance-Cmd: node tests/accept/T-1.test.js\n"), { files: ["tests/accept/T-1.test.js"], cmd: ["node", "tests/accept/T-1.test.js"] });
     eq(parseAcceptance("Kabul: -\n"), { files: [], cmd: null });
     eq(parseAcceptance('Acceptance-Cmd: "C:/Program Files/node.exe" t.js\n').cmd, ["C:/Program Files/node.exe", "t.js"], "tırnaklı yol bölünmez");
+    eq(parseAcceptance("Acceptance-Cmd: 'C:/Program Files/node.exe' t.js\n").cmd, ["C:/Program Files/node.exe", "t.js"], "tek tırnaklı yol da bölünmez (H57)");
+    eq(parseAcceptance('Acceptance-Cmd: ["C:/Program Files/node.exe", "t.js"]\n').cmd, ["C:/Program Files/node.exe", "t.js"], "JSON dizi biçimi aynen (H57)");
     eq([needsScout("Scope: -\n"), needsScout("Scope: src/a.js\n## Known facts\n- src/a.js:12 add()\n## Steps\n"), needsScout("Scope: src/a.js\n## Known facts\n\n## Steps")], [true, false, true]);
 
     const cfg = gitProject("accept");

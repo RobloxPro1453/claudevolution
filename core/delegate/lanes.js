@@ -12,6 +12,11 @@ import { parseDeclaredScope } from "./verify.js";
 import { withFileLock } from "../lib/filelock.js";
 import { redact } from "../lib/process.js";
 import { readHandoff, recordHandoff } from "./choose.js";
+import { planGroups, scopesOverlap } from "../fleet/master-brain.js";
+
+// Tek çekirdek (C1/M1) `master-brain.js`'dedir; buradan aynı kimlikle dışa verilir
+// (filo ve şerit aynı `scopesOverlap`/`planGroups` fonksiyonunu kullanır).
+export { planGroups, scopesOverlap };
 
 const CV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "cv.js");
 const lanesDir = (cfg) => path.join(stateDir(cfg), "lanes");
@@ -30,15 +35,7 @@ export function split(tasks, lanes) {
 
 // Two declared scopes (files, folders, globs) may touch the same file: compared by their fixed prefix, so a
 // folder and a file under it overlap, and a pattern with no fixed part overlaps everything (careful side).
-const scopeStem = (s) => String(s).replace(/\\/g, "/").replace(/^\.\//, "").split(/[*?[{]/)[0];
-export function scopesOverlap(a, b) {
-    if (!Array.isArray(a) || !Array.isArray(b) || !a.length || !b.length) return false;
-    for (const x of a) for (const y of b) {
-        const p = scopeStem(x), q = scopeStem(y);
-        if (!p || !q || p === q || p.startsWith(q.endsWith("/") ? q : q + "/") || q.startsWith(p.endsWith("/") ? p : p + "/")) return true;
-    }
-    return false;
-}
+// The single implementation is `scopesOverlap` in ../fleet/master-brain.js (re-exported above).
 
 // Which lane runs which tasks. A task and everything it depends on (Depends-On:) share a lane, so a
 // prerequisite is always finished, in the same lane, before its dependent starts (round-robin put them in
@@ -47,16 +44,10 @@ export function scopesOverlap(a, b) {
 // (ERRATA E9): two lanes editing one file never run at once. Groups are spread over the lanes, largest first;
 // each lane keeps the topological order.
 export function planLanes(order, lanes, { deps = {}, scopes = {} } = {}) {
-    const parent = new Map(order.map((t) => [t, t]));
-    const find = (t) => { while (parent.get(t) !== t) { parent.set(t, parent.get(parent.get(t))); t = parent.get(t); } return t; };
-    const union = (a, b) => { const x = find(a), y = find(b); if (x !== y) parent.set(y, x); };
-    for (const t of order) for (const d of deps[t] || []) if (parent.has(d)) union(t, d);
-    for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) if (scopesOverlap(scopes[order[i]], scopes[order[j]])) union(order[i], order[j]);
-    const groups = new Map();
-    for (const t of order) { const r = find(t); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(t); }
-    const n = Math.max(1, Math.min(lanes, groups.size));
+    const groups = planGroups(order, { depsOf: (t) => deps[t] || [], scopesOf: (t) => scopes[t] });
+    const n = Math.max(1, Math.min(lanes, groups.length));
     const bins = Array.from({ length: n }, () => []);
-    for (const g of [...groups.values()].sort((a, b) => b.length - a.length || order.indexOf(a[0]) - order.indexOf(b[0]))) {
+    for (const g of [...groups].sort((a, b) => b.length - a.length || order.indexOf(a[0]) - order.indexOf(b[0]))) {
         const i = bins.reduce((best, bin, k) => (bin.length < bins[best].length ? k : best), 0);
         bins[i].push(...g);
     }

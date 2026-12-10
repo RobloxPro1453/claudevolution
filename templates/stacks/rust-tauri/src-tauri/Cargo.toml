@@ -1,0 +1,23 @@
+[package]
+name = "{{crate}}"
+version = "0.1.0"
+edition = "2021"
+# The program checks start (cv check reads this, never "the newest file in target/").
+default-run = "{{crate}}"
+
+[lib]
+# The Tauri program needs a library target next to the binary (the entry point lives there).
+name = "{{crate}}_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+# One small, fast file: link-time optimisation, one codegen unit, symbols stripped.
+lto = true
+codegen-units = 1
+strip = true
