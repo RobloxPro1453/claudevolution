@@ -404,3 +404,65 @@ test("slot: yönetici açlık sayaçlarını işler ve sunulanı sıfırlar", ()
     eq(third.counts, { top: 1, low: 1 }, "eşik aşılınca bir slot devredilir");
     eq(pm.snapshot().projects.find((p) => p.id === "low").starved, 0, "sunulan proje sıfırlanır");
 });
+
+// --- C4: tek kapasite çekirdeği (autonomy/share.js) — davranış değişmezliği ---
+// Karar: tek zamanlayıcı yok; pay/adillik aritmetiği share.js'de tek kaynak, politika her tarafta.
+// Aşağıdaki testler çekirdeği, taşıma öncesi gömülü formüllerle birebir karşılaştırır.
+import * as share from "../core/autonomy/share.js";
+
+test("C4 çekirdek: withinShareTurn eski gömülü formülle birebir (sınır + epsilon)", () => {
+    const eski = (used, weight, least) => used / weight <= least + 1 / weight + 1e-9;
+    const cases = [
+        [0, 1, 0], [1, 1, 0], [2, 1, 0], [2, 1, 1], [3, 2, 1], [4, 2, 1],
+        [1, 2, 0], [2, 2, 0], [5, 4, 0.5], [1 + 5e-10, 1, 0], [1 + 2e-9, 1, 0],
+    ];
+    for (const [used, weight, least] of cases) {
+        eq(share.withinShareTurn(used, weight, least), eski(used, weight, least), `used=${used} w=${weight} least=${least}`);
+    }
+    eq(share.withinShareTurn(1 + 5e-10, 1, 0), true, "epsilon içi: bir pay sınırı");
+    eq(share.withinShareTurn(1 + 2e-9, 1, 0), false, "epsilon dışı: sınır aşıldı");
+});
+
+test("C4 çekirdek: leastShareScore ve shareScore eski hesapla aynı", () => {
+    eq(share.shareScore(3, 2), 1.5);
+    eq(share.leastShareScore([{ used: 2, weight: 1 }, { used: 1, weight: 2 }]), 0.5);
+    eq(share.leastShareScore([{ used: 4, weight: 2 }]), 2);
+    ok(share.leastShareScore([]) === Infinity, "boş kümede Math.min() davranışı (Infinity) korunur");
+});
+
+test("C4 çekirdek: primarySlotCapacity eski gömülü formülle birebir (tüm aralık)", () => {
+    const eski = (n, pay, aclik) => {
+        let c = Math.min(n, Math.max(pay > 0 ? 1 : 0, Math.ceil(n * pay)));
+        if (aclik && c >= n) c = Math.max(0, n - 1);
+        return c;
+    };
+    for (let n = 0; n <= 6; n++) {
+        for (const pay of [0, 0.25, 0.5, 1]) {
+            for (const aclik of [false, true]) {
+                eq(share.primarySlotCapacity(n, pay, aclik), eski(n, pay, aclik), `n=${n} pay=${pay} aclik=${aclik}`);
+            }
+        }
+    }
+    eq(share.primarySlotCapacity(4, 0.5, false), 2, "payın yarısı");
+    eq(share.primarySlotCapacity(1, 0.5, true), 0, "tek slotta açlık rezervi birincili sıfırlar");
+    eq(share.primarySlotCapacity(3, 0, false), 0, "pay sıfırsa birincil yok");
+});
+
+test("C4: PM assignSlots çekirdek üzerinden aynı kapasiteyi verir", () => {
+    const tam = assignSlots([{ id: "top", priority: 9 }, { id: "low", priority: 0 }], ["s1", "s2"], { primaryShare: 1 });
+    eq(tam.counts, { top: 2 }, "açlık yoksa birincil tüm slotları alabilir");
+    const rezerve = assignSlots([{ id: "top", priority: 9 }, { id: "low", priority: 0, starved: STARVE_AFTER }], ["s1", "s2"], { primaryShare: 1 });
+    eq(rezerve.counts, { top: 1, low: 1 }, "açlıkta son slot rezerve edilir");
+});
+
+test("C4: share.turn çekirdek üzerinden aynı sırayı verir (iki proje, ağırlık 1)", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("c4-share"), "home");
+    const now = new Date("2026-11-12T10:00:00Z"), week = "2026-11-07T03:00:00.000Z";
+    const a = tmpDir("c4-a"), b = tmpDir("c4-b");
+    eq(share.turn(a, "a", 1, now, week).ok, true);
+    eq(share.turn(b, "b", 1, now, week).ok, true);
+    share.charge(a, now); share.charge(a, now);
+    eq(share.turn(a, "a", 1, now, week).ok, false, "a iki çevrim önde: sıra b'de (eski davranış)");
+    share.charge(b, now);
+    eq(share.turn(a, "a", 1, now, week).ok, true, "fark bir çevrime indi");
+});
