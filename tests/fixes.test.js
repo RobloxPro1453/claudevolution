@@ -97,6 +97,10 @@ test("fix: doğrulayıcı test bildirimini doğrulama saymaz; derleme/test betik
     const re = forbiddenRegexes(cfg);
     ok(re.some((r) => r.test("tests/run.js")) && !re.some((r) => r.test("tests/other.test.js")), "yalnız koşucu betiği yasak");
     eq(runnerScripts({ test: [process.execPath, "-e", "x"] }), [], "mutlak yol ve kod parçası betik sayılmaz");
+    eq(runnerScripts({ test: ["npm", "test"] }), ["^package\\.json$"], "npm dolaylı betiği package.json'a bağlı");
+    eq(runnerScripts({ test: ["deno", "task", "test"] }), ["^deno\\.json(c)?$"], "deno task deno.json'a bağlı");
+    eq(runnerScripts({ build: ["make"] }), ["^Makefile$"], "make Makefile'a bağlı");
+    eq(runnerScripts({ build: ["npm", "run", "build"], test: ["npm", "test"] }), ["^package\\.json$"], "aynı dolaylı betik iki kez eklenmez");
 });
 
 test("fix: cv init üst klasördeki başka bir depoya commit atmaz; journalTail satır sayısı; council model adı", () => {

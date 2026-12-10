@@ -627,9 +627,9 @@ export async function verifyTask(root, taskId, opts = {}) {
     const receiptPath = path.join(root, ".evrim", "receipts", `${taskId}.json`);
     const prevReceipt = readJson(receiptPath, null);
     checks.receipt.present = !!prevReceipt;
-    // Fresh = same tree and, when the receipt says, measured with the same commands (H54).
+    // Fresh = same tree and measured with the same commands (H54); no checkDigest means never fresh.
     const digest = checkDigest(cfg, specText);
-    checks.receipt.fresh = !!(prevReceipt && treeSha && prevReceipt.treeSha === treeSha && (!prevReceipt.checkDigest || prevReceipt.checkDigest === digest));
+    checks.receipt.fresh = !!(prevReceipt && treeSha && prevReceipt.treeSha === treeSha && prevReceipt.checkDigest && prevReceipt.checkDigest === digest);
     checks.receipt.treeSha = prevReceipt ? prevReceipt.treeSha || null : null;
 
     let buildOk = cfg.build ? null : true;
@@ -637,6 +637,17 @@ export async function verifyTask(root, taskId, opts = {}) {
     const runImpl = opts.run || defaultRun;
 
     if (opts.skipRun) {
+        // Fail-closed: a required receipt that is absent is a blocker on its own, not an else-if afterthought.
+        if (opts.requireReceipt && !prevReceipt) {
+            findings.push({
+                category: "missing_receipt",
+                severity: "major",
+                blocker: true,
+                protects: "Verification receipt required",
+                evidence: `missing ${slash(path.relative(root, receiptPath))}`,
+                description: `Missing verification receipt for ${taskId}`
+            });
+        }
         if (prevReceipt && treeSha && prevReceipt.treeSha && prevReceipt.treeSha !== treeSha) {
             findings.push({
                 category: "stale_receipt",
@@ -664,15 +675,6 @@ export async function verifyTask(root, taskId, opts = {}) {
                 evidence: `receipt buildOk=${prevReceipt.buildOk}, testOk=${prevReceipt.testOk}`,
                 description: `Existing receipt records failing build/test for ${taskId}`
             });
-        } else if (opts.requireReceipt && !prevReceipt) {
-            findings.push({
-                category: "missing_receipt",
-                severity: "major",
-                blocker: true,
-                protects: "Verification receipt required",
-                evidence: `missing ${slash(path.relative(root, receiptPath))}`,
-                description: `Missing verification receipt for ${taskId}`
-            });
         }
         // Never self-grade: a receipt whose build/test result came only from the coding agent's own run
         // (testsBy "agent") is not proof. Its result is not adopted; the build and test stay unverified.
@@ -683,11 +685,32 @@ export async function verifyTask(root, taskId, opts = {}) {
         } else if (selfGraded && checks.receipt.fresh && prevReceipt.buildOk !== false && prevReceipt.testOk !== false) {
             findings.push({
                 category: "self_graded_receipt",
-                severity: "minor",
-                blocker: false,
+                severity: "major",
+                blocker: true,
                 protects: "Independent verification (never self-grade)",
                 evidence: `receipt testsBy=agent, treeSha=${prevReceipt.treeSha}`,
                 description: `Build/test of ${taskId} were run only by the coding agent; run verify without --skip-run for proof`
+            });
+        }
+        // Fail-closed: a configured build/test whose boolean result the receipt did not carry is unverified.
+        if (cfg.build && typeof buildOk !== "boolean") {
+            findings.push({
+                category: "missing_build_result",
+                severity: "major",
+                blocker: true,
+                protects: "Build result required from receipt",
+                evidence: `receipt buildOk=${prevReceipt ? prevReceipt.buildOk : "missing"}`,
+                description: `Receipt for ${taskId} carries no boolean buildOk; run verify without --skip-run`
+            });
+        }
+        if (cfg.test && typeof testOk !== "boolean") {
+            findings.push({
+                category: "missing_test_result",
+                severity: "major",
+                blocker: true,
+                protects: "Test result required from receipt",
+                evidence: `receipt testOk=${prevReceipt ? prevReceipt.testOk : "missing"}`,
+                description: `Receipt for ${taskId} carries no boolean testOk; run verify without --skip-run`
             });
         }
     } else if (cfg.build || cfg.test) {

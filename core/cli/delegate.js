@@ -51,7 +51,7 @@ export async function run(args) {
         const base = typeof args.base === "string" ? args.base : undefined;
         const skipRun = Boolean(args["skip-run"]);
         const review = Boolean(args.review);
-        const res = await verify.verifyTask(cfg.root, task, { cfg, base, skipRun, review });
+        const res = await verify.verifyTask(cfg.root, task, { cfg, base, skipRun, ...(skipRun ? { requireReceipt: true } : {}), review });
         console.log(`${res.verdict} ${res.taskId} (${res.branch}${res.treeSha ? ", tree " + res.treeSha.slice(0, 8) : ""})`);
         for (const f of res.findings) {
             console.log(`- [${f.blocker ? "BLOCKER" : "WARN"}] ${f.category}: ${f.description || f.evidence}`);

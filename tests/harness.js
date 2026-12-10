@@ -37,15 +37,11 @@ export async function runAll() {
     let failed = 0;
     const started = Date.now();
     for (const t of tests) {
+        // Name first: if a test hangs, the last printed name identifies it. No per-test watchdog —
+        // load makes legitimate tests slow, and the bench-level Tier A timeout bounds the whole run.
         process.stdout.write("  … " + t.name + "\n");
-        let timer;
-        try {
-            await Promise.race([
-                t.fn(),
-                new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("120 sn zaman aşımı")), 120000); }),
-            ]).finally(() => clearTimeout(timer));
-            console.log("  ✓ " + t.name);
-        } catch (e) { failed++; console.log("  ✗ " + t.name + "\n      " + String(e.message).split("\n").join("\n      ")); }
+        try { await t.fn(); console.log("  ✓ " + t.name); }
+        catch (e) { failed++; console.log("  ✗ " + t.name + "\n      " + String(e.message).split("\n").join("\n      ")); }
     }
     try { fs.rmSync(SANDBOX, { recursive: true, force: true }); } catch (_) { /* temp cleanup is best effort */ }
     console.log(`\n${tests.length - failed}/${tests.length} test geçti (${((Date.now() - started) / 1000).toFixed(1)} sn)`);

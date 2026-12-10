@@ -8,6 +8,7 @@ import { init } from "../core/cli/init.js";
 import { gate, pace, paceReview, weekFraction, weeklyCeiling, sleepUntil } from "../core/autonomy/gates.js";
 import { acquire, lockInfo, release } from "../core/autonomy/lock.js";
 import * as share from "../core/autonomy/share.js";
+import { acquire as acquireFileLock, release as releaseFileLock } from "../core/lib/filelock.js";
 import * as memory from "../core/autonomy/memory.js";
 import { begin, end, loadState } from "../core/autonomy/cycle.js";
 import { find, fix } from "../core/autonomy/recover.js";
@@ -171,6 +172,42 @@ test("kapı: uyku süresi sınırları", () => {
     eq(sleepUntil(now, null), 3600);
 });
 
+test("kapı: tek değer bilinirken bilinen eşik uygulanır (five=95, week=unknown → CIK; five=10, week=unknown → GO değil KUCUK)", () => {
+    const now = at("2026-11-17T15:00:00Z"); // f = 0.5, tavan 75
+    // Partial format: each dimension is number|null, independently unknown.
+    eq(gate({ five: 95, week: null, fiveResetsAt: "2026-11-17T15:10:00Z" }, AUT, now).decision, "CIK");
+    eq(gate({ five: 95, week: null, fiveResetsAt: "2026-11-17T15:10:00Z" }, AUT, now).sleepSeconds, 720);
+    eq(gate({ five: 86, week: null }, AUT, now).decision, "KUCUK");
+    eq(gate({ five: 10, week: null }, AUT, now).decision, "KUCUK"); // GO değil: hafta bilinmiyor
+    eq(gate({ five: null, week: 80 }, AUT, now).decision, "CIK"); // bilinen hafta tavanı aştı
+    eq(gate({ five: null, week: 72 }, AUT, now).decision, "KUCUK"); // tavana 5 puandan yakın
+    eq(gate({ five: null, week: 10 }, AUT, now).decision, "KUCUK"); // GO değil: 5s bilinmiyor
+    // Legacy "unknown" string still reads as unknown in that dimension only.
+    eq(gate({ five: 95, week: "unknown" }, AUT, now).decision, "CIK");
+    eq(gate({ five: 10, week: "unknown" }, AUT, now).decision, "KUCUK");
+    // Both unknown: streak contract preserved (KUCUK, KUCUK, CIK).
+    const streak = { unknownStreak: 0 };
+    eq(gate({ five: null, week: null, state: streak }, AUT, now).decision, "KUCUK");
+    eq(gate({ five: null, week: null, state: streak }, AUT, now).decision, "KUCUK");
+    eq(gate({ five: null, week: null, state: streak }, AUT, now).decision, "CIK");
+});
+
+test("kapı: autoFallback bilinen değeri ezmez, yalnız eksik boyutu doldurur", () => {
+    const now = at("2026-11-17T15:00:00Z"); // f = 0.5, tavan 75
+    // Local estimate: 2000 token -> five %0.2 (limit 1e6), week %2 (limit 1e5).
+    const entries = [{ tsMs: Date.parse("2026-11-17T14:00:00Z"), input: 1000, output: 1000, cacheCreation: 0, cacheRead: 0, id: "kf1" }];
+    const fb = { autoFallback: true, root: ".", cfg: {}, quotaOpts: { entries, quota: { fiveHourTokenLimit: 1000000, weeklyTokenLimit: 100000 }, skipMtimePrune: true } };
+    // Known five=95 stays 95 (estimate %0.2 would pass the gate); missing week is filled with %2.
+    const g = gate({ five: 95, week: null, fiveResetsAt: "2026-11-17T16:00:00Z" }, AUT, now, fb);
+    eq([g.decision, g.five, g.week, g.quotaSource], ["CIK", 95, 2, "local-blocks"]);
+    // Known week=80 stays 80 (estimate %2 would reopen); missing five is filled with %0.2.
+    const g2 = gate({ five: null, week: 80 }, AUT, now, fb);
+    eq([g2.decision, g2.week, g2.five], ["CIK", 80, 0.2]);
+    // Known low five + filled week: both dimensions known now, so GO is allowed again.
+    const g3 = gate({ five: 10, week: null }, AUT, now, fb);
+    eq([g3.decision, g3.five, g3.week], ["GO", 10, 2]);
+});
+
 // ---------------------------------------------------------------- lock
 test("kilit: ikinci oturum giremez, 90 dakikada bayatlar", () => {
     const file = path.join(tmpDir("lock"), "lock");
@@ -185,17 +222,64 @@ test("kilit: ikinci oturum giremez, 90 dakikada bayatlar", () => {
     eq(lockInfo(file, 90, at("2026-11-12T11:31:00Z")).session, "b");
 });
 
-test("kilit: yalnız sahibi bırakır; aynı oturum yeniden alabilir", () => {
+test("kilit: yalnız sahibi bırakır; aynı süreç (pid) aynı oturumla yeniden alabilir", () => {
     const file = path.join(tmpDir("lock"), "lock");
     const t0 = at("2026-11-12T10:00:00Z");
-    acquire(file, "a", 90, t0);
-    eq(acquire(file, "a", 90, t0).ok, true);
+    const first = acquire(file, "a", 90, t0);
+    eq(first.pid, process.pid, "kilit kaydında pid olmalı");
+    ok(typeof first.token === "string" && first.token.length >= 8, "kilit kaydında token olmalı");
+    eq(lockInfo(file, 90, t0).pid, process.pid);
+    eq(acquire(file, "a", 90, t0).ok, true); // aynı pid + aynı session: yeniden giriş serbest
     eq(release(file, "b").ok, false);
     ok(fs.existsSync(file), "başkası bırakamaz");
     eq(release(file, "a").ok, true);
     ok(!fs.existsSync(file), "kilit silinmeli");
     eq(lockInfo(file, 90).held, false);
     eq(release(file, "a").ok, true); // yokken bırakmak hata değil
+});
+
+test("kilit: bozuk kilit dosyası boş sayılmaz (mtime yaşına göre bayatlar)", () => {
+    const file = path.join(tmpDir("lock-corrupt"), "lock");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const yarim = "{\"session\":\"a\",\"at\":";
+    fs.writeFileSync(file, yarim);
+    const now = new Date();
+    let info = lockInfo(file, 90, now);
+    eq([info.held, info.corrupt, info.stale], [true, true, false], "taze bozuk kilit boş sayılmaz");
+    const busy = acquire(file, "b", 90, now);
+    eq(busy.ok, false, "taze bozuk kilit devralınamaz");
+    eq(busy.holder.corrupt, true);
+    eq(fs.readFileSync(file, "utf8"), yarim, "taze bozuk kilit ezilmemeli");
+    // mtime 100 dakika geriye: bayatlar ve atomik devralınır (yerinde ezme yok, geçerli kayıt oluşur).
+    const old = new Date(now.getTime() - 100 * 60000);
+    fs.utimesSync(file, old, old);
+    info = lockInfo(file, 90, now);
+    eq([info.held, info.corrupt, info.stale], [true, true, true], "yaşlı bozuk kilit bayatlar");
+    const take = acquire(file, "b", 90, now);
+    eq([take.ok, take.takenOver], [true, true]);
+    const after = lockInfo(file, 90, now);
+    eq([after.held, after.corrupt, after.stale, after.session], [true, false, false, "b"], "devralınan kilit geçerli kayıt olmalı");
+});
+
+test("kilit: aynı session farklı süreç kilidi devralamaz", () => {
+    const file = path.join(tmpDir("lock-pid"), "lock");
+    const t0 = at("2026-11-12T10:00:00Z");
+    const first = acquire(file, "a", 90, t0, "", { pid: 1111 });
+    eq([first.ok, first.pid], [true, 1111]);
+    const second = acquire(file, "a", 90, t0, "", { pid: 2222 });
+    eq(second.ok, false, "aynı session + farklı pid + taze kilit: busy");
+    eq(second.holder.pid, 1111);
+    eq(lockInfo(file, 90, t0).pid, 1111, "kilit ilk sahibin kalmalı");
+    const again = acquire(file, "a", 90, t0, "", { pid: 1111 });
+    eq(again.ok, true, "aynı pid yeniden girebilir");
+    eq(again.token, first.token, "yeniden girişte token korunur");
+    // Bayatlayınca farklı pid devralabilir; eski token yeni kilidi bırakamaz.
+    const stale = acquire(file, "a", 90, at("2026-11-12T11:31:00Z"), "", { pid: 2222 });
+    eq([stale.ok, stale.takenOver], [true, true]);
+    eq(release(file, "a", false, { token: first.token }).ok, false, "token eşleşmezse bırakılmaz");
+    ok(fs.existsSync(file), "başkasının taze kilidi silinmemeli");
+    eq(release(file, "a", false, { token: stale.token }).ok, true);
+    ok(!fs.existsSync(file), "token eşleşince bırakılır");
 });
 
 // ---------------------------------------------------------------- share
@@ -216,6 +300,29 @@ test("pay: iki proje sırayla çalışır, ağırlık payı belirler", () => {
     eq(share.turn(a, "a", 1, at("2026-11-14T11:00:00Z"), week).ok, true, "b 48 saattir yok");
     // Yeni hafta: sayaçlar sıfırlanır.
     eq(share.turn(a, "a", 1, at("2026-11-14T11:00:00Z"), "2026-11-14T03:00:00.000Z").mine.used, 0);
+});
+
+test("pay: projects.json kilitliyken turn/charge gün kaybetmez", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("share-lock"), "home");
+    const now = at("2026-11-12T10:00:00Z"), week = "2026-11-07T03:00:00.000Z";
+    const a = tmpDir("pla");
+    eq(share.turn(a, "a", 1, now, week).ok, true);
+    share.charge(a, now);
+    const regPath = share.registryPath();
+    const before = readText(regPath);
+    const held = acquireFileLock(regPath, { timeoutMs: 100 });
+    try {
+        const t = share.turn(a, "a", 1, now, week, { timeoutMs: 100 });
+        eq(t.ok, false, "kilitliyken turn zarifçe reddetmeli");
+        ok(Array.isArray(t.active), "turn.active dizi kalmalı (cycle sözleşmesi)");
+        eq(share.charge(a, now, { timeoutMs: 100 }), undefined, "charge dönüş biçimi değişmemeli");
+    } finally {
+        releaseFileLock(held);
+    }
+    eq(readText(regPath), before, "kilitliyken kayıt bozulmamalı");
+    eq(share.turn(a, "a", 1, now, week).ok, true, "kilit kalkınca turn yine çalışır");
+    share.charge(a, now);
+    eq(share.listProjects().find((p) => p.name === "a").used, 2, "kayıt sağlam, sayaç kilit sonrası işler");
 });
 
 // ---------------------------------------------------------------- memory
@@ -372,4 +479,22 @@ test("gate: tempo ölçülür; kapanan pencere düşük bittiyse 'yavaş kaldı'
     eq(paceReview(old, { five: 2, resets: "B" }, g).hint.startsWith("yavaş"), true);
     eq(paceReview(old, { five: 60, resets: "A" }, g), null);
     eq(paceReview([{ five: 88, resets: "A", mode: "NORMAL" }], { five: 1, resets: "B" }, g).hint.startsWith("iyi"), true);
+});
+
+test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki konumsalı yemez)", async () => {
+    const { parseArgs } = await import("../core/lib/util.js");
+    // --flag=deger: sonraki arguman konumsal kalir, yenmez.
+    eq(parseArgs(["--flag=deger", "konum"]).flag, "deger", "--flag=deger");
+    eq(parseArgs(["--flag=deger", "konum"])._, ["konum"], "sonraki konumsal yenmez");
+    // Bos deger de gecerlidir.
+    eq(parseArgs(["--flag=", "konum"]).flag, "", "bos deger");
+    eq(parseArgs(["--flag=", "konum"])._, ["konum"], "bos degerde de konumsal yenmez");
+    // Degerdeki "=" korunur (yalniz ilk "=" bolunur).
+    eq(parseArgs(["--flag=9=3"]).flag, "9=3", "= iceren deger");
+    eq(parseArgs(["--flag=--diger"]).flag, "--diger", "tireli deger");
+    // Eski bicimler aynen kalir: --flag deger / --flag (true) / sonraki bayrak deger olmaz.
+    eq(parseArgs(["--flag", "deger"]).flag, "deger", "--flag deger");
+    eq(parseArgs(["--flag"]).flag, true, "yalniz --flag");
+    eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
+    eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
 });

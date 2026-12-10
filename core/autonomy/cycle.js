@@ -4,7 +4,7 @@ import path from "node:path";
 import { git, nowIso, num, readJson, stamp, writeJson } from "../lib/util.js";
 import { autonomyDir, stateDir } from "../lib/config.js";
 import { gate, pace, sameWindow, weekStartIso } from "./gates.js";
-import { acquire, release } from "./lock.js";
+import { acquire, lockInfo, release } from "./lock.js";
 import * as share from "./share.js";
 import * as memory from "./memory.js";
 import { find } from "./recover.js";
@@ -19,16 +19,22 @@ const fresh = () => ({ total: 0, idleCycles: 0, sinceDistill: 0, lastDistillAt: 
 export const loadState = (cfg) => ({ ...fresh(), ...readJson(cycleState(cfg), {}) });
 export const lastQuota = (cfg) => readJson(quotaFile(cfg), null);
 
+// Partial readings stay partial: each of five/week is a number or null on its own (a missing side must
+// not discard the known side), so gates.js can act on whichever window was actually read. Only when
+// neither side was read is there no usage at all (null). Shape: { five: number|null, week: number|null,
+// fiveResetsAt: string|null, weekResetsAt: string|null }.
 export function parseUsage(args) {
     const five = num(args.five), week = num(args.week);
-    if (five === null || week === null) return null;
+    if (five === null && week === null) return null;
     return { five, week, fiveResetsAt: typeof args["five-resets"] === "string" ? args["five-resets"] : null, weekResetsAt: typeof args["week-resets"] === "string" ? args["week-resets"] : null };
 }
 // A real reading (not the local estimate) also calibrates the guard's local meter for this account (H73).
 export function rememberQuota(cfg, usage, now = new Date(), opts = {}) {
     if (!usage) return;
     writeJson(quotaFile(cfg), { ...usage, at: nowIso(now) });
-    if (usage.source !== "local-blocks" && opts.calibrate !== false) calibrate.observe(cfg, usage, now, opts);
+    // Calibration compares a reading against local estimates; a partial reading (one side null) would
+    // poison the last-reading record, so only complete readings calibrate.
+    if (usage.source !== "local-blocks" && opts.calibrate !== false && typeof usage.five === "number" && typeof usage.week === "number") calibrate.observe(cfg, usage, now, opts);
 }
 
 // Is a distillation due? Every distillEveryCycles working cycles, or once a day, if there is anything new.
@@ -56,12 +62,18 @@ export function begin(cfg, args = {}, now = new Date(), opts = {}) {
     if (notes.stop) return done("DUR", ["NEDEN: sahibi NOTLAR.md'ye DUR yazmış; o satır silinene kadar çalışılmaz"]);
 
     const lockFile = path.join(autonomyDir(cfg), "lock");
+    // This session already has an open cycle and its lock is still fresh: busy, even though the lock
+    // layer would let the same pid re-enter. A stale/absent lock falls through to acquire's takeover.
+    if (state.open && state.open.id === id) {
+        const cur = lockInfo(lockFile, cfg.autonomy.lockStaleMinutes, now);
+        if (cur.held && !cur.stale) return done("MESGUL", [`NEDEN: oturum ${id} zaten açık bir çevrimde çalışıyor (${cur.ageMin} dakikadır)`]);
+    }
     const mine = acquire(lockFile, id, cfg.autonomy.lockStaleMinutes, now);
-    if (!mine.ok) return done("MESGUL", [`NEDEN: oturum ${mine.holder.session} ${mine.holder.ageMin} dakikadır çalışıyor`]);
-    if (mine.takenOver) out.push(`KURTARMA: önceki çevrim (${mine.holder.session}) kilidi bırakmadan ölmüş; kilit devralındı`);
+    if (!mine.ok) return done("MESGUL", [`NEDEN: oturum ${mine.holder.session || "bilinmeyen"} ${mine.holder.ageMin} dakikadır çalışıyor`]);
+    if (mine.takenOver) out.push(`KURTARMA: önceki çevrim (${mine.holder.session || "bilinmeyen"}) kilidi bırakmadan ölmüş; kilit devralındı`);
     const machine = acquire(share.machineLock(), cfg.project + ":" + id, cfg.autonomy.lockStaleMinutes, now, cfg.project);
-    if (!machine.ok) { release(lockFile, id); return done("MESGUL", [`NEDEN: bu makinede başka bir proje çevrimde (${machine.holder.note || machine.holder.session})`]); }
-    const unlock = () => { release(lockFile, id); release(share.machineLock(), cfg.project + ":" + id); };
+    if (!machine.ok) { release(lockFile, id, false, { token: mine.token }); return done("MESGUL", [`NEDEN: bu makinede başka bir proje çevrimde (${machine.holder.note || machine.holder.session || "bilinmeyen"})`]); }
+    const unlock = () => { release(lockFile, id, false, { token: mine.token }); release(share.machineLock(), cfg.project + ":" + id, false, { token: machine.token }); };
 
     if (!args["ignore-final"] && !opts.ignoreFinal && !notes.unread.length) {
         const finalCheck = checkFinalForm(cfg, state, { skipVerify: Boolean(args["skip-verify"] || opts.skipVerify) });
@@ -194,7 +206,7 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
     }
     rememberQuota(cfg, resolvedUsage, now);
     const quota = usage
-        ? `kota 5s %${usage.five} / hafta %${usage.week}`
+        ? `kota 5s %${usage.five ?? "?"} / hafta %${usage.week ?? "?"}`
         : (fallbackGate ? `kota 5s %${fallbackGate.five} / hafta %${fallbackGate.week} (local-blocks)` : "kota okunamadı");
     let commits = 0;
     if (open.head) { const r = git(["rev-list", "--count", `${open.head}..HEAD`], cfg.root); if (r.ok) commits = parseInt(r.out, 10) || 0; }
@@ -203,7 +215,7 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
         if (r.ok) commits = Math.max(commits, parseInt(r.out, 10) || 0);
     }
 
-    const cycleBurn = (!sleepOnly && open.usage && resolvedUsage && (!open.usage.fiveResetsAt || !resolvedUsage.fiveResetsAt || sameWindow(open.usage.fiveResetsAt, resolvedUsage.fiveResetsAt)))
+    const cycleBurn = (!sleepOnly && open.usage && resolvedUsage && typeof open.usage.five === "number" && typeof resolvedUsage.five === "number" && (!open.usage.fiveResetsAt || !resolvedUsage.fiveResetsAt || sameWindow(open.usage.fiveResetsAt, resolvedUsage.fiveResetsAt)))
         ? Math.round((resolvedUsage.five - open.usage.five) * 10) / 10
         : null;
 
@@ -242,9 +254,18 @@ export function end(cfg, args = {}, now = new Date(), opts = {}) {
 
     state.open = null;
     writeJson(cycleState(cfg), state);
-    const lockFile = path.join(autonomyDir(cfg), "lock");
-    release(lockFile, id, true);
-    release(share.machineLock(), cfg.project + ":" + id);
+    // Release only when this end() is closing the very cycle that is open (state.open.id, captured
+    // before it was cleared): a mismatched or absent identity must never drop a live lock. The token
+    // read with the identity check is handed to release so a lock taken over in between survives.
+    // (The conscious force paths in recover / CLI lock are unaffected.)
+    if (open.id && id === open.id) {
+        const lockFile = path.join(autonomyDir(cfg), "lock");
+        const cur = lockInfo(lockFile, cfg.autonomy.lockStaleMinutes, now);
+        if (cur.held && cur.session === open.id) release(lockFile, open.id, false, cur.token ? { token: cur.token } : {});
+        const mLock = share.machineLock(), mId = cfg.project + ":" + open.id;
+        const mInfo = lockInfo(mLock, cfg.autonomy.lockStaleMinutes, now);
+        if (mInfo.held && mInfo.session === mId) release(mLock, mId, false, mInfo.token ? { token: mInfo.token } : {});
+    }
 
     const notes = memory.notes(cfg);
     const finalCheck = (!sleepOnly && !args["ignore-final"] && !opts.ignoreFinal && !notes.unread.length && !notes.stop)

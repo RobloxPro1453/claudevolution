@@ -6,14 +6,16 @@ import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.
 import { loadConfig, validate } from "../core/lib/config.js";
 import { apply, plan, render, run } from "../core/cli/adopt.js";
 
-function legacyProject() {
-    const dir = tmpDir("legacy");
+function legacyProject(opts = {}) {
+    const base = tmpDir(opts.label || "legacy");
+    const dir = opts.nested ? path.join(base, "deep", "proj") : base;
+    fs.mkdirSync(dir, { recursive: true });
     git(["init", "-q"], dir);
     const w = (rel, text) => writeText(path.join(dir, rel), text);
     writeJson(path.join(dir, "docs/workflow/config.json"), {
         project: "Eski", baseBranch: "develop", worktree: "../../eski-calisma/ds", claudeProjectDir: "~/.claude/projects/X",
-        build: ["make"], test: ["make", "test"], testMinutes: 4, tasksDir: "docs/tasks", taskPattern: "^DS-\\d+\\.md$", agentRules: "docs/tasks/README.md",
-        stateDir: "build/ds", metrics: "docs/workflow/metrics.jsonl", metricsTable: "docs/workflow/METRICS.md", codePaths: ["src/"],
+        build: ["make"], test: ["make", "test"], testMinutes: 4, tasksDir: opts.tasksDir || "docs/tasks", taskPattern: "^DS-\\d+\\.md$", agentRules: "docs/tasks/README.md",
+        stateDir: opts.stateDir || "build/ds", metrics: "docs/workflow/metrics.jsonl", metricsTable: "docs/workflow/METRICS.md", codePaths: ["src/"],
         agentCommitTrailer: "DeepSeek", forbiddenWrite: ["^vendor/"], skipDirs: "^(\\.git|build)(/|$)", agentIntro: "You work on Eski.",
         engineSearch: { file: "x" }, claudeWeights: { output: 20, cacheRead: 0.2, cacheWrite: 8, input: 4, modelFactor: { opus: 1 } }
     });
@@ -88,4 +90,40 @@ test("adopt: --apply yalnız ekler; eski dosyalar yerinde; ikinci kez değişikl
     const third = snapshot(dir);
     delete second[".evrim/adopt-plan.md"]; delete third[".evrim/adopt-plan.md"];
     eq(third, second, "ikinci apply bir şey değiştirdi");
+});
+
+test("adopt: kök dışı stateDir planda kopya satırı üretmez; dış secret.json projeye girmez", () => {
+    // Nested layout so "../../disari" lands in a folder we own, outside the project (runtime join).
+    const dir = legacyProject({ nested: true, label: "legacy-disari", stateDir: "../../disari" });
+    const disari = path.join(dir, "..", "..", "disari");
+    writeText(path.join(disari, "secret.json"), JSON.stringify({ gizli: "disari" }) + "\n");
+    writeText(path.join(disari, "DS-001.json"), JSON.stringify({ task: "DS-001", disari: true }) + "\n");
+
+    const p = plan(dir);
+    ok(!p.rows.some((r) => r.src.includes("disari")), "kök dışı stateDir için satır üretilmemeli");
+    ok(!p.rows.some((r) => r.action === "kopya" && r.src.includes("secret")), "kopya satırı olmamalı");
+    ok(JSON.stringify(p.notes).includes("stateDir reddedildi: kök dışı"), "red notu notes'ta olmalı");
+
+    apply(p);
+    ok(!fs.existsSync(path.join(dir, ".evrim/state/delegate/secret.json")), "dış secret.json projeye girmemeli");
+    ok(!fs.existsSync(path.join(dir, ".evrim/state/delegate/DS-001.json")), "kök dışı kayıt kopyalanmamalı");
+
+    // Defence in depth: even a hand-made plan row pointing outside must not be copied by apply().
+    const evil = plan(dir);
+    evil.rows.push({ src: "../../disari/*.json (2)", target: ".evrim/state/delegate/", action: "kopya", why: "sahte satır" });
+    apply(evil);
+    ok(!fs.existsSync(path.join(dir, ".evrim/state/delegate/secret.json")), "sahte satırla da dış dosya kopyalanmamalı");
+});
+
+test("adopt: kök dışı tasksDir config'e girmez ve dış tarifler listelenmez", () => {
+    const dir = legacyProject({ nested: true, label: "legacy-tasks-disari", tasksDir: "../../disari" });
+    const disari = path.join(dir, "..", "..", "disari");
+    writeText(path.join(disari, "DS-999.md"), "dış tarif\n");
+    writeText(path.join(disari, "README.md"), "dış kurallar\n");
+
+    const p = plan(dir);
+    eq(p.cfg.tasks.dir, "docs/tasks", "kök dışı tasksDir reddedilmeli, varsayılan kalmalı");
+    ok(JSON.stringify(p.notes).includes("tasksDir reddedildi: kök dışı"), "red notu notes'ta olmalı");
+    ok(!p.rows.some((r) => r.src.includes("disari") || r.src.includes("DS-999")), "dış tarifler listelenmemeli");
+    ok(p.rows.some((r) => r.src.startsWith("docs/tasks/DS-*.md")), "iç tarifler hâlâ listelenmeli");
 });

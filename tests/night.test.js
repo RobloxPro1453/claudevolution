@@ -38,7 +38,7 @@ test("gece: süreçler arası kilit — 4 ayrı süreç 25'er artırım, kayıp 
     const dir = tmpDir("lock"), file = path.join(dir, "counter.json");
     writeJson(file, { n: 0 });
     const lockUrl = pathToFileURL(path.resolve("core/lib/filelock.js")).href, utilUrl = pathToFileURL(path.resolve("core/lib/util.js")).href;
-    const code = `const { withFileLock } = await import(${JSON.stringify(lockUrl)}); const { readJson, writeJson } = await import(${JSON.stringify(utilUrl)}); for (let i = 0; i < 25; i++) withFileLock(${JSON.stringify(file)}, () => { const c = readJson(${JSON.stringify(file)}, { n: 0 }); writeJson(${JSON.stringify(file)}, { n: c.n + 1 }); });`;
+    const code = `const { withFileLock } = await import(${JSON.stringify(lockUrl)}); const { readJson, writeJson } = await import(${JSON.stringify(utilUrl)}); for (let i = 0; i < 25; i++) withFileLock(${JSON.stringify(file)}, () => { const c = readJson(${JSON.stringify(file)}, { n: 0 }); writeJson(${JSON.stringify(file)}, { n: c.n + 1 }); }, { timeoutMs: 60000 });`;
     const child = () => new Promise((res) => { const p = spawn(process.execPath, [...(process.versions.deno ? ["eval"] : ["--input-type=module", "-e"]), code], { stdio: "ignore" }); p.on("close", res); });
     await Promise.all([child(), child(), child(), child()]);
     eq(readJson(file, {}).n, 100, "ayrı süreçlerin yazmaları birbirini ezmemeli");

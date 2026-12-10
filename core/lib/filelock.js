@@ -16,7 +16,7 @@ export class LockBusyError extends Error { constructor(file) { super(`another pr
 const lockDir = (file) => `${file}.lock`;
 function readOwner(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, "owner.json"), "utf8")); } catch (_) { return null; } }
 
-export function acquire(file, { timeoutMs = 15000, alive = pidAlive } = {}) {
+export function acquire(file, { timeoutMs = 30000, alive = pidAlive } = {}) {
     const dir = lockDir(file), token = crypto.randomBytes(8).toString("hex");
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     const owner = { pid: process.pid, host: os.hostname(), token, at: new Date().toISOString() };
@@ -37,12 +37,22 @@ export function acquire(file, { timeoutMs = 15000, alive = pidAlive } = {}) {
             // Windows reports an existing directory as EPERM/EACCES; POSIX as EEXIST/ENOTEMPTY.
             if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes(e.code)) throw e;
         }
-        // Held: is its owner gone? (checked now and then: pidAlive is a process listing on Windows)
-        if (Date.now() - checkedStale > 500) {
+        // Held: is its owner gone? (checked now and then: pidAlive is a process listing on Windows.
+        // The check itself spawns a process, so keep it rare — several waiters polling tasklist at
+        // once starve the very holders they are waiting for and can push them past timeoutMs.)
+        if (Date.now() - checkedStale > 2000) {
             checkedStale = Date.now();
             const owner = readOwner(dir);
             const orphan = owner ? owner.host === os.hostname() && !alive(owner.pid) : (() => { try { return Date.now() - fs.statSync(dir).mtimeMs > 5000; } catch (_) { return true; } })();
-            if (orphan) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* someone else took it */ } continue; }
+            if (orphan) {
+                // Re-verify right before taking over: the directory may have been released and a new
+                // holder may have taken it since the check above (recursive delete would eat theirs).
+                const again = readOwner(dir);
+                const sameDead = again && owner && again.token === owner.token && !alive(again.pid);
+                const stillGone = !again && !owner;
+                if (sameDead || stillGone) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* someone else took it */ } }
+                continue;
+            }
         }
         if (Date.now() - start > timeoutMs) throw new LockBusyError(file);
         sleepSync(wait);

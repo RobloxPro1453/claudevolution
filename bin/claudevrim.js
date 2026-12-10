@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const LAUNCHER = "1";
-const BUNDLE_VERSION = "1.0.33";
+const BUNDLE_VERSION = "1.0.36";
 const REPO = process.env.CLAUDEVRIM_REPO || "https://github.com/RobloxPro1453/claudevolution";
 const isWin = process.platform === "win32";
 const HOME = process.env.CLAUDEVRIM_HOME || path.join(process.env.USERPROFILE || process.env.HOME || os.homedir(), ".claudevrim");
@@ -53,43 +53,59 @@ function readPkgVersion(dir) {
 }
 
 // Bring ~/.claudevrim/paket to the GitHub state. Never fatal: offline, the copy on disk is used.
+// Returns a message string (callers in install/main print it); an error is reported the same way,
+// never thrown.
 async function sync(k) {
-    const dir = pkgDir(k);
-    if (k && k.gelistirici) return "geliştirici klonu: elle yönetilir";
-    if (process.env.CLAUDEVRIM_OFFLINE) return "çevrimdışı (CLAUDEVRIM_OFFLINE)";
-    const isLocal = fs.existsSync(REPO);
-    const cloneUrl = isLocal || REPO.endsWith(".git") ? REPO : REPO + ".git";
-    if (fs.existsSync(path.join(dir, ".git"))) {
-        const r = sh("git", ["-C", dir, "pull", "--ff-only", "-q"], { timeout: 120000 });
-        if (r.ok) return "GitHub'dan güncellendi";
-        const f = sh("git", ["-C", dir, "fetch", "origin", "main", "-q"], { timeout: 120000 });
-        if (f.ok && sh("git", ["-C", dir, "reset", "--hard", "FETCH_HEAD", "-q"]).ok) return "GitHub'dan güncellendi (senkronize edildi)";
-        return "güncellenemedi, diskteki sürüm kullanılıyor (" + r.out.split("\n")[0] + ")";
-    }
-    const tmp = dir + ".yeni";
-    fs.rmSync(tmp, { recursive: true, force: true });
-    if (sh("git", ["--version"]).ok) {
-        const cloneArgs = isLocal ? ["clone", "-q", "-b", "main", cloneUrl, tmp] : ["clone", "-q", "-b", "main", "--depth", "1", cloneUrl, tmp];
-        const r = sh("git", cloneArgs, { timeout: 300000 });
-        if (!r.ok) return "indirilemedi: " + r.out.split("\n")[0];
-    } else {
-        // No git: the branch zip through tar (bsdtar ships with Windows 10+).
-        const res = await fetch(REPO.replace("github.com", "codeload.github.com") + "/zip/refs/heads/main");
-        if (!res.ok) return "indirilemedi: HTTP " + res.status;
-        const zip = path.join(HOME, "paket.zip");
-        fs.mkdirSync(tmp, { recursive: true });
-        fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
-        const r = sh("tar", ["-xf", zip, "-C", tmp, "--strip-components", "1"]);
-        fs.rmSync(zip, { force: true });
-        if (!r.ok) return "açılamadı: " + r.out.split("\n")[0];
-    }
-    if (!fs.existsSync(path.join(tmp, "package.json"))) {
+    let tmp = null;
+    try {
+        const dir = pkgDir(k);
+        if (k && k.gelistirici) return "geliştirici klonu: elle yönetilir";
+        if (process.env.CLAUDEVRIM_OFFLINE) return "çevrimdışı (CLAUDEVRIM_OFFLINE)";
+        const isLocal = fs.existsSync(REPO);
+        const cloneUrl = isLocal || REPO.endsWith(".git") ? REPO : REPO + ".git";
+        if (fs.existsSync(path.join(dir, ".git"))) {
+            const r = sh("git", ["-C", dir, "pull", "--ff-only", "-q"], { timeout: 120000 });
+            if (r.ok) return "GitHub'dan güncellendi";
+            return "güncellenemedi, diskteki sürüm kullanılıyor (" + r.out.split("\n")[0] + ")";
+        }
+        // Unique temp name per process/run: two installs at once must not share one staging folder.
+        const suffix = process.pid + "-" + Math.random().toString(36).slice(2, 8);
+        tmp = dir + ".yeni-" + suffix;
         fs.rmSync(tmp, { recursive: true, force: true });
-        return "indirilemedi: paket eksik";
+        if (sh("git", ["--version"]).ok) {
+            const cloneArgs = isLocal ? ["clone", "-q", "-b", "main", cloneUrl, tmp] : ["clone", "-q", "-b", "main", "--depth", "1", cloneUrl, tmp];
+            const r = sh("git", cloneArgs, { timeout: 300000 });
+            if (!r.ok) return "indirilemedi: " + r.out.split("\n")[0];
+        } else {
+            // No git: the branch zip through tar (bsdtar ships with Windows 10+).
+            // Portable timeout (core/delegate/agent.js): AbortController + setTimeout, not AbortSignal.timeout.
+            const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 120000);
+            let zipBuf;
+            try {
+                const res = await fetch(REPO.replace("github.com", "codeload.github.com") + "/zip/refs/heads/main", { signal: ctl.signal });
+                if (!res.ok) return "indirilemedi: HTTP " + res.status;
+                zipBuf = Buffer.from(await res.arrayBuffer());
+            } finally {
+                clearTimeout(timer);
+            }
+            const zip = path.join(HOME, "paket-" + suffix + ".zip");
+            fs.mkdirSync(tmp, { recursive: true });
+            fs.writeFileSync(zip, zipBuf);
+            const r = sh("tar", ["-xf", zip, "-C", tmp, "--strip-components", "1"], { timeout: 120000 });
+            fs.rmSync(zip, { force: true });
+            if (!r.ok) return "açılamadı: " + r.out.split("\n")[0];
+        }
+        if (!fs.existsSync(path.join(tmp, "package.json"))) {
+            fs.rmSync(tmp, { recursive: true, force: true });
+            return "indirilemedi: paket eksik";
+        }
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.renameSync(tmp, dir);
+        return "GitHub'dan indirildi";
+    } catch (e) {
+        if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* best effort */ } }
+        return "hata: " + String((e && e.message) || e).split("\n")[0];
     }
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.renameSync(tmp, dir);
-    return "GitHub'dan indirildi";
 }
 
 async function runCv(args) {
@@ -269,4 +285,11 @@ async function main(argv) {
     return await runCv([cmd, ...rest]);
 }
 
-process.exit(await main(typeof Deno !== "undefined" ? Deno.args : process.argv.slice(2)));
+let exitCode = 1;
+try {
+    exitCode = await main(typeof Deno !== "undefined" ? Deno.args : process.argv.slice(2));
+} catch (e) {
+    say("HATA: " + String((e && e.message) || e).split("\n")[0]);
+    exitCode = 1;
+}
+process.exit(exitCode);

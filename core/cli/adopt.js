@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { exists, git, readJson, readText, slash, writeJson, writeText } from "../lib/util.js";
-import { CONFIG_REL, defaults } from "../lib/config.js";
+import { CONFIG_REL, defaults, realInside, safeRel } from "../lib/config.js";
 import { init, place } from "./init.js";
 
 const ls = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })); } catch (_) { return []; } };
@@ -20,6 +20,11 @@ const STD_DOCS = ["VISION", "PROGRESS", "ROADMAP", "CHECKUP", "KNOWLEDGE", "ARCH
 const MEMORY = ["DERSLER", "GUNLUK", "HATALAR", "OZET", "SORULAR", "NOTLAR", "KARARNAMELER"];
 // Folders that are never read: dependencies, build output, third-party material.
 const NEVER_READ = /^(\.git|node_modules|vendor|dist|target|original|.*-readable|\.tools)$/i;
+
+// A legacy-config path is only ever used inside the project: lexical check (safeRel) for mapping,
+// plus a real-path check (symlink/junction escape) before anything is listed or copied.
+const cleanRel = (p) => { try { const r = safeRel(p); return (!r || r === ".") ? null : r; } catch (_) { return null; } };
+const insideRel = (root, p) => { const r = cleanRel(p); return (r && realInside(root, path.join(root, r))) ? r : null; };
 
 export function findLegacyConfig(root) {
     for (const rel of LEGACY_CONFIGS) if (exists(path.join(root, rel))) return { rel, cfg: readJson(path.join(root, rel), null) };
@@ -45,7 +50,11 @@ export function mapConfig(legacy, root) {
         cfg.forbiddenWrite = set("forbiddenWrite", [...L.forbiddenWrite, ...extra], `projenin listesi aynen${extra.length ? " + " + extra.join(", ") : ""}`);
     }
     if (L.skipDirs) cfg.skipDirs = set("skipDirs", L.skipDirs, "aynen");
-    if (L.tasksDir) cfg.tasks.dir = set("tasks.dir", L.tasksDir, "tarif klasörü aynen");
+    if (L.tasksDir) {
+        const rel = cleanRel(L.tasksDir);
+        if (rel) cfg.tasks.dir = set("tasks.dir", rel, "tarif klasörü aynen");
+        else notes.push({ key: "tasks.dir", why: "tasksDir reddedildi: kök dışı" });
+    }
     if (L.agentRules) cfg.tasks.rules = set("tasks.rules", L.agentRules, "ajan kuralları aynen");
     if (L.taskPattern) {
         cfg.tasks.pattern = set("tasks.pattern", L.taskPattern, "tarif adı kalıbı aynen");
@@ -105,14 +114,16 @@ export function plan(root) {
             else add(rel + (e.dir ? "/" : ""), rel + (e.dir ? "/" : ""), "kalır", "deney kaydı / raporlar: yerel veri");
         }
     }
-    if (has(tdir)) {
-        const files = ls(path.join(root, tdir)).filter((e) => !e.dir).map((e) => e.name);
-        if (files.includes("README.md")) add(`${tdir}/README.md`, cfg.tasks.rules, "birleştir", "ucuz ajan kuralları: genel kısım paket şablonuyla karşılaştırılır (.new), 'Project rules' bölümü projede kalır");
-        if (files.includes("TEMPLATE.md")) add(`${tdir}/TEMPLATE.md`, `${tdir}/TEMPLATE.md`, "kalır", "tarif şablonu");
+    const tasksRel = insideRel(root, tdir);
+    if (!tasksRel) notes.push({ key: "tasks.dir", why: "tasksDir reddedildi: kök dışı" });
+    else if (has(tasksRel)) {
+        const files = ls(path.join(root, tasksRel)).filter((e) => !e.dir).map((e) => e.name);
+        if (files.includes("README.md")) add(`${tasksRel}/README.md`, cfg.tasks.rules, "birleştir", "ucuz ajan kuralları: genel kısım paket şablonuyla karşılaştırılır (.new), 'Project rules' bölümü projede kalır");
+        if (files.includes("TEMPLATE.md")) add(`${tasksRel}/TEMPLATE.md`, `${tasksRel}/TEMPLATE.md`, "kalır", "tarif şablonu");
         const specs = files.filter((f) => taskRe.test(f)), reports = files.filter((f) => /\.report\.md$/.test(f));
-        if (specs.length) add(`${tdir}/${cfg.tasks.prefix}-*.md (${specs.length} tarif, ${reports.length} rapor)`, `${tdir}/`, "kalır", "tarifler ve raporlar; tasks.pattern ile tanınır, numaralama devam eder");
+        if (specs.length) add(`${tasksRel}/${cfg.tasks.prefix}-*.md (${specs.length} tarif, ${reports.length} rapor)`, `${tasksRel}/`, "kalır", "tarifler ve raporlar; tasks.pattern ile tanınır, numaralama devam eder");
         const other = files.filter((f) => !taskRe.test(f) && !/\.report\.md$/.test(f) && !["README.md", "TEMPLATE.md"].includes(f));
-        if (other.length) add(`${tdir}/{${other.join(",")}}`, `${tdir}/`, "kalır", "büyük model briefleri / diğer");
+        if (other.length) add(`${tasksRel}/{${other.join(",")}}`, `${tasksRel}/`, "kalır", "büyük model briefleri / diğer");
     }
     const scripts = (sub) => ls(path.join(root, "scripts", sub)).map((e) => e.name);
     if (scripts("ds").includes("agent.js") || has("scripts/agent.js")) add(has("scripts/ds/agent.js") ? "scripts/ds/agent.js" : "scripts/agent.js", "paket: core/delegate/agent.js (cv delegate run|fix|ask|scout|auto)", "emekli", "genel ajan pakette; eski betik yedek olarak kalır");
@@ -160,9 +171,13 @@ export function plan(root) {
             else add(`${base}/${e.name}${e.dir ? "/" : ""}`, `${base}/${e.name}${e.dir ? "/" : ""}`, "kalır", "geçici çıktı");
         }
     }
-    if (legacy && legacy.cfg && legacy.cfg.stateDir && has(legacy.cfg.stateDir)) {
-        const n = ls(path.join(root, legacy.cfg.stateDir)).filter((e) => !e.dir && /\.json$|^asks\.jsonl$/.test(e.name)).length;
-        add(`${legacy.cfg.stateDir}/*.json (${n})`, `${cfg.delegate.stateDir}/`, "kopya", "ucuz model çalıştırma kayıtları (günlük bütçe ve tur ölçümü okur)");
+    if (legacy && legacy.cfg && legacy.cfg.stateDir) {
+        const stateRel = insideRel(root, legacy.cfg.stateDir);
+        if (!stateRel) notes.push({ key: "stateDir", why: "stateDir reddedildi: kök dışı" });
+        else if (has(stateRel)) {
+            const n = ls(path.join(root, stateRel)).filter((e) => !e.dir && /\.json$|^asks\.jsonl$/.test(e.name)).length;
+            add(`${stateRel}/*.json (${n})`, `${cfg.delegate.stateDir}/`, "kopya", "ucuz model çalıştırma kayıtları (günlük bütçe ve tur ölçümü okur)");
+        }
     }
     add("~/.claude/projects/<proje>/memory/", ".evrim/otonom/DERSLER.md (aday)", "kalır", "Claude'un kendi hafızası; ilk damıtmada dersler oradan okunur, dosyalara dokunulmaz");
 
@@ -203,13 +218,23 @@ export function apply(p) {
     for (const row of p.rows.filter((x) => x.action === "kopya")) {
         const m = row.src.match(/^(.+)\/\*\.json \(\d+\)$/);
         if (m) {
-            const dir = path.join(root, m[1]);
-            for (const e of ls(dir)) if (!e.dir && /\.json$|^asks\.jsonl$/.test(e.name)) { const dest = path.join(root, row.target, e.name); if (!exists(dest)) { writeText(dest, readText(path.join(dir, e.name))); done.push(path.posix.join(row.target, e.name)); } }
+            // Defence in depth: plan() already drops out-of-root rows, but a hand-made plan must not copy
+            // from (or write to) outside the project either.
+            const dirRel = insideRel(root, m[1]), targetRel = cleanRel(row.target);
+            if (!dirRel || !targetRel) continue;
+            const dir = path.join(root, dirRel);
+            for (const e of ls(dir)) if (!e.dir && /\.json$|^asks\.jsonl$/.test(e.name)) {
+                const srcFile = path.join(dir, e.name), dest = path.join(root, targetRel, e.name);
+                if (!realInside(root, srcFile) || !realInside(root, dest)) continue;
+                if (!exists(dest)) { writeText(dest, readText(srcFile)); done.push(path.posix.join(row.target, e.name)); }
+            }
             continue;
         }
-        const src = path.join(root, row.src);
+        const srcRel = insideRel(root, row.src), targetRel = cleanRel(row.target);
+        if (!srcRel || !targetRel || !realInside(root, path.join(root, targetRel))) continue;
+        const src = path.join(root, srcRel);
         if (!exists(src)) continue;
-        place(path.join(root, row.target), readText(src), report, row.target);
+        place(path.join(root, targetRel), readText(src), report, row.target);
     }
     done.push(...report.created);
     const tdir = slash((p.cfg && p.cfg.tasks && p.cfg.tasks.dir) || "docs/tasks").replace(/\/+$/, "");
