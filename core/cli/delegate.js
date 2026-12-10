@@ -94,5 +94,5 @@ API işi başlatılmadı. ${picked.mode === "bekle" ? "Kod işi yapılmaz (deleg
         await agent.runTask(ctx, rest[0], null);
         return 0;
     }
-    throw new Error("kullanım: cv delegate batch [--lanes N] [--from N] <iş>... | status | stop <şerit> | run|fix|scout|auto <iş> [--lane N] | verify <iş> [--base <dal>] [--skip-run] [--review] | ask \"<soru>\" | which | brief <iş>");
+    throw new Error("kullanım: cv delegate batch [--lanes N] [--from N] <iş>... | status | stop <şerit> | run <iş> | fix <iş> <notlar dosyası> | scout <iş> | auto <iş> [--lane N] | verify <iş> [--base <dal>] [--skip-run] [--review] | train [<iş>...] | note <iş|all> \"<metin>\" | api-ok | map | ask \"<soru>\" | which | brief <iş>");
 }
