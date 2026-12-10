@@ -87,5 +87,3 @@ export function charge(root, now = new Date(), opts = {}) {
         // Busy registry: drop this charge (undefined, as always) rather than write a stale snapshot over it.
     }
 }
-
-export const listProjects = () => Object.values(load(null).projects);

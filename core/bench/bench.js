@@ -8,9 +8,6 @@ import { readJson, run, today, writeJson } from "../lib/util.js";
 import { PKG_ROOT, VERSION } from "../lib/config.js";
 import * as chaos from "./chaos.js";
 
-export const BENCH_DIR = path.join(PKG_ROOT, "bench");
-export const BASELINE = path.join(BENCH_DIR, "baseline.json");
-
 // Tier A: the package's own test suite in a child process (Node or Deno, whichever runs us).
 export function tierA(root = PKG_ROOT) {
     const isDeno = typeof globalThis.Deno !== "undefined";

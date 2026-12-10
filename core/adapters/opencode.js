@@ -4,7 +4,6 @@
 import {
     canonicalTools,
     definitionErrors,
-    mapToolName,
     OPENCODE_NAME_MAX,
     OPENCODE_NAME_RE,
     permissionsFor,
@@ -73,6 +72,3 @@ export function render(def) {
         warnings: [],
     };
 }
-
-// Dışa açık yardımcı: gövde çevirisinde eşlenen adları görmek isteyen çağırana.
-export const mapOpenCodeTool = (tool) => mapToolName("opencode", tool);
