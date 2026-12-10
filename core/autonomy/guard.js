@@ -104,9 +104,9 @@ export function level(q, gates = {}, now = new Date(), weeklyReset = { weekdayUt
     if (!q || typeof q.five !== "number") return { level: "bilinmiyor", reason: "kota okunamadı" };
     const f = weekFraction(now, weeklyReset, q.weekResetsAt || null);
     const ceiling = Math.round(weeklyCeiling(f, g) * 10) / 10;
-    // Unknown week (null/"unknown"/missing) is NOT 0: gates.gate() cannot take it either (any missing
-    // number makes it answer KUCUK, even at five >= exit), so the weekly checks are skipped here and the
-    // five-hour thresholds alone decide. The ceiling is still computed for display.
+    // Unknown week (null/"unknown"/missing) is NOT 0: the weekly checks are skipped and the five-hour
+    // thresholds alone decide. (gates.gate caps its decision at KUCUK while a dimension is unknown;
+    // the hook keeps its own ok/kucuk/cik levels, so this stays a separate evaluation.)
     const week = typeof q.week === "number" && Number.isFinite(q.week) ? q.week : null;
     if (q.five >= g.fiveHourExit) return { level: "cik", ceiling, reason: `5 saatlik pencere %${q.five} (çıkış çizgisi %${g.fiveHourExit})` };
     if (week !== null && week >= ceiling) return { level: "cik", ceiling, reason: `haftalık %${week}, bugünkü tavan %${ceiling}` };

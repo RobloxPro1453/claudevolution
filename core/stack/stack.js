@@ -47,7 +47,15 @@ export function scaffold(stack, dest, { name = path.basename(dest), title = name
     for (const rel of walk(src)) {
         const to = path.join(dest, rel);
         if (exists(to)) { kept.push(rel); continue; }
-        writeText(to, readText(path.join(src, rel)).replace(/\{\{(crate|title)\}\}/g, (_, k) => vars[k]));
+        // Binary files (icons, fonts) are copied byte for byte: a UTF-8 read/write round trip corrupts them.
+        const from = path.join(src, rel);
+        const buf = fs.readFileSync(from);
+        if (buf.includes(0)) {
+            fs.mkdirSync(path.dirname(to), { recursive: true });
+            fs.copyFileSync(from, to);
+        } else {
+            writeText(to, buf.toString("utf8").replace(/\{\{(crate|title)\}\}/g, (_, k) => vars[k]));
+        }
         created.push(rel);
     }
     const filled = [];
