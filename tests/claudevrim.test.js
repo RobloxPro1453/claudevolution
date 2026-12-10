@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { spawnSync } from "node:child_process";
 import { test, tmpDir, eq, ok } from "./harness.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
 import { PKG_ROOT, defaults } from "../core/lib/config.js";
@@ -15,6 +16,70 @@ async function withHome(fn, kur) {
     if (kur) writeJson(path.join(home, "kurulum.json"), kur);
     try { return await fn(home); } finally { if (before === undefined) delete process.env.CLAUDEVRIM_HOME; else process.env.CLAUDEVRIM_HOME = before; }
 }
+
+// --- claudevrim alt-süreç (davranış) yardımcıları (B8): başlatıcı ayrı süreç olarak koşulur.
+// İzolasyon: CLAUDEVRIM_HOME sahte makine kökü, CLAUDEVRIM_REPO yerel sahte paket kaynağı;
+// CLAUDE_CONFIG_DIR / CODEX_HOME / ANTIGRAVITY_HOME / USERPROFILE / HOME da aynı geçici köke gider,
+// böylece gerçek ~/.claudevrim ve gerçek kullanıcı beceri dizinleri hiç dokunulmaz. Ağ kullanılmaz
+// (kaynak yerel git deposudur); --no-path PATH yazımını atlar.
+const LAUNCHER = path.join(PKG_ROOT, "bin/claudevrim.js");
+const bundleVersion = () => {
+    const m = readText(LAUNCHER).match(/const BUNDLE_VERSION = "([^"]+)"/);
+    ok(m, "başlatıcıda BUNDLE_VERSION bulunur");
+    return m[1];
+};
+
+function fakeSource(dir, version) {
+    writeJson(path.join(dir, "package.json"), { name: "sahte-paket", version, type: "module", private: true });
+    writeText(path.join(dir, "SAHNE.txt"), "sahte paket v" + version + "\n");
+    writeText(path.join(dir, "bin/cv.js"), [
+        'import fs from "node:fs";',
+        'import path from "node:path";',
+        "export async function main(args) {",
+        '    if (args[0] === "setup" && process.env.CLAUDE_CONFIG_DIR) {',
+        '        const f = path.join(process.env.CLAUDE_CONFIG_DIR, "skills", "claudevolution", "SKILL.md");',
+        "        fs.mkdirSync(path.dirname(f), { recursive: true });",
+        '        fs.writeFileSync(f, "sahte beceri v' + version + '\\n");',
+        "    }",
+        '    console.log("sahte-cv " + args.join(" "));',
+        "    return 0;",
+        "}",
+        "",
+    ].join("\n"));
+    ok(git(["init", "-q", "-b", "main"], dir).ok, "sahte kaynak git init");
+    for (const [k, v] of [["user.email", "test@example.invalid"], ["user.name", "test"], ["commit.gpgsign", "false"]]) ok(git(["config", k, v], dir).ok, "sahte kaynak git config " + k);
+    ok(git(["add", "-A"], dir).ok, "sahte kaynak add");
+    ok(git(["commit", "-qm", "sahte paket"], dir).ok, "sahte kaynak commit");
+    return dir;
+}
+
+function launcherEnv(home, repo) {
+    const env = {
+        ...process.env,
+        CLAUDEVRIM_HOME: home,
+        CLAUDEVRIM_REPO: repo,
+        USERPROFILE: home,
+        HOME: home,
+        CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
+        CODEX_HOME: path.join(home, ".codex"),
+        ANTIGRAVITY_HOME: path.join(home, ".gemini", "antigravity"),
+        GIT_TERMINAL_PROMPT: "0",
+    };
+    delete env.CLAUDEVRIM_OFFLINE;
+    return env;
+}
+
+function runLauncher(args, env, cwd) {
+    return spawnSync(
+        process.execPath,
+        [...(process.versions.deno ? ["run", "-A"] : []), LAUNCHER, ...args],
+        { cwd, encoding: "utf8", timeout: 120000, input: "", env, windowsHide: true }
+    );
+}
+
+const stagingLeftovers = (home) => fs.readdirSync(home).filter((n) => n.includes(".yeni-"));
+// Klonlanan metin dosyaları git autocrlf ile CRLF olabilir; içerik karşılaştırması EOL'den bağımsızdır.
+const normEol = (s) => String(s).replace(/\r\n/g, "\n");
 
 test("claudevrim: evrensel dersler iki katmandan birleşir; aynı ders bir kez, hiçbiri kaybolmaz", async () => {
     await withHome(async () => {
@@ -103,4 +168,83 @@ test("claudevrim sync: reset --hard yok, fetch zaman aşımı sinyaline sahip", 
     ok(syncSrc.includes("signal: ctl.signal"), "fetch zaman aşımı sinyalini taşır");
     ok(syncSrc.includes('"tar"') && syncSrc.includes("timeout: 120000"), "tar çağrısı 120 sn zaman aşımı taşır");
     ok(syncSrc.includes('".yeni-"') && syncSrc.includes("process.pid"), "geçici ad PID bileşenli, sabit değil");
+});
+
+test("claudevrim sync davranış: ilk kurulum yerelden paketi kurar, ikinci koşu idempotent (alt-süreç)", () => {
+    const ver = bundleVersion();
+    const root = tmpDir("sync-ilk");
+    const src = fakeSource(path.join(root, "kaynak"), ver);
+    const home = path.join(root, "makine", ".claudevrim");
+    const cwd = path.join(root, "bos-klasor");
+    fs.mkdirSync(cwd, { recursive: true });
+    const env = launcherEnv(home, src);
+
+    const first = runLauncher(["kur", "--no-path"], env, cwd);
+    eq(first.status, 0, "ilk kurulum çıkışı: " + (first.stderr || first.stdout));
+    ok(first.stdout.includes("GitHub'dan indirildi"), "ilk senkron mesajı:\n" + first.stdout);
+    ok(first.stdout.includes("ilk kurulum tamamlandı"), "ilk kurulum sürüm mesajı:\n" + first.stdout);
+    eq(readJson(path.join(home, "paket/package.json")).version, ver, "paket sürümü kaynaktan geldi");
+    eq(normEol(readText(path.join(home, "paket/SAHNE.txt"))), "sahte paket v" + ver + "\n", "paket içeriği kaynaktan geldi");
+    const kur = readJson(path.join(home, "kurulum.json"));
+    eq(kur.paket, path.join(home, "paket"), "kurulum paketi sahte makine köküne işaret eder");
+    eq(kur.gelistirici, false, "standart paket");
+    eq(kur.repo, src, "kaynak kaydedildi");
+    ok(fs.existsSync(path.join(home, "evrensel/DERSLER.md")), "makine ders dosyası oluştu");
+    ok(fs.existsSync(path.join(home, "evrensel/HATALAR.md")), "makine hata dosyası oluştu");
+    const skill = path.join(home, ".claude/skills/claudevolution/SKILL.md");
+    eq(readText(skill), "sahte beceri v" + ver + "\n", "setup sahte köke beceriyi yazdı");
+
+    const before = {
+        pkg: readText(path.join(home, "paket/package.json")),
+        sahne: readText(path.join(home, "paket/SAHNE.txt")),
+        kur: readText(path.join(home, "kurulum.json")),
+        ders: readText(path.join(home, "evrensel/DERSLER.md")),
+        skill: readText(skill),
+    };
+    const second = runLauncher(["kur", "--no-path"], env, cwd);
+    eq(second.status, 0, "ikinci koşu çıkışı: " + (second.stderr || second.stdout));
+    ok(second.stdout.includes("GitHub'dan güncellendi"), "ikinci koşuda pull mesajı:\n" + second.stdout);
+    ok(second.stdout.includes("zaten en güncel sürüm kurulu"), "ikinci koşu güncel demeli:\n" + second.stdout);
+    eq(readText(path.join(home, "paket/package.json")), before.pkg, "idempotent: package.json aynı");
+    eq(readText(path.join(home, "paket/SAHNE.txt")), before.sahne, "idempotent: paket içeriği aynı");
+    eq(readText(path.join(home, "kurulum.json")), before.kur, "idempotent: kurulum kaydı aynı");
+    eq(readText(path.join(home, "evrensel/DERSLER.md")), before.ders, "idempotent: ders dosyası aynı");
+    eq(readText(skill), before.skill, "idempotent: beceri aynı");
+    eq(stagingLeftovers(home), [], "senkron geçici klasör kalıntısı yok");
+});
+
+test("claudevrim sync davranış: kaynak yoksa yıkıcı olmayan hata (alt-süreç)", () => {
+    const ver = bundleVersion();
+    const root = tmpDir("sync-yok");
+    const src = fakeSource(path.join(root, "kaynak"), ver);
+    const home = path.join(root, "makine", ".claudevrim");
+    const cwd = path.join(root, "bos-klasor");
+    fs.mkdirSync(cwd, { recursive: true });
+    const env = launcherEnv(home, src);
+
+    const first = runLauncher(["kur", "--no-path"], env, cwd);
+    eq(first.status, 0, "kurulum çıkışı: " + (first.stderr || first.stdout));
+    const pkgBefore = readText(path.join(home, "paket/package.json"));
+    const sahneBefore = readText(path.join(home, "paket/SAHNE.txt"));
+    const skill = path.join(home, ".claude/skills/claudevolution/SKILL.md");
+    const skillBefore = readText(skill);
+
+    // Kaynak ortadan kalkınca pull başarısız olur; diskteki paket aynen korunmalı, koşu sürmeli.
+    fs.rmSync(src, { recursive: true, force: true });
+    const again = runLauncher(["kur", "--no-path"], env, cwd);
+    eq(again.status, 0, "kaynak yokken çıkış: " + (again.stderr || again.stdout));
+    ok(again.stdout.includes("diskteki sürüm kullanılıyor"), "yumuşak dönüş mesajı:\n" + again.stdout);
+    eq(readText(path.join(home, "paket/package.json")), pkgBefore, "kaynak yokken paket bozulmadı");
+    eq(readText(path.join(home, "paket/SAHNE.txt")), sahneBefore, "kaynak yokken paket içeriği aynı");
+    eq(readText(skill), skillBefore, "kaynak yokken beceri aynı");
+    eq(stagingLeftovers(home), [], "geçici senkron klasör kalıntısı yok");
+
+    // Taze makinede kaynak hiç yoksa: hata çıkışı, yarım paket ve geçici kalıntı yok.
+    const home2 = path.join(root, "taze", ".claudevrim");
+    const fresh = runLauncher(["kur", "--no-path"], launcherEnv(home2, path.join(root, "olmayan-kaynak")), cwd);
+    ok(fresh.status !== 0, "kaynak yok + paket yok ise hata çıkışı beklenir:\n" + fresh.stdout);
+    ok(fresh.stdout.includes("indirilemedi"), "hata mesajı:\n" + fresh.stdout);
+    ok(!fs.existsSync(path.join(home2, "paket/package.json")), "yarım paket kalmadı");
+    ok(!fs.existsSync(path.join(home2, "paket")), "paket klasörü oluşmadı");
+    eq(stagingLeftovers(home2), [], "başarısız klonda geçici klasör kalıntısı yok");
 });
