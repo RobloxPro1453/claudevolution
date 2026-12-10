@@ -185,17 +185,64 @@ test("kilit: ikinci oturum giremez, 90 dakikada bayatlar", () => {
     eq(lockInfo(file, 90, at("2026-11-12T11:31:00Z")).session, "b");
 });
 
-test("kilit: yalnız sahibi bırakır; aynı oturum yeniden alabilir", () => {
+test("kilit: yalnız sahibi bırakır; aynı süreç (pid) aynı oturumla yeniden alabilir", () => {
     const file = path.join(tmpDir("lock"), "lock");
     const t0 = at("2026-11-12T10:00:00Z");
-    acquire(file, "a", 90, t0);
-    eq(acquire(file, "a", 90, t0).ok, true);
+    const first = acquire(file, "a", 90, t0);
+    eq(first.pid, process.pid, "kilit kaydında pid olmalı");
+    ok(typeof first.token === "string" && first.token.length >= 8, "kilit kaydında token olmalı");
+    eq(lockInfo(file, 90, t0).pid, process.pid);
+    eq(acquire(file, "a", 90, t0).ok, true); // aynı pid + aynı session: yeniden giriş serbest
     eq(release(file, "b").ok, false);
     ok(fs.existsSync(file), "başkası bırakamaz");
     eq(release(file, "a").ok, true);
     ok(!fs.existsSync(file), "kilit silinmeli");
     eq(lockInfo(file, 90).held, false);
     eq(release(file, "a").ok, true); // yokken bırakmak hata değil
+});
+
+test("kilit: bozuk kilit dosyası boş sayılmaz (mtime yaşına göre bayatlar)", () => {
+    const file = path.join(tmpDir("lock-corrupt"), "lock");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const yarim = "{\"session\":\"a\",\"at\":";
+    fs.writeFileSync(file, yarim);
+    const now = new Date();
+    let info = lockInfo(file, 90, now);
+    eq([info.held, info.corrupt, info.stale], [true, true, false], "taze bozuk kilit boş sayılmaz");
+    const busy = acquire(file, "b", 90, now);
+    eq(busy.ok, false, "taze bozuk kilit devralınamaz");
+    eq(busy.holder.corrupt, true);
+    eq(fs.readFileSync(file, "utf8"), yarim, "taze bozuk kilit ezilmemeli");
+    // mtime 100 dakika geriye: bayatlar ve atomik devralınır (yerinde ezme yok, geçerli kayıt oluşur).
+    const old = new Date(now.getTime() - 100 * 60000);
+    fs.utimesSync(file, old, old);
+    info = lockInfo(file, 90, now);
+    eq([info.held, info.corrupt, info.stale], [true, true, true], "yaşlı bozuk kilit bayatlar");
+    const take = acquire(file, "b", 90, now);
+    eq([take.ok, take.takenOver], [true, true]);
+    const after = lockInfo(file, 90, now);
+    eq([after.held, after.corrupt, after.stale, after.session], [true, false, false, "b"], "devralınan kilit geçerli kayıt olmalı");
+});
+
+test("kilit: aynı session farklı süreç kilidi devralamaz", () => {
+    const file = path.join(tmpDir("lock-pid"), "lock");
+    const t0 = at("2026-11-12T10:00:00Z");
+    const first = acquire(file, "a", 90, t0, "", { pid: 1111 });
+    eq([first.ok, first.pid], [true, 1111]);
+    const second = acquire(file, "a", 90, t0, "", { pid: 2222 });
+    eq(second.ok, false, "aynı session + farklı pid + taze kilit: busy");
+    eq(second.holder.pid, 1111);
+    eq(lockInfo(file, 90, t0).pid, 1111, "kilit ilk sahibin kalmalı");
+    const again = acquire(file, "a", 90, t0, "", { pid: 1111 });
+    eq(again.ok, true, "aynı pid yeniden girebilir");
+    eq(again.token, first.token, "yeniden girişte token korunur");
+    // Bayatlayınca farklı pid devralabilir; eski token yeni kilidi bırakamaz.
+    const stale = acquire(file, "a", 90, at("2026-11-12T11:31:00Z"), "", { pid: 2222 });
+    eq([stale.ok, stale.takenOver], [true, true]);
+    eq(release(file, "a", false, { token: first.token }).ok, false, "token eşleşmezse bırakılmaz");
+    ok(fs.existsSync(file), "başkasının taze kilidi silinmemeli");
+    eq(release(file, "a", false, { token: stale.token }).ok, true);
+    ok(!fs.existsSync(file), "token eşleşince bırakılır");
 });
 
 // ---------------------------------------------------------------- share
