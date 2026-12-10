@@ -16,7 +16,7 @@ import { exists, git, isWindows, readJson, readText, slash, writeJson } from "..
 import { decodePng } from "./png.js";
 import { closestReference, diffShare, isBlank } from "./image.js";
 import { programFor } from "./program.js";
-import { importedDlls, strayDlls } from "./pe.js";
+import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
 import { SCREENSHOT_CONTRACT, SELF_TEST_CONTRACT, verdict } from "./selftest.js";
 
@@ -178,27 +178,37 @@ async function runsCheck(cfg, prog, deps) {
 
 // "One .exe, no install": the import table may not need a DLL Windows does not ship. A stray DLL lying next
 // to the .exe still starts but is not one file; one that is missing means the build needs the static C runtime.
-function singleExeCheck(prog) {
+// Exception: a Tauri .exe imports the WebView2 loader (COMPANION_DLLS in pe.js), which is not a runtime
+// problem — it must simply sit next to the .exe or be bundled into its installer, so its absence beside the
+// .exe fails with that reason, never with static-C-runtime advice.
+export function singleExeCheck(prog) {
     let names = null;
     try { names = importedDlls(fs.readFileSync(prog.program)); } catch (_) { /* unreadable: noted below */ }
     if (!names) return result("single-exe", true, "The .exe's import table could not be read, so its DLLs are unknown.");
     const stray = strayDlls(names);
+    const companion = companionDlls(names);
     const dir = path.dirname(prog.program);
     const here = stray.filter((d) => exists(path.join(dir, d)));
     const missing = stray.filter((d) => !here.includes(d));
+    const missingCompanion = missing.filter((d) => companion.includes(d));
+    const missingOther = missing.filter((d) => !companion.includes(d));
     if (!stray.length) return result("single-exe", true, `One .exe: it imports only DLLs Windows ships (${names.length} names read).`);
-    if (!missing.length) return result("single-exe", true, `Not one file, but it starts: ${stray.join(", ")} sit next to the .exe and must be installed with it.`);
-    return result("single-exe", false, `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`);
+    if (!missing.length) return result("single-exe", true, `Not one file, but it starts: ${stray.join(", ")} ${stray.length === 1 && companion.includes(stray[0]) ? "sits" : "sit"} next to the .exe and must be installed with it.`);
+    if (missingCompanion.length && !missingOther.length) return result("single-exe", false, `The .exe needs ${missingCompanion.join(", ")}, which must sit next to the .exe (or be bundled into its installer), so a bare copy will not start on another machine. Ship WebView2Loader.dll beside the .exe and copy both together.`);
+    let note = `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`;
+    if (missingCompanion.length) note += ` (Except ${missingCompanion.join(", ")}: that is not a C-runtime problem — ship it beside the .exe or bundle it.)`;
+    return result("single-exe", false, note);
 }
 
 // Layer boundary (clean-architecture skill): Engine -> Tools/Storage -> thin UI. Engine files may not use a
 // window library or the disk; UI files may not touch the disk. Read from the Rust source only (comments and
-// strings are skipped roughly: lines starting with //). Applies when src/engine.rs or src/engine/ exists.
+// strings are skipped roughly: lines starting with //). Applies when an engine.rs or engine/ exists under a
+// Rust source root: src/ for a plain Cargo (egui) app, src-tauri/src/ for a Tauri app (both are scanned
+// when a project carries Rust sources in each).
 export function layersCheck(root) {
-    const src = path.join(root, "src");
     const files = (dir, rel) => { const out = []; let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return out; } for (const e of es) { const r = `${rel}/${e.name}`; if (e.isDirectory()) out.push(...files(path.join(dir, e.name), r)); else if (e.name.endsWith(".rs")) out.push(r); } return out; };
-    const all = files(src, "src");
-    const engine = all.filter((f) => /^src\/engine(\.rs|\/)/.test(f)), ui = all.filter((f) => /^src\/ui(\.rs|\/)/.test(f));
+    const all = [...files(path.join(root, "src"), "src"), ...files(path.join(root, "src-tauri", "src"), "src-tauri/src")];
+    const engine = all.filter((f) => /^(?:src|src-tauri\/src)\/engine(\.rs|\/)/.test(f)), ui = all.filter((f) => /^(?:src|src-tauri\/src)\/ui(\.rs|\/)/.test(f));
     if (!engine.length) return null;
     const claims = [];
     const scan = (list, re, what) => {
@@ -261,7 +271,7 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
     // (found by the real template build test: "No program to start" right after "build passed").
     if (built && deps.program === undefined) prog = programFor(cfg);
     if (built && c.enabled !== false) {
-        if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used)."));
+        if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used; a Tauri app is looked for under src-tauri/target/)."));
         else {
             const kind = c.kind && c.kind !== "auto" ? c.kind : isConsoleProgram(prog.program) ? "console" : "window";
             if (kind === "console") results.push(await runsCheck(cfg, prog, deps));
