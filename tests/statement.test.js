@@ -180,3 +180,114 @@ test("çevrim: beyan yokken KARARLAR bloğu yok (begin ve prime)", () => {
     ok(!prime(cfg, {}, NOW).lines.some((l) => l.startsWith("KARARLAR")), "prime'da da blok olmamalı");
     end(cfg, { id: "sb-yok", did: "beyan yok testi", five: "11", week: "10" }, NOW);
 });
+
+test("outbox: defter yazılamazsa kuyruğa düşer, onarılınca replay deftere alır; çift hata ve gizlilik kuyruğa girmez", () => {
+    const root = tmpDir("beyan-outbox");
+    fs.mkdirSync(statements.file(root), { recursive: true }); // defter yolu dizin: ekleme başarısız
+    const r = statements.appendStatement(root, { kind: "karar", text: "Kuyruğa düşecek karar metni burada", now: NOW });
+    ok(r.queued && !r.added && !r.duplicate, "yazma kuyruk dönüşü: " + JSON.stringify(r));
+    ok(r.warnings.some((w) => w.includes("kuyruğa alındı")), "kuyruk uyarısı");
+    eq(statements.load(root), [], "defter hâlâ boş (dizin) ama kuyruk dolu");
+    eq(statements.loadOutbox(root).map((e) => e.id), [r.entry.id], "aynı şemayla kuyrukta");
+    ok(readText(statements.outboxFile(root)).includes(r.entry.id), "kuyruk dosyası aynı dizinde (.evrim)");
+    const dup = statements.appendStatement(root, { kind: "karar", text: "Kuyruğa düşecek karar metni burada", now: later(1) });
+    ok(dup.duplicate && dup.queued, "kuyruktaki aynı beyan tekrar kuyruğa girmemeli");
+    eq(statements.loadOutbox(root).length, 1);
+    const keyLike = "sk-" + "aB3".repeat(9);
+    throws(() => statements.appendStatement(root, { kind: "karar", text: `anahtar ${keyLike} sakla`, now: NOW }), /gizlilik reddi/, "gizlilik kuyruğa da yazılmamalı");
+    eq(statements.loadOutbox(root).length, 1, "reddedilen beyan kuyruğu büyütmemeli");
+    appendText(statements.outboxFile(root), "{yarım kuyruk satırı\n"); // torn queue line is skipped on replay
+    fs.rmSync(statements.file(root), { recursive: true, force: true }); // defter onarıldı
+    const seen = [];
+    const rep = statements.replayOutbox(root, { onEntry: (e) => seen.push(e.id) });
+    eq(rep.replayed.map((e) => e.id), [r.entry.id], "replay kuyruğu deftere taşıdı");
+    eq(seen, [r.entry.id], "onEntry kancası (C7 candidate buraya bağlanacak) yeni kayıt için çalıştı");
+    eq(statements.load(root).map((e) => e.id), [r.entry.id]);
+    eq(statements.loadOutbox(root), [], "replay sonrası kuyruk boş");
+    eq(statements.replayOutbox(root).replayed, [], "ikinci replay idempotent");
+    // Defter de kuyruk da yazılamazsa: hata, "biliyorum" yok.
+    const root2 = tmpDir("beyan-outbox-cift-hata");
+    fs.mkdirSync(statements.file(root2), { recursive: true });
+    fs.mkdirSync(statements.outboxFile(root2), { recursive: true });
+    throws(() => statements.appendStatement(root2, { kind: "karar", text: "İki yere de yazılamayan beyan metni", now: NOW }), /yazılamadı.*biliyorum.*denemez/s, "çift hata yazılamadı demeli");
+    eq(statements.load(root2), []);
+});
+
+test("çevrim: açılışta outbox replay olur — begin BEYAN_REPLAY + KARARLAR gösterir, defter dolar", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("beyan-outbox-cycle"), "home");
+    const cfg = project("beyan-outbox-cycle"); commitAll(cfg.root);
+    fs.mkdirSync(statements.file(cfg.root), { recursive: true });
+    const q = statements.appendStatement(cfg.root, { kind: "karar", text: "Açılışta geri oynatılacak beyan burada", now: NOW });
+    ok(q.queued, "önce kuyruğa düşmeli");
+    fs.rmSync(statements.file(cfg.root), { recursive: true, force: true });
+    const b = begin(cfg, { five: "10", week: "10", session: "sb-outbox" }, NOW);
+    eq(b.decision, "GO", b.lines.join(" / "));
+    ok(b.lines.some((l) => l.startsWith("BEYAN_REPLAY: 1") && l.includes(q.entry.id)), "replay açılışta bildirmeli: " + b.lines.join(" / "));
+    ok(b.lines.includes("KARARLAR (1):") && b.lines.join("\n").includes(q.entry.text), "replay edilen beyan KARARLAR'da");
+    eq(statements.load(cfg.root).map((e) => e.id), [q.entry.id], "kuyruk deftere geçti");
+    eq(statements.loadOutbox(cfg.root), []);
+    end(cfg, { id: "sb-outbox", did: "outbox çevrim testi", five: "11", week: "10" }, NOW);
+});
+
+test("VISION: işaretli bölüm defterden tek yönlü türetilir — bölüm dışı dokunulmaz, bölüm içi elle satır ezilir, ikinci üretim değişmez", () => {
+    const cfg = project("beyan-vision"); commitAll(cfg.root);
+    const visionPath = path.join(cfg.root, cfg.docs.vision);
+    let raw = readText(visionPath);
+    raw = raw.replace("## Hedef\n", "## Hedef\n\nSAHIP-NOTU-HEDEF (sahip metni)\n");
+    raw = raw.replace("- [ ]", "SAHIP-NOTU-BITIS (sahip metni)\n- [ ]");
+    raw = raw.replace(/- \{\{date\}\}: <karar> \(neden: <tek cümle>\)/, "- 2020-01-01: elle yazılan satır ezilmeli");
+    fs.writeFileSync(visionPath, raw, "utf8");
+    const a = statements.appendStatement(cfg.root, { kind: "karar", text: "Eski karar yerini yeniye bırakacak metin", now: NOW }).entry;
+    const bEntry = statements.appendStatement(cfg.root, { kind: "karar", text: "Yeni karar eski kararın yerine geçecek metin burada", supersedes: [a.id], now: later(1) }).entry;
+    const aday = statements.appendStatement(cfg.root, { kind: "tercih", text: "Aday tercih VISION bölümüne girmeyecek metin", confidence: "aday", now: later(2) }).entry;
+    eq(statements.syncVision(cfg.root, cfg.docs.vision).changed, true);
+    const out = readText(visionPath);
+    eq(out.slice(0, out.indexOf("## Sahibinin kararları")), raw.slice(0, raw.indexOf("## Sahibinin kararları")), "bölüm başlığından öncesi birebir kalmalı");
+    eq(out.slice(out.indexOf("## Bitiş çizgisi")), raw.slice(raw.indexOf("## Bitiş çizgisi")), "sonraki bölümden itibaren birebir kalmalı (dokunulmaz)");
+    ok(out.includes("SAHIP-NOTU-HEDEF") && out.includes("SAHIP-NOTU-BITIS"), "sahip notları bölüm dışında durmalı");
+    ok(!out.includes("elle yazılan satır ezilmeli"), "işaretli aralıktaki elle satır ezilmeli");
+    ok(!out.includes(aday.text), "aday VISION'a giremez");
+    const lineB = out.split("\n").find((l) => l.includes(bEntry.id));
+    const lineA = out.split("\n").find((l) => l.includes(a.id));
+    ok(lineB && lineB.includes("2026-12-10") && lineB.includes(bEntry.text) && !lineB.includes("~~"), "etkin karar tarihli ve üzeri çizili değil: " + lineB);
+    ok(lineA && lineA.includes("~~") && lineA.includes(", eski)"), "eski karar silinmez, üstü çizili: " + lineA);
+    ok(out.indexOf(bEntry.id) < out.indexOf(`(${a.id}, eski)`), "en yenisi üstte");
+    eq(statements.syncVision(cfg.root, cfg.docs.vision).changed, false, "ikinci üretim aynı dosyayı vermeli");
+    const d = statements.appendStatement(cfg.root, { kind: "kural", text: "Sonradan eklenen kural da türevde görünecek metin", now: later(3) }).entry;
+    statements.syncVision(cfg.root, cfg.docs.vision);
+    const out2 = readText(visionPath);
+    ok(out2.includes(d.text) && out2.indexOf(d.id) < out2.indexOf(bEntry.id), "yeni defter satırı türevde en üstte");
+});
+
+test("VISION: işaretsiz eski dosyada bölüm bütünü değişir, işaretler eklenir, bölüm dışı ve CRLF korunur; dosya yoksa no-op", () => {
+    const root = tmpDir("beyan-vision-eski");
+    fs.mkdirSync(path.join(root, "docs"), { recursive: true });
+    const p = path.join(root, "docs", "VISION.md");
+    const raw = "# Vizyon\r\n\r\n## Hedef\r\n\r\nhedef metni\r\n\r\n## Sahibinin kararları\r\n\r\n- elle yazıldı\r\n\r\n## Bitiş çizgisi\r\n\r\n- [ ] a\r\n";
+    fs.writeFileSync(p, raw, "utf8");
+    const e = statements.appendStatement(root, { kind: "karar", text: "İşaretsiz dosyaya da türetilecek karar burada", now: NOW }).entry;
+    eq(statements.syncVision(root).changed, true);
+    const out = readText(p);
+    ok(out.includes(statements.VISION_BEGIN) && out.includes(statements.VISION_END), "işaretler eklenmeli");
+    ok(out.includes(e.text) && out.includes(e.id), "karar bölümde");
+    ok(!out.includes("elle yazıldı"), "bölüm içi elle satır ezilmeli");
+    ok(out.startsWith("# Vizyon\r\n\r\n## Hedef\r\n\r\nhedef metni\r\n\r\n## Sahibinin kararları"), "bölüm öncesi CRLF ile birebir");
+    ok(out.endsWith("## Bitiş çizgisi\r\n\r\n- [ ] a\r\n"), "bölüm sonrası CRLF ile birebir");
+    const bare = tmpDir("beyan-vision-yok");
+    eq(statements.syncVision(bare).changed, false, "VISION yoksa no-op, hata yok");
+    ok(!fs.existsSync(path.join(bare, "docs", "VISION.md")), "yoktan dosya üretmemeli");
+});
+
+test("çevrim: açılış (begin) VISION kararlar bölümünü defterden türetir", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("beyan-vision-cycle"), "home");
+    const cfg = project("beyan-vision-cycle"); commitAll(cfg.root);
+    const visionPath = path.join(cfg.root, cfg.docs.vision);
+    const e = statements.appendStatement(cfg.root, { kind: "karar", text: "Açılışta VISIONa türetilecek karar metni", now: NOW }).entry;
+    ok(!readText(visionPath).includes(e.text), "açılıştan önce türevde olmamalı");
+    const b = begin(cfg, { five: "10", week: "10", session: "sb-vision" }, NOW);
+    eq(b.decision, "GO", b.lines.join(" / "));
+    const vis = readText(visionPath);
+    ok(vis.includes(e.text) && vis.includes(e.id), "begin sonrası bölümde beyan");
+    ok(vis.slice(vis.indexOf("## Sahibinin kararları"), vis.indexOf("## Bitiş çizgisi")).includes(e.text), "beyan yalnız kararlar bölümünde");
+    end(cfg, { id: "sb-vision", did: "vision çevrim testi", five: "11", week: "10" }, NOW);
+});

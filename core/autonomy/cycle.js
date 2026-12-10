@@ -17,10 +17,19 @@ import * as calibrate from "../metrics/calibrate.js";
 const cycleState = (cfg) => path.join(stateDir(cfg), "cycle.json");
 // The owner's declared statements (beyan defteri), active and confidence "beyan" only, newest first,
 // at most MAX_STATEMENT_SUMMARY. No ledger (or nothing eligible) -> no block at all.
+// Opening duties first (best-effort, never blocking the cycle): drain the statement outbox into the
+// ledger (replay), then re-derive the VISION decisions section from the ledger (jsonl -> md, one-way;
+// only the marked section changes). C7 candidate event connects at replayOutbox's opts.onEntry hook —
+// i.e. pass { onEntry } to replayOutbox below and emit `statement.candidate` for replayed "aday"
+// entries there; C6 intentionally emits nothing (the call below passes no hook).
 function statementBlock(cfg) {
+    let replayed = [];
+    try { replayed = statements.replayOutbox(cfg.root).replayed; } catch (_) { /* kuyruk sonraki açılışta tekrar denenir */ }
+    try { statements.syncVision(cfg.root, (cfg.docs && cfg.docs.vision) || "docs/VISION.md"); } catch (_) { /* türetme hatası açılışı kırmaz */ }
     const items = statements.summary(cfg.root);
-    if (!items.length) return { items, lines: [] };
-    return { items, lines: ["", `KARARLAR (${items.length}):`, ...items.map((s) => `  [${s.kind}] ${s.text} (${s.id})`)] };
+    const head = replayed.length ? ["", `BEYAN_REPLAY: ${replayed.length} kuyruktaki beyan deftere yazıldı (${replayed.map((s) => s.id).join(", ")})`] : [];
+    if (!items.length) return { items, replayed, lines: head };
+    return { items, replayed, lines: [...head, "", `KARARLAR (${items.length}):`, ...items.map((s) => `  [${s.kind}] ${s.text} (${s.id})`)] };
 }
 const quotaFile = (cfg) => path.join(stateDir(cfg), "quota.json");
 const fresh = () => ({ total: 0, idleCycles: 0, sinceDistill: 0, lastDistillAt: null, unknownStreak: 0, wasted: 0, open: null, windowHistory: [], tunedWindows: [] });
