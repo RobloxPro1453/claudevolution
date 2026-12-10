@@ -22,7 +22,7 @@ import { loopWorkflowText, skillSources, stampSkill, templateFile } from "./init
 import * as knowledge from "../autonomy/knowledge.js";
 import { planSettings } from "../lib/hooks.js";
 
-export const SKILL_DIRS = [".claude/skills", ".codex/skills", ".agent/skills"];
+export const SKILL_DIRS = [".claude/skills", ".codex/skills", ".agent/skills", ".opencode/skills"];
 export const LOOP_REL = ".agent/workflows/loop.md";
 export const BACKUP_DIR = ".evrim/backups";
 // Owner data that an update must never touch; shown in the preview so the owner sees it is safe.
@@ -131,7 +131,7 @@ function delta(a, b) {
     return { added: B.filter((l) => !sa.has(l)).length, removed: A.filter((l) => !sb.has(l)).length };
 }
 
-// Package-owned files: skill copies on all three platforms, the Antigravity loop workflow, .evrim/README.md.
+// Package-owned files: skill copies on all platforms (incl. OpenCode native `.opencode/skills`), the Antigravity loop workflow, .evrim/README.md.
 export function planFiles(root, lang = "tr") {
     const items = [];
     const add = (rel, want) => {

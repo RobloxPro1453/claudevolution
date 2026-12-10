@@ -1,8 +1,8 @@
 // cv setup
-// Once per machine: writes user-level skills for Claude Code, Codex, and Antigravity that name
+// Once per machine: writes user-level skills for Claude Code, Codex, Antigravity, and OpenCode that name
 // where this package lives. Their descriptions are in every new session's context, so a fresh session
 // in a project where the package was dropped (or where the owner asks for it) knows what to do without a word.
-// `cv init` runs it too. Idempotent; CLAUDE_CONFIG_DIR and CODEX_HOME are respected.
+// `cv init` runs it too. Idempotent; CLAUDE_CONFIG_DIR, CODEX_HOME, OPENCODE_CONFIG_DIR and XDG_CONFIG_HOME are respected.
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -12,9 +12,15 @@ import { PKG_ROOT } from "../lib/config.js";
 const resolveHome = (env = process.env) => env.USERPROFILE || env.HOME || os.homedir();
 
 export const userSkillFile = (env = process.env) => path.join(env.CLAUDE_CONFIG_DIR || path.join(resolveHome(env), ".claude"), "skills", "claudevolution", "SKILL.md");
+// OpenCode global config root: OPENCODE_CONFIG_DIR wins, else $XDG_CONFIG_HOME/opencode, else ~/.config/opencode
+// (the XDG fallback pattern of core/metrics/blocks.js; the project-side root is `.opencode/` as in
+// core/adapters/opencode.js, which writes `.opencode/agents/<ad>.md`). Skills live under `<root>/skills/`.
+export const opencodeConfigDir = (env = process.env) => env.OPENCODE_CONFIG_DIR || path.join(env.XDG_CONFIG_HOME || path.join(resolveHome(env), ".config"), "opencode");
+export const opencodeSkillFile = (env = process.env) => path.join(opencodeConfigDir(env), "skills", "claudevolution", "SKILL.md");
 export const userSkillText = (pkg = PKG_ROOT) => readText(path.join(PKG_ROOT, "templates", "user", "claudevolution", "SKILL.md")).replace(/\{\{pkg\}\}/g, pkg.replace(/\\/g, "/"));
 
-// Targets for all supported platforms (Claude Code, Codex Desktop & CLI, Antigravity Desktop & agy CLI).
+// Targets for all supported platforms (Claude Code, Codex Desktop & CLI, Antigravity Desktop & agy CLI, OpenCode).
+// OpenCode is appended last so the existing targets keep their order and indices.
 export function userSkillTargets(env = process.env) {
     const homeDir = resolveHome(env);
     return [
@@ -32,6 +38,11 @@ export function userSkillTargets(env = process.env) {
             id: "antigravity",
             platform: "Antigravity",
             file: path.join(env.ANTIGRAVITY_HOME || path.join(homeDir, ".gemini", "antigravity"), "skills", "claudevolution", "SKILL.md"),
+        },
+        {
+            id: "opencode",
+            platform: "OpenCode",
+            file: opencodeSkillFile(env),
         },
     ];
 }
@@ -56,6 +67,6 @@ export function setupAll({ pkg = PKG_ROOT, env = process.env } = {}) {
 export async function run() {
     const results = setupAll();
     for (const r of results) console.log(`makine becerisi (${r.platform}) ${r.status}: ${r.file}`);
-    console.log("Artık bu makinede açılan her Claude, Codex ve Antigravity oturumu claudevolution'ı tanır; yeni projede `claudevrim init` sonrası ilk mesajda kurulum görüşmesini başlatır.");
+    console.log("Artık bu makinede açılan her Claude, Codex, Antigravity ve OpenCode oturumu claudevolution'ı tanır; yeni projede `claudevrim init` sonrası ilk mesajda kurulum görüşmesini başlatır.");
     return 0;
 }

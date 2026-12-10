@@ -190,8 +190,9 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
         place(path.join(root, rel), fill(readText(templateFile(rel, cfg.lang || lang))), report, rel, { noNew: shouldSkipNew(rel) });
     }
 
-    // 3. Skills: version-stamped copies across Claude Code, Codex, and Antigravity (docs/DECISIONS.md K3).
-    const skillDirs = [".claude/skills", ".codex/skills", ".agent/skills"];
+    // 3. Skills: version-stamped copies across Claude Code, Codex, Antigravity, and OpenCode native
+    // (`.opencode/skills`, added beside `.claude/skills` — the Claude-compatibility copy stays) (docs/DECISIONS.md K3).
+    const skillDirs = [".claude/skills", ".codex/skills", ".agent/skills", ".opencode/skills"];
     for (const [skill, src] of Object.entries(skillSources(cfg.lang || lang))) {
         const stamped = stampSkill(readText(src));
         for (const base of skillDirs) {

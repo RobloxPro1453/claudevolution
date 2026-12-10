@@ -104,3 +104,27 @@ test("claudevrim sync: reset --hard yok, fetch zaman aşımı sinyaline sahip", 
     ok(syncSrc.includes('"tar"') && syncSrc.includes("timeout: 120000"), "tar çağrısı 120 sn zaman aşımı taşır");
     ok(syncSrc.includes('".yeni-"') && syncSrc.includes("process.pid"), "geçici ad PID bileşenli, sabit değil");
 });
+
+test("claudevrim E1: OpenCode native hedefleri — setup global kökü + init .opencode/skills (.claude uyumluluğu korunur)", async () => {
+    const { userSkillTargets } = await import("../core/cli/setup.js");
+    const fakeHome = tmpDir("e1-cvhome");
+    const byId = (env) => Object.fromEntries(userSkillTargets(env).map((t) => [t.id, t.file]));
+    eq(byId({ USERPROFILE: fakeHome, HOME: fakeHome }).opencode,
+        path.join(fakeHome, ".config", "opencode", "skills", "claudevolution", "SKILL.md"), "varsayılan ~/.config/opencode/skills");
+    eq(byId({ USERPROFILE: fakeHome, HOME: fakeHome, OPENCODE_CONFIG_DIR: path.join(fakeHome, "ocfg") }).opencode,
+        path.join(fakeHome, "ocfg", "skills", "claudevolution", "SKILL.md"), "OPENCODE_CONFIG_DIR kazanır");
+    eq(Object.keys(byId({ USERPROFILE: fakeHome, HOME: fakeHome })), ["claude", "codex", "antigravity", "opencode"], "hedef sırası: mevcut üçü + opencode sonda");
+
+    await withHome(async () => {
+        const { run } = await import("../core/cli/init.js");
+        const p = tmpDir("e1alt");
+        await run({ _: [], dir: p, name: "e1alt", "no-doctor": true, "no-setup": true });
+        ok(fs.existsSync(path.join(p, ".opencode/skills/cv-init/SKILL.md")), "init .opencode/skills native yazar");
+        ok(fs.existsSync(path.join(p, ".claude/skills/cv-init/SKILL.md")), ".claude/skills uyumluluk kopyası korunur");
+        eq(readText(path.join(p, ".opencode/skills/cv-init/SKILL.md")),
+            readText(path.join(p, ".claude/skills/cv-init/SKILL.md")), "native ve uyumluluk kopyası aynı içerik");
+        const again = await run({ _: [], dir: p, name: "e1alt", "no-doctor": true, "no-setup": true });
+        eq(again, 0);
+        ok(fs.existsSync(path.join(p, ".opencode/skills/durum/SKILL.md")), "ikinci init .opencode becerilerini korur (idempotent)");
+    });
+});
