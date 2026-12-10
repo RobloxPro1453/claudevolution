@@ -13,7 +13,7 @@ import path from "node:path";
 import process from "node:process";
 import { spawn, spawnSync } from "node:child_process";
 import { exists, git, isWindows, readJson, readText, slash, writeJson } from "../lib/util.js";
-import { decodePng } from "./png.js";
+import { decodePng, parseIco, pngToIco, pngsToIco } from "./png.js";
 import { closestReference, diffShare, isBlank } from "./image.js";
 import { programFor } from "./program.js";
 import { importedDlls, strayDlls } from "./pe.js";
@@ -191,6 +191,45 @@ function singleExeCheck(prog) {
     return result("single-exe", false, `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`);
 }
 
+// PNG -> ICO gate (H27; the packer itself is pngToIco/pngsToIco in png.js). Only when check.icon names
+// the app's icon PNG(s): a path, a list of paths (one multi-size .ico), true for icon.png at the root, or
+// { from, to }. The .ico lands next to the first PNG (or at `to`), is parsed back here, and a missing or
+// broken PNG fails the round with the reason. Unconfigured projects get no icon result at all.
+export function iconCheck(cfg) {
+    const spec = cfg.check && cfg.check.icon;
+    let sources = null, outRel = null;
+    if (spec === true) sources = ["icon.png"];
+    else if (typeof spec === "string") sources = [spec];
+    else if (Array.isArray(spec)) sources = spec;
+    else if (spec && typeof spec === "object") {
+        sources = spec.from ?? spec.pngs ?? spec.png;
+        if (typeof sources === "string") sources = [sources];
+        outRel = spec.to || spec.out || null;
+    }
+    if (!Array.isArray(sources) || !sources.length || sources.some((s) => typeof s !== "string" || !s.trim()))
+        return result("icon", false, "check.icon: name the icon PNG path(s), or true for icon.png at the project root (a list packs one multi-size .ico).", { claims: [claim("Icon PNG packs into a valid .ico", false, "no icon PNG configured")] });
+    const inside = (rel) => { const abs = path.resolve(cfg.root, rel), r = path.relative(cfg.root, abs); return r && r !== ".." && !r.startsWith(".." + path.sep) && !path.isAbsolute(r) ? abs : null; };
+    const bufs = [];
+    for (const rel of sources) {
+        const abs = inside(rel);
+        if (!abs) return result("icon", false, `Icon PNG ${rel} is outside the project.`, { claims: [claim("Icon PNG packs into a valid .ico", false, `${rel}: outside the project`)] });
+        try { bufs.push(fs.readFileSync(abs)); } catch (_) { return result("icon", false, `The icon PNG ${rel} could not be read (missing?).`, { claims: [claim("Icon PNG packs into a valid .ico", false, `${rel} not readable`)] }); }
+    }
+    let ico;
+    try { ico = bufs.length === 1 ? pngToIco(bufs[0]) : pngsToIco(bufs); }
+    catch (e) { return result("icon", false, `PNG->ICO failed for ${sources.join(", ")}: ${e.message}`, { claims: [claim("Icon PNG packs into a valid .ico (PNG-compressed)", false, e.message)] }); }
+    let parsed;
+    try { parsed = parseIco(ico); }
+    catch (e) { return result("icon", false, `The packed .ico did not parse back: ${e.message}`, { claims: [claim("ICO parses back with the same PNG(s) inside", false, e.message)] }); }
+    const destRel0 = outRel || sources[0].replace(/\.png$/i, ".ico");
+    const destRel = /\.ico$/i.test(destRel0) ? destRel0 : destRel0 + ".ico";
+    const dest = inside(destRel);
+    if (!dest) return result("icon", false, `The .ico path ${destRel} is outside the project.`, { claims: [claim("Icon PNG packs into a valid .ico", false, `${destRel}: outside the project`)] });
+    try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, ico); }
+    catch (e) { return result("icon", false, `The .ico ${destRel} could not be written: ${e.message}`, { claims: [claim("Icon PNG packs into a valid .ico", false, e.message)] }); }
+    return result("icon", true, `Packed ${sources.join(", ")} into ${slash(destRel)} (${parsed.entries.length} size(s): ${parsed.entries.map((x) => x.width).join(", ")}; PNG-compressed entries).`, { artifacts: [slash(destRel)], claims: [claim("Icon PNG packs into a valid .ico (PNG-compressed)", true), claim("ICO parses back with the same PNG(s) inside", true)] });
+}
+
 // Layer boundary (clean-architecture skill): Engine -> Tools/Storage -> thin UI. Engine files may not use a
 // window library or the disk; UI files may not touch the disk. Read from the Rust source only (comments and
 // strings are skipped roughly: lines starting with //). Applies when src/engine.rs or src/engine/ exists.
@@ -256,6 +295,7 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
     }
     const layers = layersCheck(cfg.root);
     if (layers) results.push(layers);
+    if (c.icon) results.push(iconCheck(cfg));
     const built = buildOk;
     // The program is looked for again after the build: a fresh project has no .exe before its first build
     // (found by the real template build test: "No program to start" right after "build passed").
