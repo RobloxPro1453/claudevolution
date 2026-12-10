@@ -39,3 +39,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-10 · temizlik-blokaj (v1.0.34) · privacy sahte pozitifi kalktigi icin her evrim temiz gecer; testler peak saatinde takilmadan her zaman kosar; paket kendi gizlilik taramasindan gecer · test 360 → 361 · kabul
 - 2026-12-10 · butunluk1 (v1.0.35) · yol asimi kapatildi: rollback ve adopt kok disi yollari reddeder; makbuz fail-closed ve runnerScripts dolayli betik korumasi; parseArgs --flag=deger ve claudevrim sync guvenligi · test 361 → 368 · kabul
 - 2026-12-10 · butunluk2 (v1.0.36) · olcum ana kopyadan kosar ve kabul commit'i denetlenir; kilit token/pid atomik, bozuk kilit taze sayilir; kota kapisi boyut basina fail-safe; guard alt-komut allowlist; paylasim kilit altinda · test 368 → 369 · kabul
+- 2026-12-10 · kilit-duzeltme (v1.0.37) · filelock rename tabanli release ve stale devralma yarisi kapatildi; pidAlive tutarsiz sonuc canli sayar · test 369 → 376 · kabul

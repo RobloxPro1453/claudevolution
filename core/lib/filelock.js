@@ -21,7 +21,7 @@ export function acquire(file, { timeoutMs = 30000, alive = pidAlive } = {}) {
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     const owner = { pid: process.pid, host: os.hostname(), token, at: new Date().toISOString() };
     const start = Date.now();
-    let wait = 5, checkedStale = 0;
+    let wait = 5, checkedStale = 0, deadStreak = 0;
     for (;;) {
         // Build the owner record in a private temp dir, then rename it into place: a lock directory never
         // exists without its owner.json, so a slow writer cannot be mistaken for a dead, stale lock.
@@ -44,13 +44,21 @@ export function acquire(file, { timeoutMs = 30000, alive = pidAlive } = {}) {
             checkedStale = Date.now();
             const owner = readOwner(dir);
             const orphan = owner ? owner.host === os.hostname() && !alive(owner.pid) : (() => { try { return Date.now() - fs.statSync(dir).mtimeMs > 5000; } catch (_) { return true; } })();
-            if (orphan) {
-                // Re-verify right before taking over: the directory may have been released and a new
-                // holder may have taken it since the check above (recursive delete would eat theirs).
-                const again = readOwner(dir);
-                const sameDead = again && owner && again.token === owner.token && !alive(again.pid);
-                const stillGone = !again && !owner;
-                if (sameDead || stillGone) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* someone else took it */ } }
+            // One dead reading can be a lying process listing under load; require two in a row
+            // (checks are 2s apart) before stealing a lock from a supposedly dead owner.
+            deadStreak = orphan ? deadStreak + 1 : 0;
+            if (orphan && deadStreak >= 2) {
+                deadStreak = 0;
+                // Claim the stale directory with one atomic rename: exactly one waiter wins it,
+                // then verify the claimed owner is still the dead one we decided on before deleting.
+                const trash = `${dir}.stale.${token}`;
+                try {
+                    fs.renameSync(dir, trash);
+                    const claimed = readOwner(trash);
+                    const stillDead = claimed ? (owner && claimed.token === owner.token && !alive(claimed.pid)) : !owner;
+                    if (stillDead) { try { fs.rmSync(trash, { recursive: true, force: true }); } catch (_) { /* gone */ } }
+                    else { try { fs.renameSync(trash, dir); } catch (_) { try { fs.rmSync(trash, { recursive: true, force: true }); } catch (_) { /* occupied again */ } } }
+                } catch (_) { /* someone else took it */ }
                 continue;
             }
         }
@@ -62,12 +70,24 @@ export function acquire(file, { timeoutMs = 30000, alive = pidAlive } = {}) {
 
 export function release(lock) {
     if (!lock) return;
-    let owner = readOwner(lock.dir);
-    // A half-written owner record is not proof that the lock is ours: retry briefly, never remove a lock
-    // whose token we cannot read (the stale-owner path in acquire() will clean a truly orphaned one).
-    for (let i = 0; !owner && i < 10; i++) { sleepSync(5); owner = readOwner(lock.dir); }
-    if (!owner || owner.token !== lock.token) return; // taken over (we were thought dead): not ours to remove
-    try { fs.rmSync(lock.dir, { recursive: true, force: true }); } catch (_) { /* gone */ }
+    // Claim the lock directory with one atomic rename, then verify ownership of what we claimed.
+    // A recursive delete of the live path can eat a NEW holder's lock if we are preempted between
+    // the token check and the delete; a rename has no such window — whatever we renamed, its
+    // token decides whether it is deleted or put back.
+    const trash = `${lock.dir}.rel.${lock.token}.${process.pid}`;
+    // Windows readers (a waiter's owner check, AV scanning a just-written owner.json) can make a
+    // single rename fail with a sharing violation; retry briefly instead of abandoning the lock.
+    let claimed = false;
+    for (let i = 0; i < 100 && !claimed; i++) {
+        try { fs.renameSync(lock.dir, trash); claimed = true; } catch (_) { sleepSync(10); }
+    }
+    if (!claimed) return; // gone or already taken over
+    const owner = readOwner(trash);
+    if (owner && owner.token === lock.token) {
+        try { fs.rmSync(trash, { recursive: true, force: true }); } catch (_) { /* gone */ }
+        return;
+    }
+    try { fs.renameSync(trash, lock.dir); } catch (_) { try { fs.rmSync(trash, { recursive: true, force: true }); } catch (_) { /* occupied again */ } }
 }
 
 // Runs fn while holding the lock on `file` (fn reads and writes the file itself).
