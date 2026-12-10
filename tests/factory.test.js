@@ -107,11 +107,12 @@ test("stack new: katalog build/test/deliverable/check alanları config'e yalnız
     ok(cli.out.includes("cargo build --release"), cli.out);
 });
 
-test("intent --apply: 'Tek .exe' ölçütü yalnız tek-exe üreten yığında yazılır", async () => {
+test("intent --apply: 'Tek .exe' ölçütü yazılmaz (K40: taşınabilirlik kalite çıtası değildir)", async () => {
     const eguiDir = project("intent-exe");
     await quiet(["intent", "görev listesi ve ajanda", "--apply", "--dir", eguiDir]);
     const eguiCfg = readJson(path.join(eguiDir, ".evrim/config.json"));
-    ok(eguiCfg.finalForm.criteria.includes("Tek .exe çift tıkla açılır, kurulum istemez"), eguiCfg.finalForm.criteria.join("\n"));
+    ok(!eguiCfg.finalForm.criteria.includes("Tek .exe çift tıkla açılır, kurulum istemez"), eguiCfg.finalForm.criteria.join("\n"));
+    ok(eguiCfg.finalForm.criteria.some((c) => c.includes("cv check geçer")), "cv check ölçütü yazılır");
     const tauriDir = project("intent-tauri");
     await quiet(["intent", "içinde web sayfası gösteren html editörü", "--apply", "--dir", tauriDir]);
     const tauriCfg = readJson(path.join(tauriDir, ".evrim/config.json"));

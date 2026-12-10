@@ -101,6 +101,11 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
     iskelet hafif bir kabuk + motor CLI köprüsüyle kurulur. Gerekçe: fork'un
     gövdesiyle savaşmak (yüzeyleri tek tek temizlemek) yerine, hiç gerekmeyen
     kodu taşımamak. Tasarım sistemi (tokenlar/tema) yeni kabuğa aynen taşınır.
+20. **Ürün barı (10.12.2026 sahip emri):** Tek-exe sınırı ve performans pornosu kalktı.
+    Bar: köklü enterprise uygulamalar kadar iyi görünen ürün. Bileşen setini biz
+    gömmeyiz; ajan işine yarayan olgun (MIT/Apache) seti webden bulur, seçer,
+    kurar. Öncelik hız ve kalitedir; kısıtlar modeli boğmayacak. Bu bar motorun
+    `cv check`inde de geçerlidir (K40: single-exe danışmadır, kapı değildir).
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 

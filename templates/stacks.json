@@ -5,7 +5,7 @@
       "id": "rust-egui",
       "template": true,
       "title": "Saf Rust + egui/eframe",
-      "when": "Varsayılan. Araçlar, not/ajanda, dosya ve medya yardımcıları, çok panelli editörler (egui panelleri; gerekirse craft-ui docking). Gerçek tek .exe, kurulumsuz, hızlı açılış.",
+      "when": "Varsayılan. Araçlar, not/ajanda, dosya ve medya yardımcıları, çok panelli editörler (egui panelleri; gerekirse craft-ui docking). Kurulumsuz taşınabilir exe, hızlı açılış.",
       "build": ["cargo", "build", "--release"],
       "test": ["cargo", "test"],
       "deliverable": "target/release/{{crate}}.exe",

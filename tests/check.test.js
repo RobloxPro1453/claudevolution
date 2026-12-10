@@ -278,7 +278,7 @@ function peWithImports(second) {
     return b;
 }
 
-test("check(D2): PE kapısı WebView2Loader varlığını denetler — yanındaysa geçer, yoksa statik-CRT tavsiyesi vermeden kalır", () => {
+test("check(D2): PE denetimi WebView2Loader bilgisini danışma amaçlı verir — yanında olsun ya da olmasın kapı değildir (K40), statik-CRT tavsiyesi vermez", () => {
     const dir = tmpDir("tauri-pe");
     const names = importedDlls(peWithImports("WebView2Loader.dll"));
     eq(names, ["kernel32.dll", "webview2loader.dll"]);
@@ -287,18 +287,18 @@ test("check(D2): PE kapısı WebView2Loader varlığını denetler — yanınday
     const exe = path.join(dir, "defter.exe");
     fs.writeFileSync(exe, peWithImports("WebView2Loader.dll"));
     const missing = singleExeCheck({ program: exe });
-    eq(missing.passed, false, missing.note);
+    eq(missing.passed, true, missing.note);
     ok(missing.note.includes("webview2loader.dll") && missing.note.includes("WebView2Loader.dll beside the .exe"), missing.note);
     ok(!/crt-static/.test(missing.note), "WebView2Loader yokluğunda statik C çalışma zamanı tavsiyesi verilmez: " + missing.note);
     writeText(path.join(dir, "webview2loader.dll"), "MZ");
     const present = singleExeCheck({ program: exe });
     eq(present.passed, true, present.note);
     ok(/webview2loader\.dll.*next to the \.exe/.test(present.note), present.note);
-    // Başka bir stray DLL'de eski davranış (statik CRT tavsiyesi) aynen sürer.
+    // Başka bir stray DLL'de statik CRT tavsiyesi bilgi notunda aynen durur; sonuç yine danışmadır (K40).
     const other = path.join(dir, "diger.exe");
     fs.writeFileSync(other, peWithImports("libunwind.dll"));
     const missed = singleExeCheck({ program: other });
-    eq(missed.passed, false);
+    eq(missed.passed, true);
     ok(/crt-static/.test(missed.note) && missed.note.includes("libunwind.dll"), missed.note);
 });
 

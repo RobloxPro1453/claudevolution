@@ -186,6 +186,9 @@ async function runsCheck(cfg, prog, deps) {
 // Exception: a Tauri .exe imports the WebView2 loader (COMPANION_DLLS in pe.js), which is not a runtime
 // problem — it must simply sit next to the .exe or be bundled into its installer, so its absence beside the
 // .exe fails with that reason, never with static-C-runtime advice.
+// K40 (2026-12-11): this is ADVISORY information, not a quality gate — single-file portability no longer
+// blocks "done" (the bar is enterprise-grade product quality; extra DLLs/files shipped with the product
+// are the owner's/agent's free choice). The note still tells the truth about what a bare copy needs.
 export function singleExeCheck(prog) {
     let names = null;
     try { names = importedDlls(fs.readFileSync(prog.program)); } catch (_) { /* unreadable: noted below */ }
@@ -199,10 +202,10 @@ export function singleExeCheck(prog) {
     const missingOther = missing.filter((d) => !companion.includes(d));
     if (!stray.length) return result("single-exe", true, `One .exe: it imports only DLLs Windows ships (${names.length} names read).`);
     if (!missing.length) return result("single-exe", true, `Not one file, but it starts: ${stray.join(", ")} ${stray.length === 1 && companion.includes(stray[0]) ? "sits" : "sit"} next to the .exe and must be installed with it.`);
-    if (missingCompanion.length && !missingOther.length) return result("single-exe", false, `The .exe needs ${missingCompanion.join(", ")}, which must sit next to the .exe (or be bundled into its installer), so a bare copy will not start on another machine. Ship WebView2Loader.dll beside the .exe and copy both together.`);
+    if (missingCompanion.length && !missingOther.length) return result("single-exe", true, `The .exe needs ${missingCompanion.join(", ")}, which must sit next to the .exe (or be bundled into its installer), so a bare copy will not start on another machine. Ship WebView2Loader.dll beside the .exe and copy both together. (Advisory only — K40: single-file portability is not a quality gate.)`);
     let note = `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`;
     if (missingCompanion.length) note += ` (Except ${missingCompanion.join(", ")}: that is not a C-runtime problem — ship it beside the .exe or bundle it.)`;
-    return result("single-exe", false, note);
+    return result("single-exe", true, note + " (Advisory only — K40: single-file portability is not a quality gate.)");
 }
 
 // PNG -> ICO gate (H27; the packer itself is pngToIco/pngsToIco in png.js). Only when check.icon names
