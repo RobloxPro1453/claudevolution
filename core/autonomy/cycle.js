@@ -106,6 +106,8 @@ export function begin(cfg, args = {}, now = new Date(), opts = {}) {
     }
 
     const usage = parseUsage(args);
+    // C4 sınırı: hangi projenin sırası kararı share.turn'da (tek kapasite çekirdeği bu dosyada değil,
+    // share.js'de); burada yalnız uygulanır. Kapı/uyku kararı burada, dilim/slot kararı PM'de kalır.
     const t = share.turn(cfg.root, cfg.project, cfg.autonomy.share.weight, now, weekStartIso(now, cfg.autonomy.weeklyReset, usage && usage.weekResetsAt));
     if (!t.ok) { unlock(); return done("SIRA_DEGIL", [`NEDEN: kota payı sırası başka projede (${t.active.map((p) => `${p.name} ${p.used}/${p.weight}`).join(", ")})`]); }
 
