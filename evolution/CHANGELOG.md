@@ -37,3 +37,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-11-21 · esnek-cekirdek (v1.0.32) · Somut istekte maket yerine calisan ilk dilim; tasarim kutuphanesi; cv check kayma/dar pencere/tek-exe; karsilama tablosu · test 149 → 163; kötü: skillLines %52 arttı (777 → 1184) · kabul
 - 2026-12-09 · yayin-hazirlik (v1.0.33) · KM1+KM2: 8 hata, beceri motoru, filo cekirdegi; kilit ve test duzeltmeleri · test 163 → 360; kötü: codeLines %45 arttı (11615 → 16833) · kabul
 - 2026-12-10 · temizlik-blokaj (v1.0.34) · privacy sahte pozitifi kalktigi icin her evrim temiz gecer; testler peak saatinde takilmadan her zaman kosar; paket kendi gizlilik taramasindan gecer · test 360 → 361 · kabul
+- 2026-12-10 · butunluk1 (v1.0.35) · yol asimi kapatildi: rollback ve adopt kok disi yollari reddeder; makbuz fail-closed ve runnerScripts dolayli betik korumasi; parseArgs --flag=deger ve claudevrim sync guvenligi · test 361 → 368 · kabul
