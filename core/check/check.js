@@ -95,7 +95,7 @@ export function fingerprint(cfg, program) {
         try { const p = path.join(cfg.root, rel); if (fs.statSync(p).isFile()) h.update(rel + ":" + crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex") + "\n"); } catch (_) { h.update(rel + ":gone\n"); }
     }
     if (program) { try { const s = fs.statSync(program.program); h.update(`${program.program}:${s.size}:${s.mtimeMs}`); } catch (_) { h.update("no-program"); } }
-    h.update(JSON.stringify({ check: cfg.check || {}, build: cfg.build }));
+    h.update(JSON.stringify({ check: cfg.check || {}, build: cfg.build, test: cfg.test }));
     return h.digest("hex");
 }
 
@@ -240,14 +240,23 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     const results = [];
+    let buildOk = true;
     if (cfg.build && !deps.skipBuild) {
         const b = await (deps.runProgram || runProgram)(cfg.build[0], cfg.build.slice(1), { cwd: cfg.root, seconds: (cfg.buildMinutes || 10) * 60 });
         const tail = b.text.trim().split(/\r?\n/).slice(-6).join(" | ");
-        results.push(result("build", b.code === 0, b.code === 0 ? `\`${cfg.build.join(" ")}\` passed.` : `Build failed (exit ${b.code}): ${tail}`));
+        buildOk = b.code === 0;
+        results.push(result("build", buildOk, buildOk ? `\`${cfg.build.join(" ")}\` passed.` : `Build failed (exit ${b.code}): ${tail}`));
+    }
+    // The project's own tests are a gate too, bounded by testMinutes like the build by buildMinutes; the
+    // result lands in check.json. A failed build makes it pointless to run them (or the program).
+    if (cfg.test && !deps.skipTest && buildOk) {
+        const t = await (deps.runProgram || runProgram)(cfg.test[0], cfg.test.slice(1), { cwd: cfg.root, seconds: (cfg.testMinutes || 15) * 60 });
+        const tail = t.text.trim().split(/\r?\n/).slice(-6).join(" | ");
+        results.push(result("test", t.code === 0, t.code === 0 ? `\`${cfg.test.join(" ")}\` passed.` : `Tests failed (exit ${t.code}): ${tail}`));
     }
     const layers = layersCheck(cfg.root);
     if (layers) results.push(layers);
-    const built = !results.length || results[0].passed;
+    const built = buildOk;
     // The program is looked for again after the build: a fresh project has no .exe before its first build
     // (found by the real template build test: "No program to start" right after "build passed").
     if (built && deps.program === undefined) prog = programFor(cfg);

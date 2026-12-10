@@ -17,7 +17,7 @@
       "title": "Rust + Tauri (WebView2)",
       "when": "Uygulamanın içinde gerçek web içeriği gerekiyorsa: HTML/CSS düzenleme, web sayfası gösterme, zengin metin/belge görünümü web teknolojisiyle. Windows 10/11'in WebView2'sini kullanır; yoksa ilk açılışta tek onayla kurulur.",
       "signals": ["web sayfa", "html", "css", "tarayıcı içinde", "web görünüm", "webview", "zengin metin editörü", "wysiwyg", "markdown önizleme web"],
-      "build": ["cargo", "tauri", "build"],
+      "build": ["npm", "run", "tauri", "build"],
       "deliverable": "src-tauri/target/release/{{crate}}.exe",
       "checks": { "kind": "window", "selfTest": [] }
     }

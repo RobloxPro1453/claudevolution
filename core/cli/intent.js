@@ -15,7 +15,7 @@ import { project } from "./_project.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
 import { BANK_IDS, MAX_QUESTIONS, assessComplexity, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor } from "../intent/adaptive-interview.js";
 import { lastRound } from "../check/check.js";
-import { suggest } from "../stack/stack.js";
+import { catalogue, suggest } from "../stack/stack.js";
 
 // --answers-file <json>: nested {answers, asked} / {state:{...}} or a flat answer map.
 function loadAnswersFile(p) {
@@ -186,7 +186,11 @@ export async function run(args) {
         own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
         if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
         own.finalForm = own.finalForm || {};
-        if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", "Tek .exe çift tıkla açılır, kurulum istemez"];
+        // The "Tek .exe" criterion is promised only when the suggested stack really produces one file
+        // (its catalogue entry says so); otherwise the criterion is not written at all.
+        const stackEntry = catalogue().find((e) => e.id === s.stack);
+        const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
+        if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
         writeJson(cfgFile, own);
     }
     console.log(`\nYazıldı: ${path.relative(root, target)}${target !== file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.`);
