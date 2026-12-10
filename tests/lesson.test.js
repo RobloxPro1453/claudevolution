@@ -56,6 +56,55 @@ test("ders: proje adı, kişisel yol, kirli ağaç ya da yanlış dal reddedilir
     eq(slug("Test koşarken derleme: exe kilitli!"), "test-kosarken-derleme-exe-kilitli");
 });
 
+test("ders: source etiketi gizlilik taramasından geçer; uyuşmada fail-closed, hiçbir şey yazılmaz (B3)", () => {
+    const { root } = pkgRepo();
+    const J = (...p) => p.join("");
+    const goodText = "Uzun çıktıyı okumak kotayı yiyor, gereksiz kısmı kes";
+    const mail = J("kisi@", "ornek-disi.test");
+    const secret = J("sk-", "x".repeat(24));
+    const pathLeak = J("C:\\", "Users\\ali\\proje dosyası");
+    ok(problems(goodText, { source: mail }).some((p) => /kaynak etiketi gizlilik: e-posta/.test(p)), "source e-posta");
+    ok(problems(goodText, { source: secret }).some((p) => /kaynak etiketi gizlilik: anahtar/.test(p)), "source anahtar");
+    ok(problems(goodText, { source: pathLeak }).some((p) => /kaynak etiketi gizlilik: kişisel yol/.test(p)), "source kişisel yol");
+    ok(problems(goodText, { source: "dukkan denemesi", projectWords: ["dukkan"] }).some((p) => /kaynak etiketinde proje adı/.test(p)), "source proje adı");
+    eq(problems(goodText, { source: "deneme" }), [], "temiz source geçer");
+    const before = readText(path.join(root, "evolution/universal/DERSLER.md"));
+    throws(() => promote({ root, text: goodText, source: mail, bench: same }), /kaynak etiketi gizlilik: e-posta/, "source e-posta promote reddi");
+    throws(() => promote({ root, text: goodText, kind: "hata", source: secret, bench: same }), /kaynak etiketi gizlilik: anahtar/, "source anahtar promote reddi");
+    throws(() => promote({ root, text: goodText, source: pathLeak, bench: same }), /kaynak etiketi gizlilik: kişisel yol/, "source kişisel yol promote reddi");
+    eq(readText(path.join(root, "evolution/universal/DERSLER.md")), before, "ders yazılmadı");
+    ok(!fs.existsSync(path.join(root, "evolution/universal/HATALAR.md")), "hata dosyası açılmadı");
+    eq(readJson(path.join(root, "package.json")).version, "1.0.0", "sürüm değişmedi");
+    eq(git(["branch", "--list", "evrim/*"], root).out, "", "aday dalı kalmadı");
+    eq(git(["status", "--porcelain"], root).out, "", "çalışma ağacı temiz");
+});
+
+test("ders(cli makine): gizli source evrensel katmana yazılmaz; temiz source etiket olarak gider", async () => {
+    const { init } = await import("../core/cli/init.js");
+    const { run: lessonRun } = await import("../core/cli/lesson.js");
+    const { lessonTarget, userUniversal } = await import("../core/lib/home.js");
+    const J = (...p) => p.join("");
+    const home = tmpDir("cvhome"), beforeEnv = process.env.CLAUDEVRIM_HOME;
+    process.env.CLAUDEVRIM_HOME = home;
+    try {
+        writeJson(path.join(home, "kurulum.json"), { paket: PKG_ROOT, gelistirici: false });
+        eq(lessonTarget(), "makine", "geliştirici olmayan makine");
+        const p = tmpDir("lproj");
+        init(p, { name: "bazalt" });
+        const cleanText = "Uzun komutu arka planda koş, bitişini bekle, yoklama yapma";
+        const bad = await lessonRun({ _: [cleanText], evrensel: true, dir: p, source: J("kisi@", "ornek-disi.test") });
+        eq(bad, 1, "gizli source reddedilir");
+        ok(!fs.existsSync(userUniversal("ders")) || !readText(userUniversal("ders")).includes("Uzun komutu"), "makine katmanına yazılmadı");
+        const local = readText(path.join(p, ".evrim/otonom/DERSLER.md"));
+        ok(local.includes("[evrensel]"), "yerelde [evrensel] kaldı");
+        ok(!local.includes("ornek-disi"), "gizli etiket yerelde de yok");
+        eq(await lessonRun({ _: [cleanText], evrensel: true, dir: p, source: "deneme" }), 0, "temiz source geçer");
+        ok(/\(deneme \d{4}-\d{2}-\d{2}\)/.test(readText(userUniversal("ders"))), "temiz source etiket olarak yazıldı");
+    } finally {
+        if (beforeEnv === undefined) delete process.env.CLAUDEVRIM_HOME; else process.env.CLAUDEVRIM_HOME = beforeEnv;
+    }
+});
+
 test("ders: ölçüm kapısı kırılırsa ret; yerel dal kalmaz, main temiz", () => {
     const { root } = pkgRepo();
     const r = promote({ root, text: "Her zaman şunu yap: önce testleri koş, sonra derle", bench: () => ({ ...same(), B: { passed: 19, total: 20, failed: [{ id: "x", fails: ["y"] }] } }) });
