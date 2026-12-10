@@ -6,6 +6,12 @@
 > paket kuralı ("yeni plan dosyası açılmaz") bu dosya için sahip kararıyla istisnadır.
 > Bu plan `evrim/motor-v2-plan` dalında commit'lidir; ilk dalga paketleriyle birlikte evolve edilecektir.
 
+> **Üstüne yazıldı 10.12.2026 (sahip emri "başla"):** Sıra değişti — Ofis v3 artık motor v2
+> bitmeden beklenmeyecek; Ofis işleri motor dalgalarıyla **paralel** koşar (ayrı repo/fork,
+> dosya çakışması yok). Ofis için **tek-exe kısıtı kalktı** (paketli klasör kurulumu kabul;
+> motor tarafında tek-exe/üretim kapıları aynen geçerlidir). Kalan B–E dalgaları A bitince
+> aynı oturumda sıralı açılır; amaç tek oturumda v2.0.0 + Ofis giydirme kapanışıdır.
+
 ## 0. Şu anki durum (v1.0.40)
 
 - Sürüm 1.0.40 yayında; test sayısı 401 (Tier A) + 20 kaos (Tier B); baseline yeşil.
