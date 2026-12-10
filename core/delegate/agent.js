@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawn, spawnSync } from "node:child_process";
-import { appendText, exists, expand, extractJson, gitEnv, num, readJson, readText, slash, writeJson, writeText } from "../lib/util.js";
+import { appendText, exists, expand, extractJson, gitEnv, num, readJson, readText, slash, walkFiles, writeJson, writeText } from "../lib/util.js";
 import * as configLib from "../lib/config.js";
 import { isSensitiveFile } from "../evolve/privacy.js";
 import { slotCount, withSlot } from "./slots.js";
@@ -169,22 +169,13 @@ export function makeTools(ctx) {
         if (want !== sha1(readText(full))) throw new Error(`${rel} changed since you last read it; read it again before changing it`);
     };
     const tick = () => { ctx.track.clock = (ctx.track.clock || 0) + 1; return ctx.track.clock; };
-    function walk(root, dir, rel, out, limit) {
-        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-            const r = rel ? rel + "/" + e.name : e.name;
-            if (skip.test(r)) continue;
-            const full = path.join(dir, e.name);
-            if (!realInside(root, full, linkDirs)) continue;
-            if (e.isDirectory()) walk(root, full, r, out, limit); else out.push(r);
-            if (out.length >= limit) return;
-        }
-    }
+    const walk = (dir, rel, out, limit) => walkFiles(dir, { rel, out, limit, skip: (r, e, full) => skip.test(r) || !realInside(ctx.readRoot, full, linkDirs) });
     const git = (args) => sh("git", args, ctx.wt, 60000);
     const tools = {
         list_files: {
             description: "List files under a folder of the project (relative path, '' for the root). Build output and dependencies are skipped.",
             parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
-            run: async ({ path: p }) => { const { rel, full } = inside(ctx.readRoot, p, linkDirs, { allowRoot: true }); const out = []; walk(ctx.readRoot, full, rel, out, 300); return out.sort().join("\n") || "(empty)"; }
+            run: async ({ path: p }) => { const { rel, full } = inside(ctx.readRoot, p, linkDirs, { allowRoot: true }); const out = []; walk(full, rel, out, 300); return out.sort().join("\n") || "(empty)"; }
         },
         read_file: {
             description: `Read a project file with line numbers, at most ${READ_LINES} lines per call. Use start_line/end_line; search first to find the lines you need.`,
@@ -204,7 +195,7 @@ export function makeTools(ctx) {
             run: async ({ pattern, path: p }) => {
                 const re = new RegExp(pattern), { rel, full } = inside(ctx.readRoot, p, linkDirs, { allowRoot: true });
                 let files = [];
-                if (rel && fs.statSync(full).isFile()) files = [rel]; else walk(ctx.readRoot, full, rel, files, 3000);
+                if (rel && fs.statSync(full).isFile()) files = [rel]; else walk(full, rel, files, 3000);
                 const hits = [];
                 for (const f of files) {
                     let text;

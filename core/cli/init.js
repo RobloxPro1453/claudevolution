@@ -4,19 +4,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { exists, git, isWindows, readJson, readText, slash, today, writeJson, writeText } from "../lib/util.js";
+import { exists, git, isWindows, readJson, readText, slash, today, walkFiles, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, PKG_ROOT, TEMPLATE_DIR, VERSION, defaults, detect } from "../lib/config.js";
 import { writeProject } from "../evolve/merge.js";
 import { planSettings } from "../lib/hooks.js";
 
-function walk(dir, rel = "") {
-    const out = [];
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const r = rel ? rel + "/" + e.name : e.name;
-        if (e.isDirectory()) out.push(...walk(path.join(dir, e.name), r)); else out.push(r);
-    }
-    return out;
-}
 // Line endings and the fill-in date do not make a file "different" (a second init on another day stays a no-op).
 const norm = (s) => s.replace(/\r\n/g, "\n").replace(/\d{4}-\d{2}-\d{2}/g, "<tarih>");
 const sameText = (a, b) => norm(a) === norm(b);
@@ -232,7 +224,7 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
     const fill = (text) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
 
     // 2. Documents and memory files.
-    for (const rel of walk(TEMPLATE_DIR)) {
+    for (const rel of walkFiles(TEMPLATE_DIR)) {
         if (rel === CONFIG_REL || rel === "gitignore.add") continue;
         place(path.join(root, rel), fill(readText(templateFile(rel, cfg.lang || lang))), report, rel, { noNew: shouldSkipNew(rel) });
     }

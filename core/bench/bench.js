@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { readJson, run, today, writeJson } from "../lib/util.js";
+import { readJson, run, today, walkFiles, writeJson } from "../lib/util.js";
 import { PKG_ROOT, VERSION } from "../lib/config.js";
 import * as chaos from "./chaos.js";
 
@@ -149,15 +149,9 @@ export function tierA(root = PKG_ROOT) {
 // Free size measures: smaller is better when the gates hold (a change that adds text must earn it).
 function countLines(dir, exts, skip = /(^|\/)(\.git|node_modules|bench\/results)(\/|$)/) {
     let n = 0;
-    const walk = (d, rel) => {
-        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-            const r = rel ? rel + "/" + e.name : e.name;
-            if (skip.test(r)) continue;
-            if (e.isDirectory()) walk(path.join(d, e.name), r);
-            else if (exts.some((x) => e.name.endsWith(x))) n += fs.readFileSync(path.join(d, e.name), "utf8").split("\n").length;
-        }
-    };
-    if (fs.existsSync(dir)) walk(dir, "");
+    if (fs.existsSync(dir)) for (const rel of walkFiles(dir, { skip: (r) => skip.test(r) })) {
+        if (exts.some((x) => rel.split("/").pop().endsWith(x))) n += fs.readFileSync(path.join(dir, rel), "utf8").split("\n").length;
+    }
     return n;
 }
 export function sizes(root = PKG_ROOT) {
