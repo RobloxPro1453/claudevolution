@@ -931,3 +931,42 @@ test("cycle diyeti C10: varsayılan diyet; --all/env/config eski tam listeye dö
         if (prevDiet === undefined) delete process.env.CV_CYCLE_DIET; else process.env.CV_CYCLE_DIET = prevDiet;
     }
 });
+
+// ---------------------------------------------------------------- doctor D9: bayat gömülü paket kopyası
+test("doctor D9: gömülü paket kopyası tespiti (belgeli yer + adı claudevolution olan alt klasör)", async () => {
+    const { embeddedCopies } = await import("../core/cli/doctor.js");
+    const dir = tmpDir("d9-copies");
+    eq(embeddedCopies(dir), [], "kopya yokken boş");
+    // Belgeli yer (<proje>/claudevolution), güncel sürüm.
+    const docCopy = path.join(dir, "claudevolution");
+    writeText(path.join(docCopy, "bin", "cv.js"), "// kopya\n");
+    writeJson(path.join(docCopy, "package.json"), { name: "claudevolution", version: VERSION });
+    // Sahibin attığı başka adlı kopya: bin/cv.js + package.json adı kanıt sayılır.
+    const dropped = path.join(dir, "eski-paket");
+    writeText(path.join(dropped, "bin", "cv.js"), "// kopya\n");
+    writeJson(path.join(dropped, "package.json"), { name: "claudevolution", version: "0.0.1" });
+    // İlgisiz alt klasör (bin/cv.js var ama paket adı başka) ve bin/cv.js'siz klasör: sayılmaz.
+    const other = path.join(dir, "baska-arac");
+    writeText(path.join(other, "bin", "cv.js"), "// başka araç\n");
+    writeJson(path.join(other, "package.json"), { name: "baska-arac", version: "9.9.9" });
+    writeJson(path.join(dir, "icinde-bin-yok", "package.json"), { name: "claudevolution", version: "0.0.1" });
+    eq(embeddedCopies(dir).map((c) => [c.rel, c.version]), [["claudevolution", VERSION], ["eski-paket", "0.0.1"]], "yalnız gerçek kopyalar");
+});
+
+test("doctor D9: bayat kopya '!' uyarısı verir; güncel kopya ✓, kopyasız sessiz", async () => {
+    const { check } = await import("../core/cli/doctor.js");
+    const cfg = project("d9-stale");
+    const bayat = (r) => r.rows.filter(([, t]) => /bayat paket kopyası/.test(t));
+    eq(bayat(check(cfg.root)), [], "kopya yoksa sessiz");
+    const copy = path.join(cfg.root, "claudevolution");
+    writeText(path.join(copy, "bin", "cv.js"), "// kopya\n");
+    writeJson(path.join(copy, "package.json"), { name: "claudevolution", version: "0.0.1" });
+    const stale = check(cfg.root);
+    eq(bayat(stale).map(([m]) => m), ["!"], "önem: A9 sözleşmesinde ! = uyarı (çıkış kodunu değiştirmez), ✗ değil");
+    ok(bayat(stale)[0][1].includes("0.0.1") && bayat(stale)[0][1].includes(VERSION) && bayat(stale)[0][1].includes("claudevolution/"), "uyarı yer + iki sürümü söyler: " + bayat(stale)[0][1]);
+    ok(stale.todo.some((t) => /claudevolution\//.test(t)), "todo kopyayı sil/değiştir der");
+    writeJson(path.join(copy, "package.json"), { name: "claudevolution", version: VERSION });
+    const fresh = check(cfg.root);
+    eq(bayat(fresh), [], "güncel kopyada bayat uyarısı yok");
+    ok(fresh.rows.some(([m, t]) => m === "✓" && /paket kopyası güncel/.test(t)), "güncel kopya ✓ ile söylenir");
+});
