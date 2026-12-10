@@ -146,12 +146,12 @@ const secB8Cases = [
     },
     {
         frag: "AKIA[0-9A-Z]",
-        good: ["AKIA" + "1".repeat(16), "AKIA1234567890ABCDEF", "anahtar AKIA" + "AB12CD34EF56GH78" + " bitti"],
+        good: ["AKIA" + "1".repeat(16), "AKIA" + "1234567890ABCDEF", "anahtar AKIA" + "AB12CD34EF56GH78" + " bitti"],
         bad: ["AKIA" + "1".repeat(15), "AKIA" + "1".repeat(17), "AKIA" + "a".repeat(16), "akia" + "A".repeat(16), "AKIA" + "A".repeat(15) + "a", "XAKIA" + "A".repeat(16)],
     },
     {
         frag: "xox[baprs]-",
-        good: [..."baprs"].map((L) => "xox" + L + "-" + "1".repeat(10)).concat(["xoxb-abc-1234-xy"]),
+        good: [..."baprs"].map((L) => "xox" + L + "-" + "1".repeat(10)).concat(["xoxb-" + "abc-1234-xy"]),
         bad: ["xoxb-" + "1".repeat(9), "xoxz-" + "a".repeat(15), "xoxb_" + "a".repeat(15), "XOXB-" + "a".repeat(15), "axoxb-" + "a".repeat(15)],
     },
     {

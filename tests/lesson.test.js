@@ -20,6 +20,8 @@ function pkgRepo() {
     writeJson(path.join(root, "bench/baseline.json"), BASE);
     writeText(path.join(root, "evolution/CHANGELOG.md"), "# Evrim günlüğü\n\n");
     writeText(path.join(root, "evolution/universal/DERSLER.md"), "# Evrensel dersler\n\n");
+    // Ten registrations so BASE's Tier A total (10) matches the on-disk recount the evolve audit makes.
+    writeText(path.join(root, "tests", "a.test.js"), Array.from({ length: 10 }, (_, i) => `test("t${i + 1}", () => {});`).join("\n") + "\n");
     git(["add", "-A"], root); git(["commit", "-qm", "ilk"], root);
     git(["remote", "add", "origin", remote], root); git(["push", "-q", "origin", "main"], root);
     return { root, remote };
