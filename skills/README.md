@@ -9,6 +9,11 @@ Claude becerileri; `cv init` bunları projenin `.claude/skills/` klasörüne **s
 | `otonom` | zamanlanmış görev ya da `/loop` | tek gözetimsiz çevrim: kilit, kota kapısı, hafıza, bir adım, kayıt |
 | `damit` | otonom "DAMITMA: evet" ya da "damıt" | yerel dersleri sınıfla, evrenseli pakete taşı, ölç, kötüleşeni geri al |
 | `cv-init` | "claudevolution kur" | konuşarak kurulum, VISION doldurma |
+| `clean-architecture` | masaüstü uygulama projesinde | katmanlar: motor (kurallar) → aralar/depolama → ince arayüz; kayıt düzeni ve sürümlü dosya biçimi |
+| `desktop-design` | sahibi masaüstü program istediğinde | görünüş ve his: tek ölçek (yazı, boşluk, köşe, renk), iki tema, kontrast, bileşen kuralları |
+| `rust-desktop` | Rust masaüstü projesinde | kurulumu olmayan çift-tık tek `.exe`: kurma, derleme, denetleme, teslim (egui varsayılan) |
+
+Ayrıca `library/` altında 7 hazır (kütüphane) becerisi durur; `cv init` bunları da her projeye sürüm damgalı kopya olarak koyar (dil becerisi aynı adla varsa o kazanır).
 
 Diller: `tr/` tam; `en/` aynı becerilerin İngilizcesi. Dil `.evrim/config.json` > `lang`.
 
