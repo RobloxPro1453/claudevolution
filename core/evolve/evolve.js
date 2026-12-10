@@ -1,7 +1,7 @@
 // Universal evolution: a candidate change on branch evrim/<ad> enters the package only if it measures
 // at least as well as the baseline. Flow (docs/STANDARD.md):
 //   clean main → candidate must not touch bench/ (Goodhart) → measure the candidate's own code in a temp
-//   worktree (tiers A+B, C with --live) → hard gates + baseline comparison → privacy scan →
+//   worktree with the trusted runner from root (tiers A+B, C with --live) → hard gates + baseline comparison → privacy scan →
 //   merge into main, bump the patch version, evolution/CHANGELOG.md, new baseline → push (no force).
 // A rejected candidate gets one line in evolution/REJECTED.md; main is never left half-changed.
 import fs from "node:fs";
@@ -14,10 +14,11 @@ import { scan } from "./privacy.js";
 
 const MAIN = "main";
 
-// Default bench runner: the candidate's own `cv bench --json` in its worktree (its code, its scenarios).
-export function childBench(wt, { live = false } = {}) {
+// Default bench runner: the trusted copy under root (`cv bench --json --root <wt>`) measures the candidate
+// worktree; the candidate's own bin/cv.js is never executed.
+export function childBench(wt, { live = false, root = wt } = {}) {
     const isDeno = typeof globalThis.Deno !== "undefined";
-    const args = [...(isDeno ? ["run", "-A"] : []), path.join(wt, "bin", "cv.js"), "bench", "--json", "--no-save", ...(live ? ["--live"] : [])];
+    const args = [...(isDeno ? ["run", "-A"] : []), path.join(root, "bin", "cv.js"), "bench", "--json", "--no-save", ...(live ? ["--live"] : []), "--root", wt];
     const r = run(process.execPath, args, { cwd: wt, timeoutMs: 20 * 60000 });
     const last = r.out.split(/\r?\n/).filter(Boolean).pop() || "";
     try { return JSON.parse(last); } catch (_) { throw new Error("aday ölçülemedi (bench çıktısı okunamadı):\n" + r.text.slice(-800)); }
@@ -30,8 +31,13 @@ export function bumpPatch(v) {
 
 function reject(root, name, why, lines) {
     appendText(path.join(root, "evolution", "REJECTED.md"), `- ${today()} · ${name} · ${why}\n`);
-    git(["add", "evolution/REJECTED.md"], root);
-    git(["commit", "-qm", `evrim: ${name} reddedildi (${why.slice(0, 60)})`], root);
+    const staged = git(["add", "evolution/REJECTED.md"], root);
+    const committed = staged.ok ? git(["commit", "-qm", `evrim: ${name} reddedildi (${why.slice(0, 60)})`], root) : staged;
+    if (!committed.ok) {
+        // Never leave main half-changed behind a failed rejection commit: drop the staged entry, then surface it.
+        const rolled = git(["reset", "--hard", "HEAD"], root);
+        throw new Error(`ret kaydı commit edilemedi (${name})${rolled.ok ? "" : "; geri alma da başarısız: " + rolled.text.trim().split("\n").pop()}: ${committed.text.trim().split("\n").pop() || ""}`);
+    }
     return { accepted: false, why, lines: [...lines, `RED: ${why}`] };
 }
 
@@ -47,7 +53,7 @@ export const AUTO_LOCKED = [
 ];
 export const lockedFor = (changed) => changed.filter((f) => AUTO_LOCKED.some((re) => re.test(f)));
 
-// opts: { root, branch, why, live, push, remote, bench, auto } — bench(wt, {live}) is injectable for tests.
+// opts: { root, branch, why, live, push, remote, bench, auto } — bench(wt, {live, root}) is injectable for tests.
 export function evolve({ root, branch, why = "", live = false, push = true, remote = "origin", bench = childBench, auto = false }) {
     const lines = [];
     const name = branch.replace(/^evrim\//, "");
@@ -72,7 +78,7 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     if (!add.ok) throw new Error("geçici çalışma ağacı açılamadı: " + add.text);
     let result, leaks;
     try {
-        result = bench(wt, { live });
+        result = bench(wt, { live, root });
         leaks = scan(wt);
     } finally {
         git(["worktree", "remove", "--force", wt], root);
@@ -88,6 +94,7 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     if (leaks.length) return reject(root, name, `gizlilik taraması: ${leaks.slice(0, 3).map((l) => `${l.file}:${l.line} ${l.rule}`).join(", ")}`, lines);
 
     // Accept: merge, version, changelog, baseline — one commit on top of the merge.
+    const preMerge = git(["rev-parse", "HEAD"], root).out;
     const m = git(["merge", "--no-ff", "-m", `evrim: ${name}`, branch], root);
     if (!m.ok) { git(["merge", "--abort"], root); return reject(root, name, "main ile çakışıyor; adayı main üzerine yeniden kurun", lines); }
     const pkgFile = path.join(root, "package.json"), pkg = readJson(pkgFile, {});
@@ -106,8 +113,12 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     const delta = [...cmp.better, ...cmp.worse.map((w) => "kötü: " + w)].join("; ") || "ölçüler eşit";
     appendText(path.join(root, "evolution", "CHANGELOG.md"), `- ${today()} · ${name} (v${pkg.version}) · ${why || "(gerekçe yazılmadı)"} · ${delta} · kabul\n`);
     writeJson(path.join(root, "bench", "baseline.json"), { ...result, version: pkg.version });
-    git(["add", ...stageFiles], root);
-    git(["commit", "-qm", `evrim: ${name} kabul (v${pkg.version})`], root);
+    const staged = git(["add", ...stageFiles], root);
+    const committed = staged.ok ? git(["commit", "-qm", `evrim: ${name} kabul (v${pkg.version})`], root) : staged;
+    if (!committed.ok) {
+        const rolled = git(["reset", "--hard", preMerge], root);
+        throw new Error(`kabul commit'i başarısız (v${pkg.version})${rolled.ok ? "; main merge öncesine geri alındı" : "; geri alma da başarısız: " + rolled.text.trim().split("\n").pop()}: ${committed.text.trim().split("\n").pop() || ""}`);
+    }
     lines.push(`KABUL: v${pkg.version}`);
 
     if (push) {

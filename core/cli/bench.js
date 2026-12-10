@@ -19,7 +19,7 @@ export async function run(args) {
         console.log("Canlı (ücretli) kıyas yalnız sahibin isteğiyle: cv bench --live");
         return 0;
     }
-    const result = bench.measure();
+    const result = bench.measure({ root: typeof args.root === "string" ? args.root : undefined });
     if (args.live) {
         const live = await import("../bench/live.js");
         result.C = await live.run({ cap: args.cap });
