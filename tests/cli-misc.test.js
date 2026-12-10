@@ -109,7 +109,8 @@ test("cli bench: sahte kökte --json ölçümü basar, kırmızı kapıda çık�
     eq(j.version, VERSION, "ölçüm sürümü paket sürümü");
     ok(/^\d{4}-\d{2}-\d{2}$/.test(j.date), "tarih biçimi: " + j.date);
     eq([j.A.passed, j.A.total, j.A.ok], [0, 0, false], "Tier A sahte kökte koşulamadı");
-    eq(j.B, { passed: 0, total: 0, failed: [] }, "Tier B boş dizinde 0/0");
+    eq([j.B.passed, j.B.total, j.B.failed], [0, 0, []], "Tier B boş dizinde 0/0");
+    ok(typeof j.B.seconds === "number" && j.B.seconds >= 0, "B.seconds telemetrisi (B7)");
     ok(j.sizes.codeLines >= 1, "kod satırı sayıldı: " + JSON.stringify(j.sizes));
 });
 
@@ -270,7 +271,8 @@ test("cli telegram: setup sözleşmesi; ayarlı değilken alt komutlar çıkış
 
     const { code, out } = await capture(() => telegramRun({ _: ["setup"], dir, chat: 424242 }));
     eq(code, 0, "setup çıkışı");
-    ok(out.includes("Kaydedildi (.evrim/telegram.json, git dışı)."), "kayıt mesajı: " + out);
+    ok(out.includes("Kaydedildi (.evrim/telegram.json, git dışı"), "kayıt mesajı: " + out);
+    ok(out.includes("içinde belirteç tutulmaz"), "A10: setup mesajı belirtecin dosyada tutulmadığını söyler: " + out);
     ok(out.includes("CV_TELEGRAM_TOKEN"), "belirteç ortam notu");
     const f = readJson(path.join(dir, ".evrim", "telegram.json"), {});
     eq(f.chatId, "424242", "chatId dosyada metin olarak");
