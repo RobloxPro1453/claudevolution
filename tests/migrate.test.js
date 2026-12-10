@@ -359,3 +359,69 @@ test("migrate(D10): beceri kopyasında commit edilmemiş değişiklik varken ger
     eq(snapshot(root), dirtySnap, "kirli kopya varken hiçbir şey yazılmamalı");
     eq(listBackups(root), [], "kirli kopya için yedek açılmamalı");
 });
+
+// E7 schema-v2 skeleton (plan §2 D6 / §3 E7): real steps are deliberately absent today — the list is
+// empty, the latest known schema is still 1, and a config without the field is understood as that
+// default. Appended at the end (coordinator merges with D10); new symbols via dynamic import so the
+// import block at the top stays untouched.
+test("E7 şema iskeleti: migrate ve config aynı boş listeyi paylaşır; eksik sürüm varsayılanı anlaşılır, eski config aynen yüklenir", async () => {
+    const cfg = await import("../core/lib/config.js");
+    const mig = await import("../core/cli/migrate.js");
+    // Single source: migrate re-exports config's definitions, it does not keep its own copy.
+    ok(mig.SCHEMA_STEPS === cfg.SCHEMA_STEPS && mig.upgradeDoc === cfg.upgradeDoc && mig.FIRST_SCHEMA === cfg.FIRST_SCHEMA, "SCHEMA_STEPS/upgradeDoc tek kaynaktan (config.js) gelmeli");
+    eq(cfg.SCHEMA_STEPS, [], "adım listesi bugün bilerek boş: gerçek şema değişikliği yok");
+    eq([cfg.FIRST_SCHEMA, cfg.DEFAULT_SCHEMA, cfg.LATEST_SCHEMA], [1, 1, 1], "ilk = varsayılan = en yeni şema (boş liste)");
+    // Missing/null field is understood as the default; a present value is kept as written.
+    eq([cfg.schemaVersion({}), cfg.schemaVersion({ schema: undefined }), cfg.schemaVersion({ schema: null }), cfg.schemaVersion({ schema: 1 }), cfg.schemaVersion(null)], [1, 1, 1, 1, 1]);
+    eq(cfg.schemaVersion({ schema: 9 }), 9, "var olan değer ezilmemeli (validate yargılar)");
+    // Empty step run changes nothing; out-of-range versions are still refused, non-integers unreadable.
+    const doc = { a: 1 };
+    eq(cfg.upgradeDoc(doc, undefined), 1, "eksik sürüm varsayılanla koşar");
+    eq(doc, { a: 1 }, "boş adımda belge değişmemeli");
+    throws(() => cfg.upgradeDoc({}, 9), /daha yeni|en yeni/, "bilinmeyeni yeni şema reddedilmeli");
+    throws(() => cfg.upgradeDoc({}, 0), /eski/, "en eskiden eski şema reddedilmeli");
+    throws(() => cfg.upgradeDoc({}, "1"), /okunamadı/, "tamsayı olmayan sürüm okunamadı sayılmalı");
+
+    // An old (v1.0.24-shaped) config with the field removed loads unchanged apart from the in-memory
+    // default, and loadConfig never writes the file.
+    const root = oldProject("mig-e7-eski");
+    const cfgPath = path.join(root, ".evrim/config.json");
+    const own = JSON.parse(readText(cfgPath));
+    delete own.schema;
+    const stripped = JSON.stringify(own, null, 2) + "\n";
+    writeText(cfgPath, stripped);
+    const loaded = cfg.loadConfig(root);
+    eq([loaded.schema, loaded.project, loaded.kurulum, loaded.autonomy.gates.fiveHourExit, loaded.delegate.providers.deepseek.model],
+        [1, "ornek-notlar", "tamam", 88, "deepseek-flash"], "eski config sahibin değerleriyle aynen yüklenmeli, sürüm varsayılanı anlaşılmalı");
+    eq(readText(cfgPath), stripped, "yükleme dosyaya dokunmamalı");
+    ok(!cfg.validate(loaded).errors.some((e) => /^schema/.test(e)), "eksik sürümlü eski config şema hatası vermemeli");
+    const noField = { ...loaded }; delete noField.schema;
+    ok(!cfg.validate(noField).errors.some((e) => /^schema/.test(e)), "validate de eksik alanı varsayılan saymalı");
+    ok(cfg.validate({ ...loaded, schema: 9 }).errors.some((e) => /^schema 1 olmalı$/.test(e)), "yeni şema validate'te hâlâ hata olmalı");
+});
+
+test("E7 şema iskeleti: sürüm alanı eksik ya da güncel config'de migrate adımı no-op'tur (dosya birebir aynı kalır)", async () => {
+    const cfg = await import("../core/lib/config.js");
+    const mig = await import("../core/cli/migrate.js");
+    // A current-shaped config (template defaults) with and without the schema field: planConfig must
+    // produce no item and leave the bytes alone — the empty step list is a proven no-op, not a rewrite.
+    for (const withField of [false, true]) {
+        const root = tmpDir(withField ? "mig-e7-guncel" : "mig-e7-eksiksema");
+        const own = cfg.defaults();
+        if (!withField) delete own.schema;
+        const text = JSON.stringify(own, null, 2) + "\n";
+        writeText(path.join(root, ".evrim/config.json"), text);
+        const p = mig.planConfig(root);
+        eq(p.blocked, undefined, "geçerli config planı durdurmamalı");
+        eq(p.item, null, withField ? "güncel config'de yazılacak adım olmamalı" : "yalnız sürüm alanı eksik diye dosya yeniden yazılmamalı");
+        eq(readText(path.join(root, ".evrim/config.json")), text, "no-op: config birebir aynı kalmalı");
+        eq(cfg.validate(cfg.loadConfig(root)).errors, [], "no-op sonrası config geçerli");
+    }
+    // The no-op must not become a loophole: an unknown newer schema still blocks the plan untouched.
+    const root = tmpDir("mig-e7-yeni");
+    const own = cfg.defaults(); own.schema = 9;
+    const text = JSON.stringify(own, null, 2) + "\n";
+    writeText(path.join(root, ".evrim/config.json"), text);
+    ok(/daha yeni|en yeni/.test(mig.planConfig(root).blocked || ""), "yeni şema planı durdurmalı");
+    eq(readText(path.join(root, ".evrim/config.json")), text, "engellenen plan dosyaya dokunmamalı");
+});
