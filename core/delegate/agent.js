@@ -147,7 +147,19 @@ export function makeTools(ctx) {
     };
     // Read-before-write (OMK spec 115, OpenCode FileTime idea): an existing file may be changed only after
     // read_file saw it in this run, and only if it has not changed since (sha1 of what was read or written).
-    const seen = () => (ctx.track.seen instanceof Map ? ctx.track.seen : (ctx.track.seen = new Map()));
+    // The map lives on ctx (ctx.seenFiles, mirrored into ctx.track.seen) and survives across the
+    // scout -> run -> fix passes of one ctx, so a file read by the scout or in the first pass is not
+    // read again in the fix pass. The sha1 check in guardStale is untouched: a file changed since it
+    // was read/written still demands a fresh read before it can be changed.
+    const seen = () => {
+        if (!ctx.track) ctx.track = {};
+        if (!(ctx.seenFiles instanceof Map)) ctx.seenFiles = ctx.track.seen instanceof Map ? ctx.track.seen : new Map();
+        if (ctx.track.seen !== ctx.seenFiles) {
+            if (ctx.track.seen instanceof Map) for (const [k, v] of ctx.track.seen) ctx.seenFiles.set(k, v);
+            ctx.track.seen = ctx.seenFiles;
+        }
+        return ctx.seenFiles;
+    };
     const guardStale = (rel, full) => {
         if (!exists(full)) return;
         const want = seen().get(rel);
@@ -605,7 +617,7 @@ export async function loop(ctx, messages, key, names, maxSteps, budget, finishNa
         if (note) messages.push({ role: "user", content: `The owner added a note while you work (follow it unless it breaks the task rules):\n<owner_note>\n${note}\n</owner_note>` });
         let reply;
         // An epoch of context trimming only when the conversation passes its budget (context.js).
-        const ep = compact(messages, { budgetTokens: num(ctx.cfg.delegate.contextBudget, 64000) });
+        const ep = compact(messages, { budgetTokens: num(ctx.cfg.delegate.contextBudget, 64000), ctx });
         if (ep.changed && ctx.log) ctx.log(`  context: ~${ep.before} -> ~${ep.after} tokens (trimmed ${ep.trimmed}, summarised ${ep.summarised} messages)`);
         try { reply = await (effort ? chatImpl(ctx.cfg, messages, key, schema(tools, names), { effort }) : chatImpl(ctx.cfg, messages, key, schema(tools, names))); }
         catch (error) { stopReason = "api"; apiKind = error.kind || null; finish = { status: "blocked", report: `Stopped by the runner: the model API failed${apiKind ? ` (${apiKind})` : ""} (${String(error.message).slice(0, 200)}). The work so far is committed; continue with the fix command.` }; break; }
@@ -676,14 +688,27 @@ export const branchOf = (cfg, task) => cfg.delegate.branchPrefix + task;
 const loadState = (cfg, task) => readJson(path.join(stateDir(cfg), task + ".json"), { task, runs: [], cost: 0 });
 const saveState = (cfg, state) => writeJson(path.join(stateDir(cfg), state.task + ".json"), state);
 
+// The spend ledger, parsed line by line: a torn last line (a run killed mid-append) or any other bad
+// line is skipped, never thrown away with the whole file — one bad line must not drop the total to the
+// run-record fallback. null when there is no ledger file at all.
+function readLedger(cfg) {
+    let text;
+    try { text = fs.readFileSync(path.join(stateDir(cfg), "spend.jsonl"), "utf8"); } catch (_) { return null; }
+    const rows = [];
+    for (const line of text.split(/\r?\n/)) {
+        const s = line.trim();
+        if (!s) continue;
+        try { const r = JSON.parse(s); if (r && typeof r === "object") rows.push(r); } catch (_) { /* skip the bad line */ }
+    }
+    return rows;
+}
+
 // Money spent today (UTC) over all tasks; no new task starts once delegate.dailyBudget is reached.
 export function spentToday(cfg, now = new Date()) {
     const day = now.toISOString().slice(0, 10);
     // The ledger (every API call) is the truth once it exists; run records are the fallback for older state.
-    try {
-        const ledger = fs.readFileSync(path.join(stateDir(cfg), "spend.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-        if (ledger.length) return ledger.filter((r) => String(r.at).startsWith(day)).reduce((s, r) => s + (r.cost || 0), 0);
-    } catch (_) { /* no ledger yet */ }
+    const ledger = readLedger(cfg);
+    if (ledger && ledger.length) return ledger.filter((r) => String(r.at).startsWith(day)).reduce((s, r) => s + (Number(r.cost) || 0), 0);
     let total = 0, files = [];
     try { files = fs.readdirSync(stateDir(cfg)).filter((f) => f.endsWith(".json")); } catch (_) { /* nothing yet */ }
     for (const f of files) for (const r of (readJson(path.join(stateDir(cfg), f), {}).runs || [])) if (String(r.at || "").startsWith(day)) total += r.cost || 0;
@@ -692,10 +717,8 @@ export function spentToday(cfg, now = new Date()) {
 
 // Everything spent on this project so far (the ledger; run records for older state): the project brake.
 export function spentTotal(cfg) {
-    try {
-        const ledger = fs.readFileSync(path.join(stateDir(cfg), "spend.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-        if (ledger.length) return ledger.reduce((s, r) => s + (r.cost || 0), 0);
-    } catch (_) { /* no ledger yet */ }
+    const ledger = readLedger(cfg);
+    if (ledger && ledger.length) return ledger.reduce((s, r) => s + (Number(r.cost) || 0), 0);
     let total = 0, files = [];
     try { files = fs.readdirSync(stateDir(cfg)).filter((f) => f.endsWith(".json")); } catch (_) { /* nothing yet */ }
     for (const f of files) total += (readJson(path.join(stateDir(cfg), f), {}).cost || 0);
@@ -703,7 +726,8 @@ export function spentTotal(cfg) {
 }
 
 export async function newCtx(cfg, lane, log = console.log) {
-    const ctx = { cfg, wt: laneDir(cfg, lane), readRoot: laneDir(cfg, lane), lane, log, plugins: await loadPlugins(cfg), track: { step: 0, clock: 0, lastWrite: 0, lastBuildOk: 0, lastTestOk: 0, lastTestTail: "" } };
+    const ctx = { cfg, wt: laneDir(cfg, lane), readRoot: laneDir(cfg, lane), lane, log, plugins: await loadPlugins(cfg), seenFiles: new Map(), epochs: 0, track: { step: 0, clock: 0, lastWrite: 0, lastBuildOk: 0, lastTestOk: 0, lastTestTail: "" } };
+    ctx.track.seen = ctx.seenFiles;
     ctx.kit = makeTools(ctx);
     ctx.git = (args) => sh("git", args, ctx.wt, 120000);
     return ctx;
@@ -828,13 +852,21 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     const state = loadState(cfg, task);
     const before = (await ctx.git(["rev-parse", "HEAD"])).text.trim(), startedAt = new Date().toISOString();
     ctx.readRoot = ctx.wt;
-    Object.assign(ctx.track, { step: 0, clock: 0, lastWrite: 0, lastBuildOk: 0, lastTestOk: 0, lastTestTail: "", seen: new Map() });
+    // Seen files live on ctx across passes (scout -> run -> fix): keep the map (adopting a track.seen
+    // the scout filled before seenFiles existed), reset only the per-pass counters. guardStale still
+    // sha-verifies every file before a change, so a file changed since it was read is re-read-gated.
+    if (!(ctx.seenFiles instanceof Map)) ctx.seenFiles = ctx.track.seen instanceof Map ? ctx.track.seen : new Map();
+    Object.assign(ctx.track, { step: 0, clock: 0, lastWrite: 0, lastBuildOk: 0, lastTestOk: 0, lastTestTail: "" });
+    ctx.track.seen = ctx.seenFiles;
     ctx.locked = parseAcceptance(spec).files;
     ctx.task = task;
 
     let user = `Task ${task}. The spec:\n\n<spec path="${cfg.tasks.dir}/${task}.md">\n${spec}\n</spec>`;
     const scoutFile = path.join(stateDir(cfg), task + ".scout.md");
     if (!feedbackFile && exists(scoutFile)) user += `\n\nScout notes from a read-only pass over the code (good leads, not verified facts):\n<scout_notes>\n${readText(scoutFile)}\n</scout_notes>`;
+    // The code map goes to the coder too, not only to the scout/ask passes (mapBlock swallows its own
+    // errors and caps at ~6000 chars, so a map that cannot be built never breaks the task message).
+    user += mapBlock(cfg, deps);
     const priorWork = typeof deps.priorWork === "string" ? deps.priorWork.trim() : readBlackboardPriorWork(cfg, task);
     if (priorWork) user += `\n\nEarlier tasks in this run are already done (read-only context; do not modify their files unless required):\n<prior_work>\n${priorWork}\n</prior_work>`;
     user += "\n\n" + [cfg.delegate.workPlan, ...ctx.plugins.map((pl) => pl.workPlan).filter(Boolean)].join(" ");
@@ -943,6 +975,7 @@ export function writeFailureLog(cfg, task, f) {
 // Scout: a read-only pass that finds the exact place in the code before the coder starts.
 export async function scout(ctx, task, deps = {}) {
     const { cfg } = ctx, key = deps.key || apiKey(cfg);
+    ctx.readRoot = ctx.wt; // the scout reads the lane, so its reads land in ctx.seenFiles for the coder pass
     const spec = readText(path.join(cfg.root, cfg.tasks.dir, task + ".md"));
     const messages = [
         { role: "system", content: `${cfg.delegate.intro}\nYou are the scout for a coder who will implement the task below. Read-only. Find the files and functions to change (file:line) and the existing helpers to reuse. Then call answer with notes of at most 40 lines: each fact with a file:line, and what you could not find. No guesses presented as facts.` },
