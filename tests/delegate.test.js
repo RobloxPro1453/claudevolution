@@ -1,7 +1,9 @@
 // The cheap-model agent with a scripted (offline) model: tools, forbidden paths, loop guard, pricing, lanes.
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { test, tmpDir, eq, ok } from "./harness.js";
+import { run as delegateRun } from "../core/cli/delegate.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig, defaults, validate } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
@@ -236,4 +238,56 @@ test("yuva: ajanın build/test komutu yuva alır, beklerken adım sayılmaz", as
     ok(/^exit 0/.test(r), "build koştu: " + r);
     eq(ctx.track.step, steps, "bekleme adım değil");
     eq(fs.readdirSync(dir).length, 0, "yuva bırakıldı");
+});
+
+test("delegate ask: yoğun saatte başlamaz (çıkış 2, API çağrısı yok); CV_PEAK_OK=1 ile geçer", async () => {
+    // Sahte sağlayıcı: yoğun saat pencereli yerel sunucu, her istek sayılır ve answer aracıyla yanıt verir.
+    let calls = 0;
+    const server = http.createServer((req, res) => {
+        calls++;
+        req.resume();
+        req.on("end", () => {
+            const body = JSON.stringify({
+                choices: [{ message: { content: "", tool_calls: [{ id: "c1", function: { name: "answer", arguments: JSON.stringify({ answer: "src/a.js:1 export const a = 1;" }) } }] } }],
+                usage: { prompt_tokens: 10, completion_tokens: 5, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 10 }
+            });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(body);
+        });
+    });
+    const cfg0 = project(), dir = cfg0.root;
+    const RealDate = globalThis.Date;
+    // Sabit Perşembe 02:30 UTC: hafta sonu/zaman farkı testi oynak yapmasın (peakUtc 01:00-04:00 açıkça içinde).
+    const fixedMs = RealDate.parse("2026-11-12T02:30:00Z");
+    class FakeDate extends RealDate {
+        constructor(...a) { super(...(a.length ? a : [fixedMs])); }
+        static now() { return fixedMs; }
+    }
+    const savedPeak = process.env.CV_PEAK_OK, savedKey = process.env.CV_FAKE_PEAK_KEY;
+    const logs = [], origLog = console.log;
+    try {
+        await new Promise((r) => server.listen(0, "127.0.0.1", r));
+        const cfgFile = path.join(dir, ".evrim/config.json"), c = readJson(cfgFile);
+        c.delegate.provider = "fakepeak";
+        c.delegate.providers = { fakepeak: { apiBase: `http://127.0.0.1:${server.address().port}`, model: "fake-model", keyEnv: "CV_FAKE_PEAK_KEY", price: { input: 0.3, cached: 0.006, output: 1.2 }, peakUtc: "01:00-04:00", offpeakFactor: 0.5 } };
+        writeJson(cfgFile, c);
+        process.env.CV_FAKE_PEAK_KEY = "test-anahtar";
+        globalThis.Date = FakeDate;
+        console.log = (...a) => logs.push(a.join(" "));
+        delete process.env.CV_PEAK_OK;
+        eq(await delegateRun({ _: ["ask", "src/a.js nedir?"], dir }), 2, "yoğun saat çıkışı 2 olmalı");
+        eq(calls, 0, "yoğun saatte API çağrısı yapılmamalı");
+        ok(logs.join("\n").includes("Yoğun saat"), "yoğun saat mesajı: " + logs.join("\n"));
+        process.env.CV_PEAK_OK = "1";
+        eq(await delegateRun({ _: ["ask", "src/a.js nedir?"], dir }), 0, "CV_PEAK_OK=1 ile ask geçmeli");
+        eq(calls, 1, "CV_PEAK_OK ile tam bir API çağrısı");
+        ok(logs.join("\n").includes("src/a.js:1"), "ask yanıtı dönmeli: " + logs.join("\n"));
+    } finally {
+        console.log = origLog;
+        globalThis.Date = RealDate;
+        if (savedPeak === undefined) delete process.env.CV_PEAK_OK; else process.env.CV_PEAK_OK = savedPeak;
+        if (savedKey === undefined) delete process.env.CV_FAKE_PEAK_KEY; else process.env.CV_FAKE_PEAK_KEY = savedKey;
+        server.closeAllConnections?.();
+        await new Promise((r) => server.close(r));
+    }
 });

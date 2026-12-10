@@ -77,6 +77,8 @@ API işi başlatılmadı. ${picked.mode === "bekle" ? "Kod işi yapılmaz (deleg
 
     const ctx = await agent.newCtx(cfg, num(args.lane, 1));
     if (sub === "ask" && rest.length) {
+        const until = agent.peakUntil(p);
+        if (until && !process.env.CV_PEAK_OK) { console.log(`Yoğun saat (pahalı) ${until.toISOString().slice(11, 16)} UTC'ye kadar; başlatılmadı. Geçersiz kılmak için CV_PEAK_OK=1.`); return 2; }
         const r = await agent.ask(ctx, rest.join(" "));
         console.log(`${r.answer}\n\n(ask: ${r.steps} adım, $${r.cost.toFixed(4)}, durma: ${r.stop})`);
         return 0;
