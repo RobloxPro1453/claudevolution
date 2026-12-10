@@ -27,7 +27,7 @@ const COMMANDS = {
     lock: "çevrim kilidi: status | acquire --session ID | release [--session ID]",
     cycle: "otonom çevrim: begin | end | sleep | prime",
     recover: "takılma bulguları (--fix: güvenli olanları düzelt)",
-    delegate: "ucuz model: batch | status | stop | run | fix | ask | scout | auto | verify",
+    delegate: "ucuz model: which | brief | batch | status | stop | fix | verify | train | note | api-ok | map | ask | scout | auto | run",
     council: "plan/kota uyumlu meclis: --topic \"<konu>\" [--complexity ...] [--depth ...] [--license ...] [--execute] [--json]",
     round: "tur ölçümü: start | end | show | table",
     probe: "çalışan uygulamayı yokla: --preset AD | --script JS | --list",
