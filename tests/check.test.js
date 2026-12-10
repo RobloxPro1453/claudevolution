@@ -177,3 +177,31 @@ test("check: ajan run(check) ile kendi uygulamasına bakar; görüntü yalnız g
     await agent.loop(ctx, msgs2, "k", ctx.kit.taskTools, 5, 1, "finish", fake);
     ok(!msgs2.some((m) => Array.isArray(m.content)), "görmeyen sağlayıcıya resim gitmez");
 });
+
+// D4: intent --apply, web yığı seçimde health verifyCmd'i config'e otomatik yazar (D3 kind:"web" kapısının tükettiği alan finalForm.verifyCmd).
+test("check: intent web yığında health verifyCmd'i otomatik yazar; web dışında ve sahip değeri varken dokunmaz (D4)", async () => {
+    const { main: cliMain } = await import("../bin/cv.js");
+    const quiet = async (argv) => { const o = console.log; const logs = []; console.log = (...a) => logs.push(a.join(" ")); try { return { code: await cliMain(argv), out: logs.join("\n") }; } finally { console.log = o; } };
+    const projectDir = (label) => {
+        const dir = tmpDir(label);
+        git(["init", "-q", "-b", "main"], dir);
+        for (const [k, v] of [["user.email", "test@example.invalid"], ["user.name", "test"], ["commit.gpgsign", "false"]]) git(["config", k, v], dir);
+        init(dir, { name: label });
+        return dir;
+    };
+    // Web yığını (rust-tauri): health verifyCmd yazılır; hedef betik şablondan projeye gelmiştir.
+    const webDir = projectDir("intent-web");
+    const webCfg = path.join(webDir, ".evrim/config.json");
+    ok(fs.existsSync(path.join(webDir, "tests/health.js")), "health.js şablonu projede var");
+    eq((await quiet(["intent", "içinde web sayfası gösteren html editörü", "--apply", "--dir", webDir])).code, 0);
+    eq(readJson(webCfg).finalForm.verifyCmd, ["node", "tests/health.js"], "web: health verifyCmd");
+    ok(!validate(loadConfig(webDir)).errors.some((e) => e.includes("verifyCmd")), "verifyCmd config doğrulamasından geçer");
+    // Sahibin kendi verifyCmd'i varken ikinci --apply ezmez.
+    const ownCfg = readJson(webCfg); ownCfg.finalForm.verifyCmd = ["ozel", "dogrula"]; writeJson(webCfg, ownCfg);
+    await quiet(["intent", "içinde web sayfası gösteren html editörü", "--apply", "--dir", webDir]);
+    eq(readJson(webCfg).finalForm.verifyCmd, ["ozel", "dogrula"], "sahibin verifyCmd değeri kalır");
+    // Web dışı yığın (rust-egui): verifyCmd şablon varsayılanındaki gibi null kalır, hiçbir şey yazılmaz.
+    const eguiDir = projectDir("intent-egui");
+    eq((await quiet(["intent", "görev listesi ve ajanda", "--apply", "--dir", eguiDir])).code, 0);
+    eq(readJson(path.join(eguiDir, ".evrim/config.json")).finalForm.verifyCmd, null, "web dışı: verifyCmd yazılmaz");
+});
