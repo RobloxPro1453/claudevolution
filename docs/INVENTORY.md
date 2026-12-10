@@ -1,10 +1,10 @@
-# Envanter: Fotosop'taki dağınık hazine
+# Envanter: Atlas'taki dağınık hazine
 
 > **Tarihçe** (paketin kuruluşu, 2026-11-12): güncel kural değil. Güncel sistem: `README.md`.
 
-Kaynak proje: `%USERPROFILE%\Desktop\fotosop` (dal `develop`). Çıkarım: Opus 5.5, 2026-11-12. Her parça: ne işe yarıyor, **E** = evrensel (her projede işe yarar), **Y** = yerel (Fotosop'a özgü), **K** = karışık (iskeleti evrensel, içeriği yerel; ayrılması gerek).
+Kaynak proje: `%USERPROFILE%\Desktop\<proje>` (dal `develop`). Çıkarım: Opus 5.5, 2026-11-12. Her parça: ne işe yarıyor, **E** = evrensel (her projede işe yarar), **Y** = yerel (Atlas'a özgü), **K** = karışık (iskeleti evrensel, içeriği yerel; ayrılması gerek).
 
-Fotosop'un kendi önceki ayırma notu `docs/workflow/ENGINE_IDEA.md` (bu deponun tohumu; okunmalı).
+Atlas'ın kendi önceki ayırma notu `docs/workflow/ENGINE_IDEA.md` (bu deponun tohumu; okunmalı).
 
 ## 1. Kurallar ve belge sistemi
 
@@ -31,7 +31,7 @@ Fotosop'un kendi önceki ayırma notu `docs/workflow/ENGINE_IDEA.md` (bu deponun
 | `docs/tasks/README.md` | Ucuz ajanın kuralları (kapsam, test, ne zaman durur, rapor) | K | ~%60 evrensel; "Project rules" bölümü yerel |
 | `docs/tasks/TEMPLATE.md`, `DS-0xx.md`, `DS-0xx.report.md` (47 iş) | Tarif şablonu ve gerçek örnekler | E (şablon) | Örnekler eğitim verisi: hangi tarif iyi sonuç verdi |
 | `scripts/ds/agent.js` (593) | DeepSeek ajanı: araç döngüsü, yasak yol denetimi, döngü algılama, bütçe/adım sınırı, saate göre fiyat, test tekrarı, özet JSON, devam etme (resume) | K | Genel; `engine_search` ve CRLF düzeltmesi yerel eklenti olmalı |
-| `scripts/ds.ps1` (109) | `batch -Lanes N [-From N]`, `status`, worktree'ler `%USERPROFILE%\fotosop-calisma\ds-N`, dallar `ds/DS-xxx`, loglar `build\ds\lane-N.log` | E | Yollar config'e |
+| `scripts/ds.ps1` (109) | `batch -Lanes N [-From N]`, `status`, worktree'ler `%USERPROFILE%\<proje>-calisma\ds-N`, dallar `ds/DS-xxx`, loglar `build\ds\lane-N.log` | E | Yollar config'e |
 | `scripts/round.js` + `round.ps1` | Tur ölçümü: Claude oturum kaydından çağrı/yük/bağlam, DeepSeek maliyet ve adım, `METRICS.md` üretimi | E | |
 | `scripts/probe.ps1` (159) | Gerçek uygulamaya kısa betik, sınırlı JSON çıktı, ekran görüntüsü | K | Fikir evrensel ("probe" eklentisi) |
 | `scripts/capture/` (`capture.ps1`, `Yakalama.cmd`, `ref_index.py`, `compare.py`, `shots.js`) | Referans uygulamadan ekran yakalama + isimlendirme, referans indeksi, yan yana karşılaştırma sayfası | K | "Referans eşleme" araç seti olarak evrensel |
@@ -46,9 +46,9 @@ Fotosop'un kendi önceki ayırma notu `docs/workflow/ENGINE_IDEA.md` (bu deponun
 | `.claude/skills/test/SKILL.md` | Test çalıştırma | K |
 | `.claude/skills/fullotonom/SKILL.md` (~150) | **Gözetimsiz döngü**: limit kapıları (5s %85/%90, haftalık 60+30·f), sigorta uyanışı, zarar bekçisi, zaman kutuları, takılma noktaları, hafıza sistemi (DERSLER/GUNLUK/HATALAR/OZET) | E (Faz A/B içeriği yerel) |
 | `.claude/loop.md` | Eski döngü istemi | E |
-| `docs/tasks/AURA.md`, `AURA-RUN.md`, `FABLE-001.md` (fable worktree: `%USERPROFILE%\fotosop-calisma\fable\docs\tasks\`) | Büyük model briefleri: gözetimsiz çalışma, sık commit, limit bekçisi, rapor dosyasından devam | E (brief kalıbı) |
-| Claude hafızası `%USERPROFILE%\.claude\projects\C--Users-<ad>-Desktop-fotosop\memory\` (`MEMORY.md` + 6 not) | Oturumlar arası kalıcı geri bildirim | K |
-| `build\otonom\` (fotosop) | Döngünün canlı hafızası (ilk gerçek koşu 2026-11-11 gecesi) | Y (veri) |
+| `docs/tasks/AURA.md`, `AURA-RUN.md`, `FABLE-001.md` (fable worktree: `%USERPROFILE%\<proje>-calisma\fable\docs\tasks\`) | Büyük model briefleri: gözetimsiz çalışma, sık commit, limit bekçisi, rapor dosyasından devam | E (brief kalıbı) |
+| Claude hafızası `%USERPROFILE%\.claude\projects\C--Users-<ad>-Desktop-<proje>\memory\` (`MEMORY.md` + 6 not) | Oturumlar arası kalıcı geri bildirim | K |
+| `build\otonom\` (atlas) | Döngünün canlı hafızası (ilk gerçek koşu 2026-11-11 gecesi) | Y (veri) |
 
 ## 4. Bu hafta pahalıya öğrenilmiş dersler (evrensel; `evolution/universal/DERSLER.md` tohumu)
 

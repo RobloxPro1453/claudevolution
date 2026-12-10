@@ -287,6 +287,9 @@ içi faz 6'da dolar, ekranlar değişmez.
 - Alt ajan kullanımı serbest, üst sınır 10; paralel tarama/audit işleri alt ajanlarda,
   yazma tek elde (dosya sahipliği; ortak dosyalar önce dondurulur — `PARALEL.md` dersi).
 - Pakete değişiklik: `evrim/<ad>` dalı → `cv evolve` (bench + gizlilik). `bench/` dokunulmaz.
+  (Üstüne yazıldı 09.12.2026, §2 madde 11: `ofis/` ürün kararları/belgeleri bu depoda doğrudan `main`'de
+  işlenir; paket çekirdeği — `core/ bin/ skills/ templates/ bench/ package.json .github/` — madde 11
+  kapsamı dışındadır, `evrim/*` + `cv evolve` disiplini aynen geçerlidir.)
 - Her faz kanıtla kapanır: derleme çıktısı + açılan exe + ekran görüntüsü. Kanıtsız "bitti" yok.
 - Bu dosya her tur güncellenir; plan değişirse önce burası değişir, sohbet sonra.
 

@@ -56,7 +56,7 @@ export function sh(cmd, args, cwd, timeoutMs = 600000) {
         const [prog, ...argv] = process.platform === "win32" ? launchTarget(cmd, args) : [cmd, ...args];
         try { child = spawn(prog, argv, { cwd, windowsHide: true, ...(cmd === "git" ? { env: gitEnv() } : {}) }); } catch (e) { return resolve({ code: 127, text: String(e.message) }); }
         // On Windows kill the whole tree: killing only the shell left the app it started running, which then
-        // locked the build output for every later build in that lane (Fotosop, 2026-11-14: 5 jobs blocked).
+        // locked the build output for every later build in that lane (Atlas, 2026-11-14: 5 jobs blocked).
         const kill = () => {
             if (process.platform === "win32" && child.pid) { try { spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }); return; } catch (_) { /* fall back */ } }
             try { child.kill(); } catch (_) { /* gone */ }
@@ -576,7 +576,7 @@ export async function chat(cfg, messages, key, toolList, fetchImplOrOpts = fetch
             const tokens = { hit, miss: u.prompt_cache_miss_tokens ?? Math.max(0, (u.prompt_tokens || 0) - hit), out: u.completion_tokens || 0 };
             const cost = costOf(rung, tokens);
             // Every call goes to the spend ledger at once: run records are written only when a run ends, so stopped,
-            // killed and in-flight runs were missing from the daily total (Fotosop 2026-11-14: counter $0.32, provider $1.36).
+            // killed and in-flight runs were missing from the daily total (Atlas 2026-11-14: counter $0.32, provider $1.36).
             try { fs.appendFileSync(path.join(stateDir(cfg), "spend.jsonl"), JSON.stringify({ at: new Date().toISOString(), model: rung.model, cost, ...tokens }) + "\n"); } catch (_) { /* never block a call */ }
             return { message: data.choices[0].message, cost, tokens, model: rung.model, provider: rung.provider };
         }

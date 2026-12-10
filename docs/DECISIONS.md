@@ -4,11 +4,11 @@ Her mimari karar: seçenekler, seçilen, neden. Fable 5.2, 2026-11-12, gözetims
 
 ## K1. Çalışma ortamı: Node **ya da** Deno (tek kod)
 
-- **Durum:** İstem "Node (Fotosop'ta zaten var)" diyordu; makinede Node **yok**, Fotosop'un araçları Deno ile çalışıyor (Deno 2.9.8 kurulu). Program kurmak yasak.
-- **Seçenekler:** (a) yalnız Deno API'si (Fotosop gibi), (b) yalnız Node, (c) yalnız `node:` standart kütüphanesiyle ESM yazıp ikisinde de çalıştırmak.
+- **Durum:** İstem "Node (Atlas'ta zaten var)" diyordu; makinede Node **yok**, Atlas'ın araçları Deno ile çalışıyor (Deno 2.9.8 kurulu). Program kurmak yasak.
+- **Seçenekler:** (a) yalnız Deno API'si (Atlas gibi), (b) yalnız Node, (c) yalnız `node:` standart kütüphanesiyle ESM yazıp ikisinde de çalıştırmak.
 - **Seçilen: (c).** `package.json` `"type": "module"`; bütün kod `node:fs`, `node:path`, `node:child_process` kullanır. `bin/cv.cmd`, `cv.ps1`, `cv` önce `node`, yoksa `deno run -A` çağırır. Bu makinede testler Deno ile koşuldu (`deno run -A tests/run.js`); Node kurulunca `node tests/run.js` aynı dosyayı çalıştırır.
 - **Neden:** hiçbir şey kurmadan bugün çalışır, yarın Node'lu makinede de çalışır; dış paket yok.
-- **Bedel:** Deno'da `-A` (tüm izinler). Fotosop ajanı dar izinle (`--allow-net=<api>`) koşuyordu; ajan için dar izin `bin/` sarmalayıcısına sonradan eklenebilir (yapılacaklar).
+- **Bedel:** Deno'da `-A` (tüm izinler). Atlas ajanı dar izinle (`--allow-net=<api>`) koşuyordu; ajan için dar izin `bin/` sarmalayıcısına sonradan eklenebilir (yapılacaklar).
 
 ## K2. Dış bağımlılık: sıfır
 
@@ -27,7 +27,7 @@ Beceriler `cv` komutunu `.evrim/cv` üzerinden çağırır. Kısayol paketin bu 
 
 ## K5. Hesap koda, karar beceriye
 
-Kapı hesabı, kilit, sayaçlar, günlük kaydı ve hafıza özeti `cv cycle begin / end` içindedir; `otonom` becerisi yalnız kararı ve sırayı anlatır. **Neden:** Fotosop'un `fullotonom` metni 120 satırdı ve her çevrimde yeniden okunuyordu; hesabı model yapınca hem kota yanıyor hem hata çıkıyordu (ders 15: yanlış sayı güveni kırar). Kod test edilir (`60 + 30·f`, bayatlık, eşikler), beceri kısalır, çevrim başı tek komut çıktısı okunur.
+Kapı hesabı, kilit, sayaçlar, günlük kaydı ve hafıza özeti `cv cycle begin / end` içindedir; `otonom` becerisi yalnız kararı ve sırayı anlatır. **Neden:** Atlas'ın `fullotonom` metni 120 satırdı ve her çevrimde yeniden okunuyordu; hesabı model yapınca hem kota yanıyor hem hata çıkıyordu (ders 15: yanlış sayı güveni kırar). Kod test edilir (`60 + 30·f`, bayatlık, eşikler), beceri kısalır, çevrim başı tek komut çıktısı okunur.
 
 ## K6. Kapı eşiklerinin üst sınırı kodda
 
@@ -45,7 +45,7 @@ Kapı hesabı, kilit, sayaçlar, günlük kaydı ve hafıza özeti `cv cycle beg
 
 ## K9. Otonom hafıza git'e girer; kilit ve durum girmez
 
-Fotosop'ta hafıza `build/` altındaydı (git dışı). Burada `DERSLER`, `GUNLUK`, `HATALAR`, `OZET`, `SORULAR`, `NOTLAR` izlenir. **Neden:** damıtma "son damıtmadan beri eklenen dersler"i ve sahibinin itirazlarını geçmişten okur; sahibi başka cihazdan bakabilir; kayıp riski kalmaz. `lock`, `state/`, kısayollar `.gitignore`'da.
+Atlas'ta hafıza `build/` altındaydı (git dışı). Burada `DERSLER`, `GUNLUK`, `HATALAR`, `OZET`, `SORULAR`, `NOTLAR` izlenir. **Neden:** damıtma "son damıtmadan beri eklenen dersler"i ve sahibinin itirazlarını geçmişten okur; sahibi başka cihazdan bakabilir; kayıp riski kalmaz. `lock`, `state/`, kısayollar `.gitignore`'da.
 
 ## K10. Sahibinin asenkron kanalı: `NOTLAR.md` (sahibi → ajan), `SORULAR.md` (ajan → sahibi)
 
@@ -61,7 +61,7 @@ Zamanlanmış görev her seferinde temiz oturum açtığı için sohbet kalıcı
 
 ## K13. CRLF düzeltmesi paketle gelen eklenti (`builtin:crlf`)
 
-İstem "projeye özgü, eklenti olsun" diyordu. Düzeltme Fotosop'a değil Windows + `core.autocrlf`'e özgü; her Windows projesinde aynı döngüye (60 kez tekrarlanan düzenleme) yol açar. Eklenti arayüzünden yüklenir (çekirdek ajan onu bilmez) ama şablon config'de varsayılan açıktır; LF dosyada etkisizdir. `engine_search` gibi gerçekten projeye özgü araçlar projenin kendi eklenti dosyasında kalır.
+İstem "projeye özgü, eklenti olsun" diyordu. Düzeltme Atlas'a değil Windows + `core.autocrlf`'e özgü; her Windows projesinde aynı döngüye (60 kez tekrarlanan düzenleme) yol açar. Eklenti arayüzünden yüklenir (çekirdek ajan onu bilmez) ama şablon config'de varsayılan açıktır; LF dosyada etkisizdir. `engine_search` gibi gerçekten projeye özgü araçlar projenin kendi eklenti dosyasında kalır.
 
 ## K14. `cv doctor` komutları çalıştırmaz (varsayılan)
 
@@ -69,19 +69,19 @@ Derleme/test programının PATH'te olduğuna bakar; gerçekten koşturmak `--run
 
 ## K15. Dil
 
-Şablonlar ve beceriler Türkçe tam. Ucuz modelin kuralları (`docs/tasks/README.md`, tarif şablonu) İngilizce: model İngilizce kuralda daha tutarlı ve Fotosop'ta denenmiş hâli bu. `--lang en` seçilince İngilizcesi olan beceri kullanılır, olmayan Türkçe kalır (`skillSources`).
+Şablonlar ve beceriler Türkçe tam. Ucuz modelin kuralları (`docs/tasks/README.md`, tarif şablonu) İngilizce: model İngilizce kuralda daha tutarlı ve Atlas'ta denenmiş hâli bu. `--lang en` seçilince İngilizcesi olan beceri kullanılır, olmayan Türkçe kalır (`skillSources`).
 
 ## K16. Temizlenen yan etki
 
 İlk elle denemede `cv cycle begin` gerçek ev klasöründe `~/.claudevolution` oluşturdu (istem: "sistemde değişiklik yok"). İçeriği yalnız bu denemenin kaydıydı; silindi. Testler `CV_STATE_HOME` ile geçici klasöre yazar; `tests/harness.js` bunu içe aktarmadan önce ayarlar.
 
-## K17. `cv round`: Fotosop betiğinin aynısı, kaynakları config'den
+## K17. `cv round`: Atlas betiğinin aynısı, kaynakları config'den
 
-`core/metrics/round.js` Fotosop `scripts/round.js`'in alan alan aynısı (start/end/add/show/table, aynı yük formülü), şu farklarla: yollar ve ağırlıklar `.evrim/config.json`'dan (`metrics.*`, `delegate.stateDir`, `tasks.pattern`, `codePaths`); ucuz model alanı `deepseek` yerine `delegate` (sağlayıcıdan bağımsız; eski satırlar `deepseek` alanıyla da okunur); Claude kayıt klasörü verilmezse proje yolundan türetilir (Claude Code'un adlandırması: harf/rakam dışı her karakter "-"); ucuz modelin kodu `delegate.commitTrailer` ile ayrılır; tablo `metrics.table` (varsayılan `.evrim/METRICS.md`). `round.ps1` taşınmadı: `cv.cmd/cv.ps1` sarmalayıcısı aynı işi görür. **Neden:** Fotosop'ta bir hafta kullanılmış ölçüyle geçmiş satırlar karşılaştırılabilir kalsın.
+`core/metrics/round.js` Atlas `scripts/round.js`'in alan alan aynısı (start/end/add/show/table, aynı yük formülü), şu farklarla: yollar ve ağırlıklar `.evrim/config.json`'dan (`metrics.*`, `delegate.stateDir`, `tasks.pattern`, `codePaths`); ucuz model alanı `deepseek` yerine `delegate` (sağlayıcıdan bağımsız; eski satırlar `deepseek` alanıyla da okunur); Claude kayıt klasörü verilmezse proje yolundan türetilir (Claude Code'un adlandırması: harf/rakam dışı her karakter "-"); ucuz modelin kodu `delegate.commitTrailer` ile ayrılır; tablo `metrics.table` (varsayılan `.evrim/METRICS.md`). `round.ps1` taşınmadı: `cv.cmd/cv.ps1` sarmalayıcısı aynı işi görür. **Neden:** Atlas'ta bir hafta kullanılmış ölçüyle geçmiş satırlar karşılaştırılabilir kalsın.
 
 ## K18. `cv adopt`: yalnız bilinen yerlere bakar, hiçbir şeyi taşımaz
 
-Seçenekler: (a) projeyi baştan sona tarayıp her dosyayı sınıflamak, (b) bilinen yerleri (kök dosyalar, `docs/`, eski iş akışı config'i, `docs/tasks`, `scripts/`, `.claude/skills`, otonom hafıza klasörü) kurallarla eşlemek, gerisini klasör adıyla "dokunulmaz" yazmak. **Seçilen (b).** Neden: üçüncü taraf/kurulum klasörleri (ör. `original/`) asla okunmaz; plan kısa ve okunur kalır; kurallar genel (Fotosop adı kodda yok). Eylemler: config / kopya / birleştir / yeni / emekli / eklenti / kalır / dokunulmaz. `--apply` yalnız yeni dosya yazar (önce kopyalar, sonra `cv init`; böylece eski DERSLER boş şablonun önüne geçer), hiçbir dosyayı taşımaz ya da silmez; "emekli" dosyaları sahibi bir tur sorunsuz geçtikten sonra siler. Makineye özgü `claudeProjectDir` alınmaz (türetilir). Henüz yazılmamış eklenti (`engine-search`) `delegate.plugins`'e eklenmez: eksik eklenti dosyası her ucuz model çalıştırmasını durdururdu; ayarları `delegate.engineSearch`'te bekler. Ucuz model commit'leri ölçümde imzadaki e-postayla tanınır (eski commit'ler adın yanında model taşıyordu). Fotosop'ta yalnız `--dry-run --out docs/examples/fotosop-adopt-plan.md` çalıştı; Fotosop `git status` önce ve sonra temiz. INVENTORY'deki her satır planda bir eyleme düştü; bu checkout'ta olmayan `compare.py`/`shots.js`/fable worktree briefleri aynı kurallarla eşlenir (`compare.*` → `cv ref compare`, `docs/tasks` içindeki briefler → kalır).
+Seçenekler: (a) projeyi baştan sona tarayıp her dosyayı sınıflamak, (b) bilinen yerleri (kök dosyalar, `docs/`, eski iş akışı config'i, `docs/tasks`, `scripts/`, `.claude/skills`, otonom hafıza klasörü) kurallarla eşlemek, gerisini klasör adıyla "dokunulmaz" yazmak. **Seçilen (b).** Neden: üçüncü taraf/kurulum klasörleri (ör. `original/`) asla okunmaz; plan kısa ve okunur kalır; kurallar genel (Atlas adı kodda yok). Eylemler: config / kopya / birleştir / yeni / emekli / eklenti / kalır / dokunulmaz. `--apply` yalnız yeni dosya yazar (önce kopyalar, sonra `cv init`; böylece eski DERSLER boş şablonun önüne geçer), hiçbir dosyayı taşımaz ya da silmez; "emekli" dosyaları sahibi bir tur sorunsuz geçtikten sonra siler. Makineye özgü `claudeProjectDir` alınmaz (türetilir). Henüz yazılmamış eklenti (`engine-search`) `delegate.plugins`'e eklenmez: eksik eklenti dosyası her ucuz model çalıştırmasını durdururdu; ayarları `delegate.engineSearch`'te bekler. Ucuz model commit'leri ölçümde imzadaki e-postayla tanınır (eski commit'ler adın yanında model taşıyordu). Atlas'ta yalnız `--dry-run --out docs/examples/ornek-proje-adopt-plan.md` çalıştı; Atlas `git status` önce ve sonra temiz. INVENTORY'deki her satır planda bir eyleme düştü; bu checkout'ta olmayan `compare.py`/`shots.js`/fable worktree briefleri aynı kurallarla eşlenir (`compare.*` → `cv ref compare`, `docs/tasks` içindeki briefler → kalır).
 
 ## K19. OWNER_GUIDE komut değil cümle öğretir
 

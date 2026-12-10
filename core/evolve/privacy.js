@@ -11,8 +11,8 @@ export const allowFakeKey = (m) => /^sk-abcdefghij/.test(String(m || "")) || m =
 
 const RULES = [
     ...SECRET_RES.map((r) => ({ id: "anahtar", re: new RegExp(r.source, r.flags.replace(/g/g, "") + "g"), allow: allowFakeKey })),
-    { id: "e-posta", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, allow: (m) => /@example\.(invalid|com|org)$/i.test(m) || /^no-?reply@/i.test(m) },
-    { id: "kişisel yol", re: /(?:[A-Za-z]:[\\/]+Users[\\/]+|\/c\/Users\/|\/home\/|\/Users\/)([A-Za-z0-9][A-Za-z0-9._-]*)/g, allow: (m, user) => /^(public|default|shared)$/i.test(user) },
+    { id: "e-posta", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, allow: (m) => /@example\.(invalid|com|org)$/i.test(m) || /^no-?reply@/i.test(m) || /^\d+x\d+@\d+x\.(png|jpe?g|webp|ico|icns|gif|svg)$/i.test(m) },
+    { id: "kişisel yol", re: /(?:[A-Za-z]:[\\/]+Users[\\/]+|\/c\/Users\/|\/home\/|\/Users\/)([\p{L}0-9][\p{L}0-9._-]*)/gu, allow: (m, user) => /^(public|default|shared)$/i.test(user) },
 ];
 
 const SENSITIVE_FILE_RES = [
@@ -55,9 +55,20 @@ export function scanFile(root, rel) {
     const clean = String(rel === undefined ? root : rel).replace(/\\/g, "/");
     const out = [];
     if (isSensitiveFile(clean)) out.push({ file: clean, line: 0, rule: "hassas dosya", match: clean });
+    let buf;
+    try { buf = fs.readFileSync(filePath); } catch (_) { return out; }
     let text;
-    try { text = fs.readFileSync(filePath, "utf8"); } catch (_) { return out; }
-    if (text.includes("\0")) return out; // binary
+    if (buf.length > 1 && buf[0] === 0xff && buf[1] === 0xfe) text = buf.toString("utf16le");
+    else if (buf.length > 1 && buf[0] === 0xfe && buf[1] === 0xff) text = new TextDecoder("utf-16be").decode(buf);
+    else if (buf.includes(0)) {
+        // UTF-16 text without a BOM hides keys from a UTF-8 read; true binaries (PNG/ICO) do not show the alternating-zero pattern.
+        const n = Math.min(buf.length, 8192), pair = Math.floor(n / 2) || 1;
+        let oddZero = 0, evenZero = 0;
+        for (let i = 0; i < n; i++) { if (buf[i] === 0) { if (i % 2) oddZero++; else evenZero++; } }
+        if (oddZero / pair > 0.2 && evenZero / pair < 0.05) text = buf.toString("utf16le");
+        else if (evenZero / pair > 0.2 && oddZero / pair < 0.05) text = new TextDecoder("utf-16be").decode(buf);
+        else return out; // binary
+    } else text = buf.toString("utf8");
     text.split(/\r?\n/).forEach((l, i) => {
         for (const f of scanText(l)) out.push({ file: clean, line: i + 1, ...f });
     });

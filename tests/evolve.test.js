@@ -1,10 +1,11 @@
 // cv evolve on a throwaway package repo with a bare "remote" in the temp folder. Never touches the real origin.
 // The bench is injected (running the real one here would recurse into this very suite).
+import fs from "node:fs";
 import path from "node:path";
 import { test, tmpDir, eq, ok, throws } from "./harness.js";
 import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.js";
 import { evolve, bumpPatch } from "../core/evolve/evolve.js";
-import { scan, scanText } from "../core/evolve/privacy.js";
+import { scan, scanFile, scanText } from "../core/evolve/privacy.js";
 import { PKG_ROOT } from "../core/lib/config.js";
 
 const BASE = { version: "1.0.0", A: { ok: true, passed: 10, total: 10 }, B: { passed: 20, total: 20, failed: [] }, sizes: { codeLines: 1000, skillLines: 100, templateLines: 100 } };
@@ -69,6 +70,16 @@ test("evrim: gizlilik taraması kişisel yolu ve e-postayı yakalar", () => {
     ok(!r.accepted && /gizlilik/.test(r.why), r.why);
     eq(scanText(J("ali", "@", "gmail.com sk-", "0123456789abcdefghijKLMN /ho", "me/veli/x")).map((f) => f.rule), ["anahtar", "e-posta", "kişisel yol"]);
     eq(scanText("noreply@anthropic.com test@example.invalid sk-abcdefghijklmnopqrstuvwxyz %USERPROFILE%\\x C:\\Users\\<ad>\\x"), []);
+});
+test("evrim: gizlilik taraması ikon dosya adını e-posta sanmaz, Türkçe kullanıcıyı ve UTF-16 metni yakalar", () => {
+    const J = (...p) => p.join("");
+    eq(scanText("icons/" + J("128x128@", "2x.png")), [], "ikon boyutu sahte pozitifi");
+    eq(scanText(J("C:\\", "Users\\gö", "ktürk\\x")).map((f) => f.rule), ["kişisel yol"], "Türkçe kullanıcı adı");
+    const dir = tmpDir("utf16");
+    fs.writeFileSync(path.join(dir, "s.txt"), Buffer.from("selam " + J("ali@", "gmail.com") + "\n", "utf16le"));
+    ok(scanFile(dir, "s.txt").some((f) => f.rule === "e-posta"), "UTF-16LE metindeki e-posta");
+    fs.writeFileSync(path.join(dir, "s.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02]));
+    eq(scanFile(dir, "s.png"), [], "gerçek ikili dosya bayraklanmaz");
 });
 test("evrim: kirli ağaçta ya da yanlış dal adında çalışmaz; sürüm artırma", () => {
     const { root } = pkgRepo();
