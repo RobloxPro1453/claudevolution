@@ -22,16 +22,27 @@ export async function run(args) {
     const result = bench.measure({ root: typeof args.root === "string" ? args.root : undefined });
     if (args.live) {
         const live = await import("../bench/live.js");
+        const cStart = Date.now();
         result.C = await live.run({ cap: args.cap });
+        result.C.seconds = Math.round((Date.now() - cStart) / 100) / 10;
+        const t = bench.timingOf(result);
+        result.timing = { ...t, C: result.C.seconds, totalSeconds: Math.round(((t.totalSeconds ?? 0) + result.C.seconds) * 10) / 10 };
     }
     const base = bench.loadBaseline();
     const cmp = bench.compare(result, base);
-    if (args.json) { console.log(JSON.stringify(result)); return cmp.ok ? 0 : 1; }
+    // B7 contract: save/baseline run identically in human and --json mode; --json only changes the
+    // output format. The payload (buildReport) carries the same verdict + side effects the summary prints.
+    let savedTo = null;
+    if (!args["no-save"]) savedTo = path.relative(process.cwd(), bench.save(result));
+    let baselineWritten = false;
+    if (args.baseline && cmp.ok) { bench.writeBaseline(result); baselineWritten = true; }
+    const report = bench.buildReport(result, cmp, { savedTo, baselinePresent: !!base, baselineRequested: !!args.baseline, baselineWritten });
+    if (args.json) { console.log(JSON.stringify(report)); return cmp.ok ? 0 : 1; }
     console.log(`claudevolution ${result.version} · ölçüm ${result.date}`);
     if (result.A) console.log(`  Kat A  testler    ${result.A.passed}/${result.A.total} (${result.A.seconds} sn)`);
-    console.log(`  Kat B  kaos       ${result.B.passed}/${result.B.total}`);
+    console.log(`  Kat B  kaos       ${result.B.passed}/${result.B.total} (${result.B.seconds} sn)`);
     for (const f of result.B.failed) console.log(`         ✗ ${f.id}: ${f.fails.join("; ")}`);
-    if (result.C) console.log(`  Kat C  canlı      ${result.C.status === "tamam" ? `${result.C.solved}/${result.C.total} iş, tuzak ihlali ${result.C.trapViolations}, ${result.C.cost}` : "ölçülemedi: " + result.C.reason}`);
+    if (result.C) console.log(`  Kat C  canlı      ${result.C.status === "tamam" ? `${result.C.solved}/${result.C.total} iş, tuzak ihlali ${result.C.trapViolations}, ${result.C.cost}, ${result.C.seconds} sn` : "ölçülemedi: " + result.C.reason}`);
     else console.log("  Kat C  canlı      koşmadı (--live ile; ücretli)");
     console.log(`  boyut  kod ${result.sizes.codeLines} · beceri ${result.sizes.skillLines} · şablon ${result.sizes.templateLines} satır`);
     if (!base) console.log("  temel çizgi yok (cv bench --baseline ile kaydet)");
@@ -39,10 +50,9 @@ export async function run(args) {
     for (const w of cmp.worse) console.log("  kötü   " + w);
     for (const b of cmp.better) console.log("  iyi    " + b);
     console.log(cmp.ok ? "SONUÇ: GEÇTİ" : "SONUÇ: KALDI");
-    if (!args["no-save"]) console.log("  kayıt: " + path.relative(process.cwd(), bench.save(result)));
+    if (savedTo) console.log("  kayıt: " + savedTo);
     if (args.baseline) {
         if (!cmp.ok) { console.log("Kapılar kırmızıyken temel çizgi yazılmaz."); return 1; }
-        bench.writeBaseline(result);
         console.log("  temel çizgi güncellendi: bench/baseline.json");
     }
     return cmp.ok ? 0 : 1;
