@@ -171,6 +171,42 @@ test("kapı: uyku süresi sınırları", () => {
     eq(sleepUntil(now, null), 3600);
 });
 
+test("kapı: tek değer bilinirken bilinen eşik uygulanır (five=95, week=unknown → CIK; five=10, week=unknown → GO değil KUCUK)", () => {
+    const now = at("2026-11-17T15:00:00Z"); // f = 0.5, tavan 75
+    // Partial format: each dimension is number|null, independently unknown.
+    eq(gate({ five: 95, week: null, fiveResetsAt: "2026-11-17T15:10:00Z" }, AUT, now).decision, "CIK");
+    eq(gate({ five: 95, week: null, fiveResetsAt: "2026-11-17T15:10:00Z" }, AUT, now).sleepSeconds, 720);
+    eq(gate({ five: 86, week: null }, AUT, now).decision, "KUCUK");
+    eq(gate({ five: 10, week: null }, AUT, now).decision, "KUCUK"); // GO değil: hafta bilinmiyor
+    eq(gate({ five: null, week: 80 }, AUT, now).decision, "CIK"); // bilinen hafta tavanı aştı
+    eq(gate({ five: null, week: 72 }, AUT, now).decision, "KUCUK"); // tavana 5 puandan yakın
+    eq(gate({ five: null, week: 10 }, AUT, now).decision, "KUCUK"); // GO değil: 5s bilinmiyor
+    // Legacy "unknown" string still reads as unknown in that dimension only.
+    eq(gate({ five: 95, week: "unknown" }, AUT, now).decision, "CIK");
+    eq(gate({ five: 10, week: "unknown" }, AUT, now).decision, "KUCUK");
+    // Both unknown: streak contract preserved (KUCUK, KUCUK, CIK).
+    const streak = { unknownStreak: 0 };
+    eq(gate({ five: null, week: null, state: streak }, AUT, now).decision, "KUCUK");
+    eq(gate({ five: null, week: null, state: streak }, AUT, now).decision, "KUCUK");
+    eq(gate({ five: null, week: null, state: streak }, AUT, now).decision, "CIK");
+});
+
+test("kapı: autoFallback bilinen değeri ezmez, yalnız eksik boyutu doldurur", () => {
+    const now = at("2026-11-17T15:00:00Z"); // f = 0.5, tavan 75
+    // Local estimate: 2000 token -> five %0.2 (limit 1e6), week %2 (limit 1e5).
+    const entries = [{ tsMs: Date.parse("2026-11-17T14:00:00Z"), input: 1000, output: 1000, cacheCreation: 0, cacheRead: 0, id: "kf1" }];
+    const fb = { autoFallback: true, root: ".", cfg: {}, quotaOpts: { entries, quota: { fiveHourTokenLimit: 1000000, weeklyTokenLimit: 100000 }, skipMtimePrune: true } };
+    // Known five=95 stays 95 (estimate %0.2 would pass the gate); missing week is filled with %2.
+    const g = gate({ five: 95, week: null, fiveResetsAt: "2026-11-17T16:00:00Z" }, AUT, now, fb);
+    eq([g.decision, g.five, g.week, g.quotaSource], ["CIK", 95, 2, "local-blocks"]);
+    // Known week=80 stays 80 (estimate %2 would reopen); missing five is filled with %0.2.
+    const g2 = gate({ five: null, week: 80 }, AUT, now, fb);
+    eq([g2.decision, g2.week, g2.five], ["CIK", 80, 0.2]);
+    // Known low five + filled week: both dimensions known now, so GO is allowed again.
+    const g3 = gate({ five: 10, week: null }, AUT, now, fb);
+    eq([g3.decision, g3.five, g3.week], ["GO", 10, 2]);
+});
+
 // ---------------------------------------------------------------- lock
 test("kilit: ikinci oturum giremez, 90 dakikada bayatlar", () => {
     const file = path.join(tmpDir("lock"), "lock");
