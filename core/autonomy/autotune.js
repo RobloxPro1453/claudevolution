@@ -117,3 +117,25 @@ export function evaluate(cfg, list = runs(cfg), now = new Date()) {
     writeJson(hypFile(cfg.root), h);
     return { result: t.status, trial: t };
 }
+
+// Run-end autopsy (H33): a failed/half-finished run drops a lesson CANDIDATE into the knowledge store
+// (knowledge.recordAutopsy - confidence "aday", not a permanent lesson). Run-end callers (the delegate
+// runner after a run closes) call autopsyRun for that one record; autopsyRecent sweeps the last runs.
+// Repeated sweeps merge by the store's own dedup, so this never writes the same candidate twice.
+export function autopsyRun(cfg, run, opts = {}) {
+    const task = run && run.task ? String(run.task) : "";
+    const dir = (cfg.delegate && cfg.delegate.stateDir) || ".evrim/state/delegate";
+    const source = opts.source || `${dir}${task ? `/${task}.json` : ""}`;
+    return knowledge.recordAutopsy(cfg.root, run, { ...opts, source });
+}
+
+export function autopsyRecent(cfg, list = runs(cfg), { limit = 20, now = new Date() } = {}) {
+    const recent = (Array.isArray(list) ? list : []).slice(-Math.max(1, Number(limit) || 20));
+    const candidates = [];
+    let added = 0, merged = 0;
+    for (const r of recent) {
+        const x = autopsyRun(cfg, r, { now });
+        if (x.candidate) { candidates.push(x.candidate); added += x.added; merged += x.merged; }
+    }
+    return { scanned: recent.length, candidates, added, merged };
+}

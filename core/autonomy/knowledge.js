@@ -126,6 +126,7 @@ export function retrieve(root, { files = [], text = "", limit = 8 } = {}) {
     const scored = [];
     for (const e of load(root)) {
         if (isOutdated(root, e)) continue;
+        if (e.type === AUTOPSY_TYPE) continue; // a run-end autopsy is a candidate, never a permanent lesson here; prime shows it only in the bounded autopsy summary
         let s = 0;
         for (const p of e.affectedFiles || []) {
             if (fileSet.has(p) || [...fileSet].some((f) => f.endsWith("/" + p))) s = Math.max(s, 1000);
@@ -141,3 +142,79 @@ export function retrieve(root, { files = [], text = "", limit = 8 } = {}) {
 }
 
 export function note(root, entry) { return add(root, [makeEntry(entry)]); }
+
+// ---- Run-end autopsy + self-reflection (H33/H34, C8; appended below note(), away from load()'s broken-line region) ----
+// A failed or half-finished run becomes a lesson CANDIDATE in this same store: type AUTOPSY_TYPE with
+// confidence "aday" (the statements ledger's candidate word), never a permanent "lesson"/"observed"
+// entry. retrieve() skips candidates; prime() shows only the bounded summary below, so the candidate
+// costs a fixed few lines until it is judged. The source guard is kept: autopsies() drops entries
+// whose affected files are all gone (isOutdated), exactly like retrieve().
+export const AUTOPSY_TYPE = "autopsy-candidate";
+export const AUTOPSY_CONFIDENCE = "aday";
+export const MAX_AUTOPSY_SUMMARY = 3;
+export const MAX_AUTOPSY_CHARS = 180;
+
+const clip = (s, n) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length <= n ? t : t.slice(0, Math.max(1, n - 1)).trimEnd() + "…"; };
+const STOP_CAUSES = {
+    steps: ["adım sınırında yarım kaldı", "işi küçült ya da adım bütçesini gözden geçir; aynı görevi aynı adımla tekrar başlatma"],
+    budget: ["bütçe sınırında yarım kaldı", "kapsamı küçültüp yeniden dene; aynı büyüklükte işi aynı bütçeyle tekrar başlatma"],
+    loop: ["tekrar döngüsünde durdu", "yaklaşımı değiştir; aynı döngüyü tekrarlama, önce farklı bir kanıt koş"],
+    stagnation: ["ilerleme durdu (stagnation)", "ilerleme işaretini değiştir ve ara adımı doğrula; aynı tarifle körlemesine sürme"],
+    api: ["API hatasında durdu", "API düzelince aynı işi kaldığı yerden sürdür; bu kesintiyi kök neden sayma"]
+};
+
+// Pure candidate extraction from one run record ({ task, status, stopReason, steps, at, apiKind, files };
+// autotune.runs() shape). A finished run (stopReason "finish" and status "done", or no failure signal
+// at all) yields null — no evidence, no candidate. The fact stays bounded and carries no timestamp,
+// so repeated failures of the same run merge in add() (provenance joined) instead of multiplying.
+export function autopsyOf(run, { task = "", files = null, source = "", ref = "" } = {}) {
+    if (!run || typeof run !== "object") return null;
+    const stop = run.stopReason ? String(run.stopReason) : null;
+    const status = run.status ? String(run.status) : null;
+    if (!((stop && stop !== "finish") || (status && status !== "done"))) return null;
+    const label = clip(task || run.task || "koşu", 60) || "koşu";
+    const [cause, recommendation] = STOP_CAUSES[stop] || [status ? `durumu ${status} (bitmedi)` : `durma nedeni ${clip(stop, 40)}`, "kök nedeni doğrula; aynı tarifle tekrar deneme, önce küçük bir kanıt koş"];
+    const causeText = stop === "api" && run.apiKind ? `${cause} (${clip(run.apiKind, 30)})` : cause;
+    const steps = Number.isFinite(Number(run.steps)) && run.steps !== null && run.steps !== undefined && String(run.steps).trim() !== "" ? `${Math.round(Number(run.steps))} adım` : null;
+    const detail = [steps, stop ? `durma: ${stop}` : null, status ? `durum: ${status}` : null].filter(Boolean).join(", ");
+    const fact = clip(`Otopsi adayı: ${label} ${causeText}${detail ? ` (${detail})` : ""}`, 220);
+    const affectedFiles = (Array.isArray(files) ? files : Array.isArray(run.files) ? run.files : []).map((f) => String(f).replace(/\\/g, "/")).filter(Boolean);
+    const at = run.at ? String(run.at).slice(0, 19) : "";
+    return {
+        type: AUTOPSY_TYPE, fact, recommendation, confidence: AUTOPSY_CONFIDENCE,
+        provenance: [{ source: source || "koşu kaydı", ref: ref || [label, at].filter(Boolean).join(" ") }],
+        tags: ["koşu-sonu-otopsisi"], affectedFiles,
+        task: label, stopReason: stop, status, at: run.at || null
+    };
+}
+
+// Records the candidate through the normal store write (makeEntry + add/merge dedup), so a re-run of
+// the same autopsy merges instead of duplicating. Returns { candidate, added, merged }.
+export function recordAutopsy(root, run, opts = {}) {
+    const a = autopsyOf(run, opts);
+    if (!a) return { candidate: null, added: 0, merged: 0 };
+    const now = opts.now || new Date();
+    const entry = makeEntry({ ...a, now });
+    const r = add(root, [entry], { now });
+    return { candidate: entry, added: r.added, merged: r.merged };
+}
+
+export const isAutopsyCandidate = (e) => !!e && e.type === AUTOPSY_TYPE;
+
+// Previous autopsies, newest first, source guard applied (entries whose files are all gone drop out).
+export function autopsies(root, { limit = MAX_AUTOPSY_SUMMARY } = {}) {
+    const n = Math.max(0, Number.isFinite(Number(limit)) ? Math.round(Number(limit)) : MAX_AUTOPSY_SUMMARY);
+    if (!n) return [];
+    return load(root)
+        .map((e, i) => ({ e, i }))
+        .filter(({ e }) => isAutopsyCandidate(e) && !isOutdated(root, e))
+        .sort((a, b) => String(b.e.createdAt || "").localeCompare(String(a.e.createdAt || "")) || b.i - a.i)
+        .slice(0, n)
+        .map(({ e }) => e);
+}
+
+// The prime/self-reflection summary: at most `limit` lines, each at most `maxChars`, date-prefixed.
+export function autopsySummary(root, { limit = MAX_AUTOPSY_SUMMARY, maxChars = MAX_AUTOPSY_CHARS } = {}) {
+    const n = Math.max(20, Number.isFinite(Number(maxChars)) && Number(maxChars) ? Math.round(Number(maxChars)) : MAX_AUTOPSY_CHARS);
+    return autopsies(root, { limit }).map((e) => clip(`${String(e.createdAt || "").slice(0, 10)} ${normFact(e.fact)}`, n));
+}
