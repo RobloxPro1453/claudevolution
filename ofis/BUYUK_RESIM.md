@@ -78,6 +78,15 @@ veri sahibin yerel okunabilir dosyalarında (`Belgeler\<Proje>`), günlük yedek
     LibreChat elemesinin tek-exe gerekçesi düşer (MongoDB/web-servisi gerekçesi aynen
     geçerlidir, taban kararı değişmez: OpenCode fork, MIT). §1'deki "tek exe" hedef
     cümlesi bu maddeyle güncellenmiş sayılır.
+18. **Frontend düzeltmesi (10.12.2026 sahip geri bildirimi):** Arayüz, DeepSeek
+    Harness'ın FRONTEND düzeni esas alınarak baştan kurulur (proje-merkezli sol ray,
+    tek sürekli composer, oturum yönetimi kullanıcıya kapalı, sistem oturumu/
+    bağlamı kendi yönetir); backend OpenCode motoru olarak kalır ama **tamamen
+    izole** kendi config/data köklerinde çalışır — sahibin gerçek OpenCode
+    kurulumuyla sıfır paylaşım (ilk açılışta sağlayıcı/auth bir kez kopyalanır,
+    sonrası bağımsız). "Tasarım bozulmaz" kuralı token/bileşen diline uygulanır,
+    kabuk bileşimi yeniden kurulur; sıfırdan icat yok, mevcut bileşenlerle desen
+    uygulanır. Madde 16'nın backend kararı aynen geçerlidir.
 
 ## 3. Reddedilenler (tarihsel kayıt — geri gelmez)
 
@@ -381,3 +390,4 @@ içi faz 6'da dolar, ekranlar değişmez.
   Lokal tag: `checkpoint-20261209-anadal`; push yok.
 - Sıradaki tur: sahibin plan onayı → Faz 1 (fork iskeleti). Bu tur kod başlatılmaz.
 - MOTOR v2 (10.12.2026): 52 motor paketi tek oturumda koşulup `evrim/v2-entegrasyon`da birleştirildi; Ofis O1–O10 paketleri fork dalına ayrı entegrasyonla girecek (O3 e2e koşusu sürerken). Tek-exe kısıtı kalktı (madde 17): O4 beta pack klasör teslimi + ekran kanıtları hazır.
+- Ofis birleşimi (10.12.2026): O1–O10 + W1 (tam izolasyon) + W2/W8 (marka) + W3 (Kararlar ikonu) + W7/W7b (i18n) + W4 (proje-merkezli kök kabuk) + W5 (proje görünümü) `evrim/ofis-giydirme`ye birleşti; typecheck temiz. Final pack + ekran kanıtı bu dalda alınacak.
