@@ -238,6 +238,7 @@ export async function run(args) {
     const target = exists(file) ? file + ".new" : file;
     writeText(target, args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
     const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
+    let healthWritten = false;
     if (own) {
         own.check = own.check || {};
         own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
@@ -248,8 +249,19 @@ export async function run(args) {
         const stackEntry = catalogue().find((e) => e.id === s.stack);
         const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
         if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
+        // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
+        // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
+        // comes with the project template. Only where empty, like the fields above: the owner's value stays.
+        if (s.stack === "rust-tauri") {
+            if (!own.finalForm || typeof own.finalForm !== "object" || Array.isArray(own.finalForm)) own.finalForm = {};
+            const vc = own.finalForm.verifyCmd;
+            if (vc == null || vc === "" || (Array.isArray(vc) && vc.length === 0)) {
+                own.finalForm.verifyCmd = ["node", "tests/health.js"];
+                healthWritten = true;
+            }
+        }
         writeJson(cfgFile, own);
     }
-    console.log(`\nYazıldı: ${path.relative(root, target)}${target !== file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.`);
+    console.log(`\nYazıldı: ${path.relative(root, target)}${target !== file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.${healthWritten ? " Web yığında finalForm.verifyCmd (node tests/health.js) de yazıldı." : ""}`);
     return 0;
 }
