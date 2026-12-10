@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { deepMerge, exists, readText, writeText } from "../lib/util.js";
-import { CONFIG_REL, TEMPLATE_DIR, VERSION, defaults, validate } from "../lib/config.js";
+import { CONFIG_REL, TEMPLATE_DIR, VERSION, defaults, realInside, safeRel, validate } from "../lib/config.js";
 import { loopWorkflowText, skillSources, stampSkill, templateFile } from "./init.js";
 import * as knowledge from "../autonomy/knowledge.js";
 import { planSettings } from "../lib/hooks.js";
@@ -243,8 +243,15 @@ export function listBackups(root) {
     const dir = path.join(root, BACKUP_DIR);
     let names = [];
     try { names = fs.readdirSync(dir).filter((n) => exists(path.join(dir, n, "manifest.json"))); } catch (_) { /* none */ }
-    return names.map((n) => ({ id: n, dir: path.join(dir, n), manifest: JSON.parse(readText(path.join(dir, n, "manifest.json"))) }))
-        .sort((a, b) => String(a.manifest.at).localeCompare(String(b.manifest.at)) || a.id.localeCompare(b.id));
+    const out = [];
+    for (const n of names) {
+        // One corrupt manifest must not take the whole list down: skip it, keep the rest.
+        let manifest;
+        try { manifest = JSON.parse(readText(path.join(dir, n, "manifest.json"))); } catch (_) { continue; }
+        if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) continue;
+        out.push({ id: n, dir: path.join(dir, n), manifest });
+    }
+    return out.sort((a, b) => String(a.manifest.at).localeCompare(String(b.manifest.at)) || a.id.localeCompare(b.id));
 }
 
 // Puts every file of a backup back as it was: files that existed get their old bytes, files the update
@@ -253,16 +260,31 @@ export function rollback(root, id = null) {
     const all = listBackups(root);
     const b = id ? all.find((x) => x.id === id) : [...all].reverse().find((x) => !x.manifest.rolledBackAt);
     if (!b) throw new Error(id ? `yedek yok: ${id}` : "geri alınacak yedek yok (.evrim/backups/ boş)");
-    const restored = [], removed = [];
+    // Validate every manifest path before touching any file: a forged manifest must neither write nor
+    // delete outside the project (target), nor read its "backup" bytes from outside the backup folder.
+    if (!Array.isArray(b.manifest.files)) throw new Error("yedek manifesti kök dışında yol içeriyor: files listesi yok");
+    const checked = [];
     for (const f of b.manifest.files) {
-        const dst = path.join(root, f.rel);
+        let rel;
+        try { rel = safeRel(f && f.rel); } catch (_) { throw new Error(`yedek manifesti kök dışında yol içeriyor: ${f && f.rel}`); }
+        if (!rel || rel === ".") throw new Error(`yedek manifesti kök dışında yol içeriyor: ${f && f.rel}`);
+        const dst = path.join(root, rel);
+        if (!realInside(root, dst)) throw new Error(`yedek manifesti kök dışında yol içeriyor: ${f.rel}`);
+        let src = null;
         if (f.existed) {
-            const src = path.join(b.dir, "files", f.rel);
-            if (!exists(src)) throw new Error(`yedekte dosya eksik: ${f.rel}`);
-            fs.mkdirSync(path.dirname(dst), { recursive: true });
-            writeText(dst, fs.readFileSync(src));
+            src = path.join(b.dir, "files", rel);
+            if (!realInside(b.dir, src)) throw new Error(`yedek manifesti kök dışında yol içeriyor: ${f.rel}`);
+        }
+        checked.push({ rel, existed: !!f.existed, dst, src });
+    }
+    const restored = [], removed = [];
+    for (const f of checked) {
+        if (f.existed) {
+            if (!exists(f.src)) throw new Error(`yedekte dosya eksik: ${f.rel}`);
+            fs.mkdirSync(path.dirname(f.dst), { recursive: true });
+            writeText(f.dst, fs.readFileSync(f.src));
             restored.push(f.rel);
-        } else if (exists(dst)) { fs.rmSync(dst, { force: true }); removed.push(f.rel); }
+        } else if (exists(f.dst)) { fs.rmSync(f.dst, { force: true }); removed.push(f.rel); }
     }
     b.manifest.rolledBackAt = new Date().toISOString();
     writeText(path.join(b.dir, "manifest.json"), jsonText(b.manifest));
