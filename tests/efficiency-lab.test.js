@@ -138,6 +138,74 @@ test("lab: mergeThreeWayComponents ekleme/silme ve kapsama kuralını uygular", 
     eq(cover.conflicts[0].chosen, "left");
 });
 
+test("lab: merge tip zorlaması yapmaz — yalnız tip değişimi de değişikliktir (B5)", () => {
+    // Sağın yalnız tip değiştirmesi ("1" → 1) eski String() eşitliğinde kaybolurdu.
+    const rightType = mergeThreeWayComponents({ x: "1" }, { x: "1" }, { x: 1 });
+    eq(rightType.merged, { x: 1 }, "sağdaki sayı değişikliği korunmalı");
+    eq(rightType.clean, true);
+    const leftType = mergeThreeWayComponents({ x: 1 }, { x: "1" }, { x: 1 });
+    eq(leftType.merged, { x: "1" }, "soldaki metin değişikliği korunmalı");
+    eq(leftType.clean, true);
+    eq(mergeThreeWayComponents({ x: null }, { x: null }, { x: "null" }).merged, { x: "null" });
+    eq(mergeThreeWayComponents({ x: "" }, { x: "" }, { x: [] }).merged, { x: [] }, '"" ile [] aynı sayılmamalı');
+    eq(mergeThreeWayComponents({ x: true }, { x: true }, { x: "true" }).merged, { x: "true" });
+
+    // İki taraf da tabandan farklı yollarda değiştirdiyse yalnız-tip farkı da çakışmadır.
+    const clash = mergeThreeWayComponents({ x: "1" }, { x: 1 }, { x: "2" });
+    eq(clash.merged, { x: 1 });
+    eq(clash.clean, false);
+    eq(clash.conflicts, [{ component: "x", base: "1", left: 1, right: "2", chosen: "left" }]);
+});
+
+test("lab: merge derin eşitlik — nesne anahtar sırası önemsiz, dizi sırası önemli (B5)", () => {
+    // İki taraf aynı nesneyi farklı anahtar sırasıyla yazdı: çakışma yok.
+    const sameObj = mergeThreeWayComponents({ x: { a: 0 } }, { x: { a: 1, b: 2 } }, { x: { b: 2, a: 1 } });
+    eq(sameObj.merged, { x: { a: 1, b: 2 } }, "soldaki temsil kazanır, içerik aynı");
+    eq(sameObj.clean, true);
+    eq(sameObj.conflicts, []);
+
+    // İç içe fark sağdaysa sağ kazanır; iki farklı nesne "[object Object]" diye eşitlenmez.
+    const nested = mergeThreeWayComponents(
+        { x: { a: 1, b: { c: [1, 2] } } },
+        { x: { b: { c: [1, 2] }, a: 1 } },
+        { x: { a: 1, b: { c: [1, 3] } } },
+    );
+    eq(nested.merged, { x: { a: 1, b: { c: [1, 3] } } });
+    eq(nested.clean, true);
+
+    // Dizi sırası anlamlı: yer değiştirme değişikliktir, iki taraf farklı değiştiyse çakışılır.
+    const reordered = mergeThreeWayComponents({ x: [1, 2] }, { x: [1, 2] }, { x: [2, 1] });
+    eq(reordered.merged, { x: [2, 1] });
+    eq(reordered.clean, true);
+    const arrayClash = mergeThreeWayComponents({ x: [1, 2] }, { x: [2, 1] }, { x: [1, 3] });
+    eq(arrayClash.merged, { x: [2, 1] });
+    eq(arrayClash.clean, false);
+    eq(arrayClash.conflicts.length, 1);
+
+    // Dizi elemanında da tip zorlaması yok; dizi ile nesne aynı sayılmaz.
+    eq(mergeThreeWayComponents({ x: [1, 2] }, { x: [1, 2] }, { x: ["1", "2"] }).merged, { x: ["1", "2"] });
+    eq(mergeThreeWayComponents({ x: [1, 2] }, { x: [1, 2] }, { x: { 0: 1, 1: 2 } }).merged, { x: { 0: 1, 1: 2 } });
+});
+
+test("lab: merge kenar değerleri — NaN NaN'a eşit, -0 +0'dan farklı (B5, SameValue)", () => {
+    const bothNaN = mergeThreeWayComponents({ x: 1 }, { x: NaN }, { x: NaN });
+    eq(bothNaN.clean, true, "iki taraf da NaN yazdıysa çakışma yok");
+    ok(Number.isNaN(bothNaN.merged.x), "birleşen değer NaN olmalı");
+
+    // NaN ile "NaN" metni aynı değildir: sağın tip değişikliği kaybolmaz.
+    const nanType = mergeThreeWayComponents({ x: "NaN" }, { x: "NaN" }, { x: NaN });
+    eq(nanType.clean, true);
+    ok(Number.isNaN(nanType.merged.x));
+
+    const negZero = mergeThreeWayComponents({ x: 0 }, { x: 0 }, { x: -0 });
+    eq(negZero.clean, true);
+    ok(Object.is(negZero.merged.x, -0), "-0, +0'dan farklı bir değerdir");
+
+    const bothNegZero = mergeThreeWayComponents({ x: 1 }, { x: -0 }, { x: -0 });
+    eq(bothNegZero.clean, true);
+    ok(Object.is(bothNegZero.merged.x, -0));
+});
+
 // ---------------------------------------------------------------------------
 // 4. CompositeStopper
 // ---------------------------------------------------------------------------

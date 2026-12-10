@@ -176,7 +176,32 @@ export function paretoReport(candidates, objectives, opts = {}) {
 
 const clean = (o) => (o && typeof o === "object" && !Array.isArray(o) ? o : {});
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;
-const same = (x, y) => x === y || (x !== undefined && y !== undefined && String(x) === String(y));
+
+// Derin eşitlik (B5): String() zorlaması yok — 1≠"1", null≠"null", []≠"", iki farklı
+// nesne "[object Object]" diye eşit sanılmaz. İlkeller Object.is (SameValue) ile:
+// NaN=NaN, -0≠+0. Diziler uzunluk + eleman sırasıyla, düz nesneler anahtar sırasından
+// bağımsız (aynı anahtar kümesi + derin eşit değerler) karşılaştırılır; dizi≠nesne ve
+// düz olmayan nesne yalnız aynı başvuruyla eşittir. Döngüsel yapıda görülen (x,y) çifti
+// bu karşılaştırma boyunca yeniden eşit sayılır (sonsuz özyineleme yok).
+function deepSame(x, y, seen = new Map()) {
+    if (Object.is(x, y)) return true;
+    if (typeof x !== typeof y || x === null || y === null || typeof x !== "object") return false;
+    if (Array.isArray(x) !== Array.isArray(y)) return false;
+    let partners = seen.get(x);
+    if (partners?.has(y)) return true;
+    if (!partners) { partners = new Set(); seen.set(x, partners); }
+    partners.add(y);
+    if (Array.isArray(x)) {
+        if (x.length !== y.length) return false;
+        return x.every((v, i) => deepSame(v, y[i], seen));
+    }
+    const plain = (o) => { const p = Object.getPrototypeOf(o); return p === Object.prototype || p === null; };
+    if (!plain(x) || !plain(y)) return false;
+    const keys = Object.keys(x);
+    if (keys.length !== Object.keys(y).length) return false;
+    return keys.every((k) => Object.prototype.hasOwnProperty.call(y, k) && deepSame(x[k], y[k], seen));
+}
+const same = deepSame;
 
 // Çakışma bloğu: iki taraf da korunur (hiçbir metin sessizce düşmez).
 const both = (key, left, right) => `<<<<<<< left (${key})\n${left}\n=======\n${right}\n>>>>>>> right (${key})`;
