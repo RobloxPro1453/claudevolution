@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { exists, git, home, lines, readJson, readText, writeJson, writeText } from "../lib/util.js";
+import { weightOf } from "./blocks.js"; // tek yuk birimi: blocks.weightOf (MOTOR v2 §4/8)
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -37,12 +38,6 @@ function jsonlFiles(dir, out = []) {
     }
     return out;
 }
-function modelFactor(cfg, model) {
-    const f = cfg.metrics.weights.modelFactor || {};
-    for (const k of Object.keys(f)) if (String(model).includes(k)) return f[k];
-    return 1;
-}
-
 const SUBAGENT_PATH_RE = /[/\\]subagents[/\\]/i;
 
 // Claude side: calls, weighted load (proportional to quota use), context size, active minutes, plus subagents.
@@ -86,7 +81,7 @@ export function claude(cfg, from, to, sessions = [], exclude = []) {
     for (const e of calls) {
         const u = e.message.usage;
         const out = u.output_tokens || 0, rd = u.cache_read_input_tokens || 0, wr = u.cache_creation_input_tokens || 0, inp = u.input_tokens || 0;
-        const load = (out * w.output + rd * w.cacheRead + wr * w.cacheWrite + inp * w.input) / 1e6 * modelFactor(cfg, e.message.model);
+        const load = weightOf({ input: inp, cacheRead: rd, cacheWrite: wr, output: out, model: e.message.model }, w);
         c.output += out; c.cacheRead += rd; c.cacheWrite += wr; c.input += inp; c.load += load;
         c.models[e.message.model] = (c.models[e.message.model] || 0) + 1;
         if (e.isSidechain) { c.sidechainCalls++; c.sidechainLoad += load; } else ctx.push(rd + wr + inp);

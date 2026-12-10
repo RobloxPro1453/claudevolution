@@ -55,10 +55,10 @@ export function fillMissing(own, def, at = "", added = []) {
 export const REPAIRS = [
     {
         id: "forbidden-platform-dirs",
-        why: "Codex ve Antigravity beceri klasörleri ucuz modele yasak listesinde olmalı (yalnız .claude vardı)",
+        why: "Codex, Antigravity ve OpenCode beceri klasörleri ucuz modele yasak listesinde olmalı (yalnız .claude vardı)",
         run(cfg) {
             if (!Array.isArray(cfg.forbiddenWrite)) return false;
-            const want = ["^\\.codex/", "^\\.agent/"].filter((r) => !cfg.forbiddenWrite.includes(r));
+            const want = ["^\\.codex/", "^\\.agent/", "^\\.opencode/"].filter((r) => !cfg.forbiddenWrite.includes(r));
             if (!want.length) return false;
             const at = cfg.forbiddenWrite.indexOf("^\\.claude/");
             cfg.forbiddenWrite.splice(at < 0 ? cfg.forbiddenWrite.length : at + 1, 0, ...want);

@@ -17,11 +17,15 @@ import * as verify from "../delegate/verify.js";
 import { lastQuota } from "../autonomy/cycle.js";
 
 // Tasks whose verifier receipt says PASS for the branch's current tree, in task order.
+// A1: the receipt must also carry a valid HMAC signature — an unsigned or tampered
+// PASS receipt never enters the merge train (fail-closed, same gate as verify --skip-run).
 function listApproved(cfg) {
     const dir = path.join(cfg.root, ".evrim", "receipts");
     let files = [];
     try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort(); } catch (_) { return []; }
-    return files.map((f) => readJson(path.join(dir, f), null)).filter((r) => r && r.verdict === "PASS" && r.treeSha && git(["rev-parse", `${r.branch}^{tree}`], cfg.root).out === r.treeSha).map((r) => r.taskId);
+    let key = null;
+    try { key = verify.loadReceiptKey(); } catch (_) { key = null; }
+    return files.map((f) => readJson(path.join(dir, f), null)).filter((r) => r && r.verdict === "PASS" && r.treeSha && verify.verifyReceiptSignature(r, key) === "ok" && git(["rev-parse", `${r.branch}^{tree}`], cfg.root).out === r.treeSha).map((r) => r.taskId);
 }
 
 // Quota percentages the fleet band needs: API spend vs daily budget, and the last known

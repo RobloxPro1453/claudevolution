@@ -224,6 +224,7 @@ test("cli usage: boş kayıtlarda metin/--json biçimi; günlük bütçe dolunca
     const brakeJson = await withEnv(env, () => capture(() => usageRun({ _: ["usage"], dir, json: true })));
     const bj = JSON.parse(brakeJson.out.trim());
     eq([bj.cheap.dailyBudget, bj.cheap.brake], [0, "GÜNLÜK BÜTÇE DOLDU"], "--json brake sözleşmesi");
+    eq(brakeJson.code, 2, "--json da fren doluyken exit 2 (metin moduyla aynı sözleşme)");
 });
 
 // ---------- watch ----------

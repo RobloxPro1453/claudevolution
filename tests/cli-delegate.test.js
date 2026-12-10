@@ -353,3 +353,12 @@ test("cli gate pace: sıfırlama gelecekteyse TEMPO satırı; önceki pencere GE
 
 // Not (kapsam dışı, motorlu yollar): delegate verify <iş> / train <iş> motoru çağırır,
 // ask/run/batch anahtarlı yolda süreç başlatır; bu dosyada bilinçli olarak koşulmaz.
+
+test("cli intent --json --apply: yazar ve JSON'a applied ekler (sessiz atlama yok)", async () => {
+    const dir = project("intent-json-apply");
+    const r = await capture(() => intentRun({ _: [SIMPLE], json: true, apply: true, dir }));
+    eq(r.code, 0, out(r));
+    const j = JSON.parse(out(r));
+    eq(j.applied, "docs/INTENT.md");
+    ok(fs.existsSync(path.join(dir, "docs/INTENT.md")), "INTENT.md yazıldı");
+});

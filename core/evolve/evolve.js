@@ -22,7 +22,12 @@ export function childBench(wt, { live = false, root = wt } = {}) {
     const args = [...(isDeno ? ["run", "-A"] : []), path.join(root, "bin", "cv.js"), "bench", "--json", "--no-save", ...(live ? ["--live"] : []), "--root", wt];
     const r = run(process.execPath, args, { cwd: wt, timeoutMs: 35 * 60000 });
     const last = r.out.split(/\r?\n/).filter(Boolean).pop() || "";
-    try { return JSON.parse(last); } catch (_) { throw new Error("aday ölçülemedi (bench çıktısı okunamadı):\n" + r.text.slice(-800)); }
+    try {
+        // --json payload is an envelope (B7): compare/ok/savedTo/baseline describe the
+        // report, they are not part of the measurement result that reaches baseline.json.
+        const { compare: _cmp, ok: _ok, savedTo: _saved, baseline: _base, ...result } = JSON.parse(last);
+        return result;
+    } catch (_) { throw new Error("aday ölçülemedi (bench çıktısı okunamadı):\n" + r.text.slice(-800)); }
 }
 
 export function bumpPatch(v) {

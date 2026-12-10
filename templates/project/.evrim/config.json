@@ -26,7 +26,7 @@
   "codePaths": ["src/", "tests/"],
   "forbiddenWrite": [
     "^\\.git(/|$)", "^\\.gitignore$", "^\\.gitattributes$",
-    "^\\.evrim/", "^\\.claude/", "^\\.codex/", "^\\.agent/",
+    "^\\.evrim/", "^\\.claude/", "^\\.codex/", "^\\.agent/", "^\\.opencode/",
     "^AGENTS\\.md$", "^docs/VISION\\.md$", "^docs/WORKER\\.md$",
     "^docs/tasks/(?!.*\\.report\\.md$)",
     "^(build|dist|node_modules|vendor)/",

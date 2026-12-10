@@ -46,7 +46,7 @@ export function mapConfig(legacy, root) {
     if (Array.isArray(L.codePaths)) cfg.codePaths = set("codePaths", L.codePaths, "ölçümde kod sayılan klasörler aynen");
     if (Array.isArray(L.forbiddenWrite)) {
         // The project's own list stays as written; the package's core paths are added (they are also enforced in code).
-        const extra = ["^\\.evrim/", "^\\.claude/"].filter((p) => !L.forbiddenWrite.includes(p));
+        const extra = ["^\\.evrim/", "^\\.claude/", "^\\.opencode/"].filter((p) => !L.forbiddenWrite.includes(p));
         cfg.forbiddenWrite = set("forbiddenWrite", [...L.forbiddenWrite, ...extra], `projenin listesi aynen${extra.length ? " + " + extra.join(", ") : ""}`);
     }
     if (L.skipDirs) cfg.skipDirs = set("skipDirs", L.skipDirs, "aynen");
@@ -145,7 +145,7 @@ export function plan(root) {
 
     // 3. Skills and autonomy
     const skillMap = { durum: "durum", calis: "calis", fullotonom: "otonom", otonom: "otonom", damit: "damit", "cv-init": "cv-init" };
-    for (const skillBase of [".claude/skills", ".codex/skills", ".agent/skills"]) {
+    for (const skillBase of [".claude/skills", ".codex/skills", ".agent/skills", ".opencode/skills"]) {
         for (const e of ls(path.join(root, skillBase))) {
             if (!e.dir) continue;
             const to = skillMap[e.name];
@@ -182,7 +182,7 @@ export function plan(root) {
     add("~/.claude/projects/<proje>/memory/", ".evrim/otonom/DERSLER.md (aday)", "kalır", "Claude'un kendi hafızası; ilk damıtmada dersler oradan okunur, dosyalara dokunulmaz");
 
     // 4. Everything else at the top: product code and third-party material, listed by name only.
-    const seen = new Set(["docs", "scripts", ".claude", ".codex", ".agent", ".evrim", "build", ".git"]);
+    const seen = new Set(["docs", "scripts", ".claude", ".codex", ".agent", ".opencode", ".evrim", "build", ".git"]);
     for (const e of ls(root)) {
         if (!e.dir || seen.has(e.name)) continue;
         add(`${e.name}/`, `${e.name}/`, "dokunulmaz", NEVER_READ.test(e.name) ? "bağımlılık / üçüncü taraf / çıktı: okunmadı" : "ürün kodu ya da verisi");
@@ -244,7 +244,7 @@ export function apply(p) {
         if (row.action !== "kalır" && row.action !== "kopya") continue;
         const t = slash(row.target || "");
         if (!t || t.startsWith("paket:") || t.startsWith("(") || t === `${tdir}/`) continue;
-        if ((t.startsWith(".claude/skills/") || t.startsWith(".codex/skills/") || t.startsWith(".agent/skills/")) && t.endsWith("/")) {
+        if ((t.startsWith(".claude/skills/") || t.startsWith(".codex/skills/") || t.startsWith(".agent/skills/") || t.startsWith(".opencode/skills/")) && t.endsWith("/")) {
             if (!mergeTargets.has(t)) skipExisting.push(`${t}SKILL.md`);
         } else if (!t.endsWith("/") && !mergeTargets.has(t)) {
             skipExisting.push(t);

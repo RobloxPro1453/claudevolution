@@ -1,4 +1,4 @@
-// cv evolve evrim/<ad> --why "<beklenen etki>" [--live] [--no-push] [--auto: sahipsiz öz-evrim, E10 kilitli dosyalar reddedilir]
+// cv evolve evrim/<ad> --why "<beklenen etki>" [--live] [--no-push] [--major: v2.0.0 gibi major bump, yalnız sahip onaylı] [--auto: sahipsiz öz-evrim, E10 kilitli dosyalar reddedilir]
 // cv evolve propose [--dir <kök>] [--ledger <spend.jsonl>] [--measurement <ölçüm.json>] [--input <girdi.json>] [--max-spend <sayı>] [--json]
 // Run inside the claudevolution checkout. Accepts the candidate into main only if the benchmark says so.
 // The `propose` subcommand is read-only: it collects ledger/measurement/lab outputs from disk, calls the
@@ -74,8 +74,8 @@ function runPropose(args) {
 export async function run(args) {
     const branch = args._[0];
     if (branch === "propose") return runPropose(args);
-    if (!branch) throw new Error("kullanım: cv evolve evrim/<ad> --why \"<beklenen etki>\" [--live] [--no-push] | cv evolve propose [--json]");
-    const r = evolve({ root: typeof args.dir === "string" ? args.dir : PKG_ROOT, branch, why: typeof args.why === "string" ? args.why : "", live: !!args.live, push: !args["no-push"], auto: !!args.auto });
+    if (!branch) throw new Error("kullanım: cv evolve evrim/<ad> --why \"<beklenen etki>\" [--live] [--no-push] [--major] | cv evolve propose [--json]");
+    const r = evolve({ root: typeof args.dir === "string" ? args.dir : PKG_ROOT, branch, why: typeof args.why === "string" ? args.why : "", live: !!args.live, push: !args["no-push"], auto: !!args.auto, major: !!args.major });
     for (const l of r.lines) console.log(l);
     return r.accepted ? 0 : 1;
 }

@@ -11,7 +11,7 @@ export const SYSTEM_DLLS = new Set([
     "d3dcompiler_47.dll", "propsys.dll", "uiautomationcore.dll", "msimg32.dll", "winspool.drv", "ncrypt.dll",
     "powrprof.dll", "dbghelp.dll", "cfgmgr32.dll", "hid.dll", "netapi32.dll", "iphlpapi.dll", "oleacc.dll",
     "windowscodecs.dll", "dwrite.dll", "d2d1.dll", "shcore.dll", "wininet.dll", "winhttp.dll", "msvcrt.dll",
-    "ucrtbase.dll",
+    "ucrtbase.dll", "combase.dll",
 ]);
 
 // Not shipped by Windows, yet the legitimate companion of a Tauri .exe: the WebView2 loader shim must sit

@@ -33,7 +33,7 @@ const MSG = {
         commitFailed: "  not: ilk commit atılamadı (git kullanıcı adı/e-postası tanımlı mı?); dosyalar hazır, commit'i Claude atar",
         machineSkill: (platform, status, file) => `  makine becerisi (${platform}) ${status}: ${file}`,
         machineSkillFailed: (m) => "  not: makine becerisi yazılamadı (cv setup): " + m,
-        ready: "\n✓ Her şey hazır! Bu terminali kapatabilirsiniz. Şimdi Claude, Codex veya Antigravity uygulamasında bu klasörü açın ve \"merhaba\" yazın; gerisini sistem sorar.",
+        ready: "\n✓ Her şey hazır! Bu terminali kapatabilirsiniz. Şimdi Claude, Codex, Antigravity veya OpenCode uygulamasında bu klasörü açın ve \"merhaba\" yazın; gerisini sistem sorar.",
         skillStatus: { "aynı": "aynı", "yeni": "yeni", "güncellendi": "güncellendi" },
     },
     en: {
@@ -53,7 +53,7 @@ const MSG = {
         commitFailed: "  note: first commit could not be made (is your git user name/email set?); the files are ready, Claude will commit them",
         machineSkill: (platform, status, file) => `  machine skill (${platform}) ${status}: ${file}`,
         machineSkillFailed: (m) => "  note: machine skill could not be written (cv setup): " + m,
-        ready: "\nNext: open this folder in the Claude, Codex, or Antigravity app and write \"hello\"; the system asks the rest.",
+        ready: "\nNext: open this folder in the Claude, Codex, Antigravity, or OpenCode app and write \"hello\"; the system asks the rest.",
         skillStatus: { "aynı": "unchanged", "yeni": "new", "güncellendi": "updated" },
     },
 };
@@ -151,13 +151,16 @@ export function buildConfig(root, name, lang, { adoptMode = false } = {}) {
 // The Windows launcher runs Node (or Deno) itself. It must not `call` the package's cv.cmd: call expands
 // % in the arguments a second time, so "--did %34" reached the CLI as argument 3 + "4" (journal lines broke).
 export function cvCmd(pkgRoot) {
-    return ["@echo off", "setlocal", `set "CV_PKG=${pkgRoot}"`, 'if defined CV_HOME set "CV_PKG=%CV_HOME%"',
-        // "& exit /b" on the same line: cv update rewrites this very file while it runs, and cmd reads a batch
-        // file line by line from a byte offset; once the command line is parsed nothing after it is read.
-        "where node >nul 2>nul", "if errorlevel 1 goto :deno", 'node "%CV_PKG%\\bin\\cv.js" %* & exit /b',
-        ":deno", "where deno >nul 2>nul", "if errorlevel 1 goto :claudevrim", 'deno run -A --quiet "%CV_PKG%\\bin\\cv.js" %* & exit /b',
+    return ["@echo off", "setlocal DisableDelayedExpansion", `set "CV_PKG=${pkgRoot}"`, 'if defined CV_HOME set "CV_PKG=%CV_HOME%"',
+        // "exit /b %errorlevel%" on its OWN line after each launch (E4 probe): on the launch
+        // line itself %errorlevel% expands at parse time (before node runs) and "& exit /b"
+        // drops node's code entirely (probed: exit 7 became 0, separate line kept 7).
+        // Mid-run self-rewrite (cv update) is safe: writeShims only rewrites when the content
+        // changed, and a truncated rewrite still ends the batch with the code intact (probed).
+        "where node >nul 2>nul", "if errorlevel 1 goto :deno", 'node "%CV_PKG%\\bin\\cv.js" %*', "exit /b %errorlevel%",
+        ":deno", "where deno >nul 2>nul", "if errorlevel 1 goto :claudevrim", 'deno run -A --quiet "%CV_PKG%\\bin\\cv.js" %*', "exit /b %errorlevel%",
         // An owner with neither: the claudevrim launcher carries its own runtime.
-        ":claudevrim", "claudevrim %* & exit /b", ""].join("\r\n");
+        ":claudevrim", "claudevrim %*", "exit /b %errorlevel%", ""].join("\r\n");
 }
 
 // Machine-specific launchers (git-ignored): they know where this package lives on this machine.

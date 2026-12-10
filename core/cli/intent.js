@@ -196,7 +196,63 @@ export async function run(args) {
         implicit = implicitNeedsFor(request, answers);
         specLockInfo = handleSpecLock(args, request, answers, implicit, c.kind);
     }
+    // --apply writes (extracted so --json --apply writes first, then prints JSON with `applied`;
+    // previously the json branch returned before apply and silently skipped the write).
+    function applyIntent() {
+        const root = findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
+        if (!root) throw new Error("burada claudevolution kurulu değil: önce cv init");
+        const file = path.join(root, "docs", "INTENT.md");
+        const target = exists(file) ? file + ".new" : file;
+        writeText(target, args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
+        const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
+        let healthWritten = false;
+        if (own) {
+            own.check = own.check || {};
+            own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
+            if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
+            own.finalForm = own.finalForm || {};
+            // The "Tek .exe" criterion is promised only when the suggested stack really produces one file
+            // (its catalogue entry says so); otherwise the criterion is not written at all.
+            const stackEntry = catalogue().find((e) => e.id === s.stack);
+            const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
+            if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
+            // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
+            // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
+            // comes with the project template. Only where empty, like the fields above: the owner's value stays.
+            if (s.stack === "rust-tauri") {
+                if (!own.finalForm || typeof own.finalForm !== "object" || Array.isArray(own.finalForm)) own.finalForm = {};
+                const vc = own.finalForm.verifyCmd;
+                if (vc == null || vc === "" || (Array.isArray(vc) && vc.length === 0)) {
+                    own.finalForm.verifyCmd = ["node", "tests/health.js"];
+                    healthWritten = true;
+                }
+            }
+            writeJson(cfgFile, own);
+        }
+        return { root, target, file, healthWritten };
+    }
     if (args.json) {
+        if (args.apply) {
+            const applied = applyIntent();
+            const rel = path.relative(applied.root, applied.target).split(path.sep).join("/");
+            if (!args.adaptive) { console.log(JSON.stringify({ ...c, stack: s, applied: rel })); return 0; }
+            const outJsonApplied = {
+                ...c,
+                stack: s,
+                complexity,
+                questionBudget: budget,
+                unansweredQuestions: unanswered,
+                effectiveQuestions: effective,
+                answers,
+                implicitNeeds: implicit,
+                next: nextBatch,
+                nextQuestion: nextBatch[0] ?? null,
+                applied: rel
+            };
+            if (specLockInfo) outJsonApplied.specLock = specLockInfo;
+            console.log(JSON.stringify(outJsonApplied));
+            return 0;
+        }
         if (!args.adaptive) { console.log(JSON.stringify({ ...c, stack: s })); return 0; }
         const outJson = {
             ...c,
@@ -232,36 +288,7 @@ export async function run(args) {
         console.log(ask.length ? `\nSorulacak (${ask.length}, seçenekli, 1-3'lük partiler): ${ask.map((q) => q.id).join(", ")}` : "\nSorulacak soru yok: hepsi istekte cevaplı ya da varsayılanla.");
     }
     if (!args.apply) { console.log("Yazmak için: --apply"); return 0; }
-    const root = findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
-    if (!root) throw new Error("burada claudevolution kurulu değil: önce cv init");
-    const file = path.join(root, "docs", "INTENT.md");
-    const target = exists(file) ? file + ".new" : file;
-    writeText(target, args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
-    const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
-    let healthWritten = false;
-    if (own) {
-        own.check = own.check || {};
-        own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
-        if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
-        own.finalForm = own.finalForm || {};
-        // The "Tek .exe" criterion is promised only when the suggested stack really produces one file
-        // (its catalogue entry says so); otherwise the criterion is not written at all.
-        const stackEntry = catalogue().find((e) => e.id === s.stack);
-        const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
-        if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
-        // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
-        // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
-        // comes with the project template. Only where empty, like the fields above: the owner's value stays.
-        if (s.stack === "rust-tauri") {
-            if (!own.finalForm || typeof own.finalForm !== "object" || Array.isArray(own.finalForm)) own.finalForm = {};
-            const vc = own.finalForm.verifyCmd;
-            if (vc == null || vc === "" || (Array.isArray(vc) && vc.length === 0)) {
-                own.finalForm.verifyCmd = ["node", "tests/health.js"];
-                healthWritten = true;
-            }
-        }
-        writeJson(cfgFile, own);
-    }
-    console.log(`\nYazıldı: ${path.relative(root, target)}${target !== file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.${healthWritten ? " Web yığında finalForm.verifyCmd (node tests/health.js) de yazıldı." : ""}`);
+    const applied = applyIntent();
+    console.log(`\nYazıldı: ${path.relative(applied.root, applied.target)}${applied.target !== applied.file ? " (var olan INTENT.md'ye dokunulmadı)" : ""}; config: check.selfTest.steps ve finalForm.criteria (boşsa) dolduruldu.${applied.healthWritten ? " Web yığında finalForm.verifyCmd (node tests/health.js) de yazıldı." : ""}`);
     return 0;
 }

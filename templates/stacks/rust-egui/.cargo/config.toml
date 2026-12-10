@@ -1,5 +1,8 @@
 # Windows: the C runtime goes into the .exe, so it runs on a machine without the Visual C++
 # Redistributable (one file, double-click, nothing to install). craft-anything pitfalls "Building and running".
+# The single-exe gate (cv check / pe.js) judges the MSVC build: a gnullvm/MinGW-toolchain build
+# imports libunwind.dll, which Windows does not carry, so the gate stays red by design there —
+# build with the MSVC target for a one-file portable exe.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 

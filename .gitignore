@@ -55,3 +55,6 @@ manus-skill-research/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Makine-yerel makbuz imza anahtarı (CV_RECEIPT_KEY_PATH repo içine verilirse de git'e girmez)
+receipt-hmac.key
