@@ -7,3 +7,4 @@
 - 2026-12-10 · temizlik-blokaj · Kat A: 360/361 test
 - 2026-12-10 · temizlik-blokaj · Kat A: 359/361 test
 - 2026-12-10 · temizlik-blokaj · Kat A: 360/361 test
+- 2026-12-10 · butunluk2 · Kat A: 0/0 test; Kat A: test sayısı azaldı (368 → 0)
