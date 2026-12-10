@@ -36,6 +36,28 @@ test("delivered: her ölçüt ✓ geçti / ✗ kaldı / ~ denenmedi olarak eşle
     ok(text.includes("Karşılanan: 1/4 · denenmedi: 2 · kalan: 1"), text);
 });
 
+test("delivered: [E:id] ölçütü katalogdaki adım adıyla eşlenir (no-data-loss→save, main-action→act, csv→export)", () => {
+    const c = {
+        root: cfg.root,
+        finalForm: { criteria: ["[E:no-data-loss] Veri kaybı olmaz", "[E:main-action] Asıl iş yapılır", "[E:csv] CSV dışa aktarılır"] }
+    };
+    const r = {
+        passed: false,
+        results: [
+            { id: "self-test", passed: false, claims: [
+                { title: "Self-test: save", passed: true, detail: "" },
+                { title: "Self-test: act", passed: true, detail: "" },
+                { title: "Self-test: export", passed: false, detail: "csv dosyası yazılmadı" }
+            ] }
+        ]
+    };
+    const d = delivered(c, r);
+    eq(d.items.map((i) => i.id), ["no-data-loss", "main-action", "csv"], "kimlikler aynen kalır");
+    eq(d.items.map((i) => i.state), ["pass", "pass", "fail"], "adım eşlemesiyle durumlar");
+    eq(d.totals, { pass: 2, fail: 1, untried: 0 });
+    ok(d.items[2].detail.includes("csv"), "kalanın nedeni adım iddiasından gelir");
+});
+
 test("delivered: [E:] olmayan ölçüt yalnız `cv check` der ve tur geçtiyse denenmiş sayılır", () => {
     const c = { ...cfg, finalForm: { criteria: ["cv check geçer", "Tek .exe çift tıkla açılır"] } };
     eq(delivered(c, round).items.map((i) => i.state), ["untried", "untried"], "tur kaldı: denenmedi");
