@@ -7,6 +7,7 @@ import { gate, pace, sameWindow, weekStartIso } from "./gates.js";
 import { acquire, lockInfo, release } from "./lock.js";
 import * as share from "./share.js";
 import * as memory from "./memory.js";
+import * as statements from "./statements.js";
 import { find } from "./recover.js";
 import { projectLessons } from "../evolve/merge.js";
 import { auditMethodology, checkFinalForm, evaluateWindowAndTune, recordWindowObservation } from "./office.js";
@@ -14,6 +15,13 @@ import { notifyOwner } from "./notify.js";
 import * as calibrate from "../metrics/calibrate.js";
 
 const cycleState = (cfg) => path.join(stateDir(cfg), "cycle.json");
+// The owner's declared statements (beyan defteri), active and confidence "beyan" only, newest first,
+// at most MAX_STATEMENT_SUMMARY. No ledger (or nothing eligible) -> no block at all.
+function statementBlock(cfg) {
+    const items = statements.summary(cfg.root);
+    if (!items.length) return { items, lines: [] };
+    return { items, lines: ["", `KARARLAR (${items.length}):`, ...items.map((s) => `  [${s.kind}] ${s.text} (${s.id})`)] };
+}
 const quotaFile = (cfg) => path.join(stateDir(cfg), "quota.json");
 const fresh = () => ({ total: 0, idleCycles: 0, sinceDistill: 0, lastDistillAt: null, unknownStreak: 0, wasted: 0, open: null, windowHistory: [], tunedWindows: [] });
 export const loadState = (cfg) => ({ ...fresh(), ...readJson(cycleState(cfg), {}) });
@@ -155,6 +163,9 @@ export function begin(cfg, args = {}, now = new Date(), opts = {}) {
     if (notes.unread.length) out.push("", "SAHIBININ OKUNMAMIS NOTLARI:", ...notes.unread.map((l) => "  " + l));
     const q = memory.answered(cfg);
     if (q.answered.length) out.push("", "CEVAPLANMIS SORULAR:", ...q.answered.map((a) => `  ${a.question} → ${a.answer}`));
+    // The owner's declared statements come right after the answered questions and before the task diet:
+    // they stay visible even when --task filters the lessons (a declaration outranks a diet).
+    out.push(...statementBlock(cfg).lines);
     // Wake-up diet: with a known task the cycle reads only the lessons that match it and the last 5 journal
     // lines (each cycle's output goes into the main model's context; the whole list cost Opus quota every
     // cycle). --all brings the full lists back.
@@ -344,6 +355,7 @@ export function prime(cfg, args = {}, now = new Date()) {
         errors: splitCsv(args.errors),
         limit: Number(args.limit) || 12
     });
+    const decisions = statementBlock(cfg);
 
     const lines = [
         `ASAMA: ${cfg.project} · çevrim ${state.total}${state.open ? ` (açık: ${state.open.id})` : ""} · commit'siz: ${state.idleCycles}`,
@@ -355,6 +367,7 @@ export function prime(cfg, args = {}, now = new Date()) {
         ...(blockers.length ? blockers.map((b) => "  - " + b) : ["  (yok)"]),
         ...(notes.unread.length ? ["", "SAHIBININ NOTLARI:", ...notes.unread.map((l) => "  " + l)] : []),
         ...(qAns.answered.length ? ["", "CEVAPLANMIS SORULAR:", ...qAns.answered.map((a) => `  ${a.question} → ${a.answer}`)] : []),
+        ...decisions.lines,
         "",
         `DERSLER (${primed.length}):`,
         ...(primed.length ? primed.map((l) => `  [${l.source}:${l.score}] ${l.text}`) : ["  (yok)"]),
@@ -363,5 +376,5 @@ export function prime(cfg, args = {}, now = new Date()) {
         ...(memory.journalTail(cfg, 6) || "(boş)").split("\n").map((l) => "  " + l)
     ];
 
-    return { phase, blockers, lessons: primed, lines };
+    return { phase, blockers, lessons: primed, statements: decisions.items, lines };
 }

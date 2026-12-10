@@ -20,4 +20,4 @@ Bir tur = **bir paket**: 8-30 kısa tarif, paralel şeritler. Kararları sen ver
 10. **Kapat.** `get_usage`, sonra `cv round end --quota <haftalık %> [--bugs "..."] [--waste "..."]`; ölçüm dosyasını commit et. Kota izin veriyorsa (`cv gate --five .. --week ..` → `GO`) sıradaki paketin tariflerini yazıp başlat; vermiyorsa dur. Tur ortasında `cv guard` kancasından `KOTA_TEMPO` / `KOTA_FRENI` gelirse ona uy (ağır işi ertele / elindekini bitirip commit et); gerektiğinde `cv guard --show`.
 11. **Özet.** Sahibine kendi dilinde, kısa: ne geldi (görünür maddeler), kaç satır, ucuz model maliyeti, elle denenecekler, sıradaki paket. Her sayı `cv round show` ya da bir komut çıktısından.
 
-Kurallar: `git status` temiz biter; testler geçmeden birleştirme yok; her diff okunur; anahtar hiçbir yere yazılmaz; aynı oturumda ikinci turdan sonra yeni oturum öner.
+Kurallar: `git status` temiz biter; testler geçmeden birleştirme yok; her diff okunur; anahtar hiçbir yere yazılmaz; aynı oturumda ikinci turdan sonra yeni oturum öner. Sahip kalıcı bir şey söylerse aynı turda `cv statement add "<beyan>"` yaz; yazmadan "biliyorum" deme.
