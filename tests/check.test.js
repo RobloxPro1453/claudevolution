@@ -479,3 +479,21 @@ test("check: ikon kapısı turda — check.icon varken .ico üretilir ve geri ok
     const missing = iconCheck(cfg);
     eq([missing.passed, /could not be read/.test(missing.note)], [false, true], "eksik ikon PNG'si kapıyı bırakır");
 });
+
+test("check: D8 plan B kapısı — Tauri'de ping adımı zorunlu, ekran görüntüsü iddia edilmez (koordinatör ekledi)", async () => {
+    const { tauriVerdict, TAURI_SCREENSHOT_MODE, TAURI_PLAN_B_CONTRACT } = await import("../core/check/selftest.js");
+    const pingOk = { step: "ping", passed: true, detail: "pong" };
+    const good = tauriVerdict(JSON.stringify({ version: 1, steps: [pingOk, { step: "create", passed: true, detail: "note made" }] }), ["create"]);
+    eq([good.passed, good.mode], [true, "plan-b"]);
+    ok(good.claims.some((c) => c.title === "Self-test: ping" && c.passed), "ping iddiası var ve geçti");
+    ok(/^Plan B \(Tauri screenshot not gated\):/.test(good.note), good.note);
+    const noPing = tauriVerdict(JSON.stringify({ steps: [{ step: "create", passed: true }] }), ["create"]);
+    eq([noPing.passed, noPing.claims.find((c) => c.title === "Self-test: ping")], [false, { title: "Self-test: ping", passed: false, detail: "not tested" }]);
+    const pingFail = tauriVerdict(JSON.stringify({ steps: [{ step: "ping", passed: false, detail: "no reply in 5s" }, { step: "create", passed: true }] }), ["create"]);
+    eq([pingFail.passed, pingFail.claims.find((c) => c.title === "Self-test: ping").passed], [false, false]);
+    eq(tauriVerdict("{}", ["create"]).passed, false, "geçersiz rapor geçmez");
+    const dup = tauriVerdict(JSON.stringify({ steps: [pingOk, { step: "create", passed: true }] }), ["Ping", "create"]);
+    eq([dup.passed, dup.claims.filter((c) => /^Self-test: ping$/i.test(c.title)).length], [true, 1], "Ping listede zaten varsa tekilleştirilir");
+    eq(TAURI_SCREENSHOT_MODE, "plan-b");
+    ok(/ping/.test(TAURI_PLAN_B_CONTRACT) && /pong/.test(TAURI_PLAN_B_CONTRACT) && /no --screenshot gate/.test(TAURI_PLAN_B_CONTRACT), "plan B sözleşmesi ping+pong ister, screenshot kapısı koymaz");
+});
