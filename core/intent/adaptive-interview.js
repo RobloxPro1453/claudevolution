@@ -1,10 +1,12 @@
 // Adaptif niyet mülakatı: ilk isteğin karmaşıklığına göre soru derinliğini
 // ayarlar, istekte zaten cevaplanmış soruyu sormaz, söylenmeyen ama beklenen
 // ihtiyaçları çıkarır ve kapsam tavanını SHA-256 ile kilitler. Saf ve
-// belirlenimcidir: dosya okumaz, ağa çıkmaz, saat kullanmaz.
+// belirlenimcidir: dosya okumaz, ağa çıkmaz, saat kullanmaz. (Kilit dosyasına
+// yazma/okuma CLI katmanındadır; buradaki buildSpecLock/verifySpecLock yalnız
+// yük nesnesini kurar ve doğrular.)
 //
 // Akış: assessComplexity -> nextQuestion* -> extractImplicitNeeds ->
-//       lockSpec -> verifyCoverage.
+//       lockSpec -> buildSpecLock/verifySpecLock -> verifyCoverage.
 import { createHash } from "node:crypto";
 
 export const MAX_QUESTIONS = 7;
@@ -569,6 +571,146 @@ export function lockSpec({ request = "", answers = {}, needs = [], scope = {}, u
         coverageOk: coverage.ok,
         coverage
     };
+}
+
+// ---------------------------------------------------------------------------
+// 4b. Kilit dosyası yükü (CLI'ın .evrim/intent-spec.json'a yazdığı nesne)
+// ---------------------------------------------------------------------------
+
+export const SPEC_LOCK_VERSION = 1;
+export const SPEC_LOCK_NAME = "intent-spec-lock";
+
+const SHA256_RE = /^[0-9a-f]{64}$/i;
+
+// Anahtar sıralı kanonik JSON: aynı içerik her koşuda aynı özeti verir.
+function canonicalValue(v) {
+    if (Array.isArray(v)) return v.map(canonicalValue);
+    if (v && typeof v === "object") {
+        const out = {};
+        for (const k of Object.keys(v).sort()) {
+            if (v[k] !== undefined) out[k] = canonicalValue(v[k]);
+        }
+        return out;
+    }
+    return v;
+}
+const canonicalJson = (v) => JSON.stringify(canonicalValue(v));
+
+// İhtiyaç listesini kilit yüküne girecek {id, text} biçimine indirger.
+function needListOf(needs) {
+    const out = [];
+    for (const n of Array.isArray(needs) ? needs : []) {
+        if (!n) continue;
+        if (typeof n === "string") {
+            if (n.trim()) out.push({ id: n.trim(), text: "" });
+            continue;
+        }
+        const id = String(n.id ?? "").trim();
+        if (id) out.push({ id, text: String(n.text || "") });
+    }
+    return out;
+}
+
+function lockPayloadCore(p) {
+    return {
+        version: p.version,
+        lock: p.lock,
+        request: p.request,
+        answers: p.answers,
+        needs: p.needs,
+        cardKind: p.cardKind,
+        spec: p.spec,
+        sha256: p.sha256
+    };
+}
+
+// Kilit yükünü kurar: spec, spec'in SHA-256'sı ve çekirdeğin (istek+cevaplar+
+// ihtiyaçlar+tür+spec+sha256) kanonik payload SHA-256'sı. Açık soru varsa
+// locked:false ve özetler null; CLI bu durumda dosya yazmaz.
+export function buildSpecLock({ request = "", answers = {}, needs = [], kind = null } = {}) {
+    const req = flat(request);
+    const ans = answers && typeof answers === "object" && !Array.isArray(answers) ? { ...answers } : {};
+    let needList = needListOf(needs);
+    if (!needList.length) needList = needListOf(extractImplicitNeeds(req, ans));
+    const result = lockSpec({ request: req, answers: ans, needs: needList });
+    const core = {
+        version: SPEC_LOCK_VERSION,
+        lock: SPEC_LOCK_NAME,
+        request: req,
+        answers: ans,
+        needs: needList,
+        cardKind: kind === null || kind === undefined ? null : String(kind),
+        spec: result.spec,
+        sha256: result.sha256
+    };
+    const payloadSha256 = result.locked ? sha256Hex(canonicalJson(core)) : null;
+    return {
+        payload: { ...core, payloadSha256 },
+        locked: result.locked,
+        openQuestions: result.openQuestions,
+        defaultedQuestions: result.defaultedQuestions,
+        coverageOk: result.coverageOk,
+        spec: result.spec,
+        sha256: result.sha256,
+        payloadSha256
+    };
+}
+
+// Kilit yükünün bütünlüğü: sürüm/ad, alan biçimleri, spec SHA-256, payload
+// SHA-256 ve spec'in istek+cevap+ihtiyaçlardan yeniden üretilebilmesi.
+// Biri bile tutmazsa ok:false döner; çağıran kilitsiz devam etmemeli.
+export function verifySpecLock(payload) {
+    const problems = [];
+    const bad = (m) => problems.push(m);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        return { ok: false, problems: ["kilit yükü bir JSON nesnesi değil"], sha256: null, payloadSha256: null };
+    }
+    if (payload.version !== SPEC_LOCK_VERSION) bad(`desteklenmeyen kilit sürümü: ${payload.version ?? "yok"}`);
+    if (payload.lock !== SPEC_LOCK_NAME) bad(`kilit adı uyuşmuyor: ${payload.lock ?? "yok"}`);
+    if (typeof payload.request !== "string") bad("istek alanı metin değil");
+    if (!payload.answers || typeof payload.answers !== "object" || Array.isArray(payload.answers)) bad("cevaplar alanı nesne değil");
+    if (!Array.isArray(payload.needs)) bad("ihtiyaçlar alanı liste değil");
+    if (payload.cardKind !== null && payload.cardKind !== undefined && typeof payload.cardKind !== "string") bad("kart türü alanı metin değil");
+    if (typeof payload.spec !== "string" || !payload.spec.trim()) bad("spec metni yok");
+    const specHashOk = typeof payload.sha256 === "string" && SHA256_RE.test(payload.sha256);
+    const payloadHashOk = typeof payload.payloadSha256 === "string" && SHA256_RE.test(payload.payloadSha256);
+    if (!specHashOk) bad("spec SHA-256 geçersiz");
+    if (!payloadHashOk) bad("payload SHA-256 geçersiz");
+    if (specHashOk && typeof payload.spec === "string" && sha256Hex(payload.spec) !== payload.sha256.toLowerCase()) {
+        bad("spec SHA-256 uyuşmuyor (spec ya da sha256 alanı değiştirilmiş)");
+    }
+    if (specHashOk && payloadHashOk && sha256Hex(canonicalJson(lockPayloadCore(payload))) !== payload.payloadSha256.toLowerCase()) {
+        bad("payload SHA-256 uyuşmuyor (kilit alanlarından biri değiştirilmiş)");
+    }
+    if (typeof payload.request === "string" && payload.answers && typeof payload.answers === "object" && !Array.isArray(payload.answers) && Array.isArray(payload.needs)) {
+        try {
+            const recomputed = lockSpec({ request: payload.request, answers: payload.answers, needs: needListOf(payload.needs) });
+            if (!recomputed.locked) bad("kilit açık soru içeriyor (kilitli spec değil)");
+            else if (recomputed.spec !== payload.spec) bad("spec, istek/cevap/ihtiyaç alanlarından yeniden üretilemiyor");
+        } catch (e) {
+            bad(`spec yeniden üretilemedi (${e.message})`);
+        }
+    }
+    return {
+        ok: problems.length === 0,
+        problems: [...new Set(problems)],
+        sha256: typeof payload.sha256 === "string" ? payload.sha256 : null,
+        payloadSha256: typeof payload.payloadSha256 === "string" ? payload.payloadSha256 : null
+    };
+}
+
+// Aday yük kilitli yükten farklı mı? Fark gerekçeleriyle döner; sessiz
+// geçme yok: çağıran çelişi açıkça hata yapmalı.
+export function specLockConflict(lockedPayload, candidatePayload) {
+    const reasons = [];
+    if (!lockedPayload || !candidatePayload) return { conflict: true, reasons: ["kilit karşılaştırması yapılamadı"] };
+    if (lockedPayload.request !== candidatePayload.request) reasons.push("istek metni değişti");
+    if (canonicalJson(lockedPayload.answers ?? null) !== canonicalJson(candidatePayload.answers ?? null)) reasons.push("cevaplar değişti");
+    if (canonicalJson(lockedPayload.needs ?? null) !== canonicalJson(candidatePayload.needs ?? null)) reasons.push("söylenmeyen ihtiyaç listesi değişti");
+    if ((lockedPayload.cardKind ?? null) !== (candidatePayload.cardKind ?? null)) reasons.push("kart türü değişti");
+    if (lockedPayload.spec !== candidatePayload.spec) reasons.push("üretilen spec değişti");
+    if (lockedPayload.sha256 !== candidatePayload.sha256) reasons.push("spec SHA-256 değişti");
+    return { conflict: reasons.length > 0, reasons };
 }
 
 // ---------------------------------------------------------------------------

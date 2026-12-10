@@ -11,7 +11,7 @@ import { init } from "../core/cli/init.js";
 import { main as cliMain } from "../bin/cv.js";
 import { card, coverage, renderIntent } from "../core/intent/intent.js";
 import { suggest } from "../core/stack/stack.js";
-import { assessComplexity, lockSpec, nextQuestion, safeDefaultFor } from "../core/intent/adaptive-interview.js";
+import { assessComplexity, buildSpecLock, lockSpec, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../core/intent/adaptive-interview.js";
 
 const SIMPLE = "Bir not defteri yap.";
 const MEDIUM = "Node.js ile bir CLI aracı; JSON dosyalarını CSV'ye dönüştürsün, belki klasör de seçilebilsin.";
@@ -141,4 +141,111 @@ test("assess: CLI bütçesi assessComplexity ile aynı", async () => {
         ok(j.effectiveQuestions === Math.min(j.unansweredQuestions, j.complexity.questionBudget), "etkili=min(cevapsız,bütçe)");
         ok(j.next.length <= Math.min(3, j.effectiveQuestions), "ilk parti etkili soruyu aşmamalı");
     }
+});
+
+// --- C5: adaptive --lock (spec yan dosyası + SHA kilidi) ---
+
+const quietErr = async (argv) => {
+    const o = console.log, e = console.error; const logs = [], errs = [];
+    console.log = (...a) => logs.push(a.join(" ")); console.error = (...a) => errs.push(a.join(" "));
+    try { return { code: await cliMain(argv), out: logs.join("\n"), err: errs.join("\n") }; } finally { console.log = o; console.error = e; }
+};
+
+test("lock yükü (saf): buildSpecLock doğrulanır, kurcalama yakalanır, çelişi gerekçeli", () => {
+    const built = buildSpecLock({ request: MEDIUM, answers: { users: 0, platform: 0 }, kind: "tool" });
+    eq(built.locked, true, "açık sorusuz cevaplar kilitlenmeli");
+    ok(/^[0-9a-f]{64}$/.test(built.payload.sha256) && /^[0-9a-f]{64}$/.test(built.payload.payloadSha256), "spec ve payload SHA-256 taşımalı");
+    eq(verifySpecLock(built.payload), { ok: true, problems: [], sha256: built.payload.sha256, payloadSha256: built.payload.payloadSha256 }, "kendi yükü doğrulanmalı");
+
+    const tamperedSpec = { ...built.payload, spec: built.payload.spec + "\nkurcalandı" };
+    const v1 = verifySpecLock(tamperedSpec);
+    eq(v1.ok, false, "spec kurcalaması yakalanmalı");
+    ok(v1.problems.some((p) => p.includes("spec SHA-256")), "gerekçe spec SHA-256 demeli: " + v1.problems.join("; "));
+
+    const tamperedAnswers = { ...built.payload, answers: { ...built.payload.answers, users: 1 } };
+    const v2 = verifySpecLock(tamperedAnswers);
+    eq(v2.ok, false, "cevap kurcalaması (özetsiz) yakalanmalı");
+    ok(v2.problems.length >= 1, "kurcalama gerekçe taşımalı");
+
+    const changed = buildSpecLock({ request: MEDIUM, answers: { users: 1, platform: 0 }, kind: "tool" });
+    const conflict = specLockConflict(built.payload, changed.payload);
+    eq(conflict.conflict, true, "farklı cevaplar çelişi olmalı");
+    ok(conflict.reasons.some((r) => r.includes("cevaplar")), "çelişi gerekçesi cevap değişimini söylemeli: " + conflict.reasons.join("; "));
+    eq(specLockConflict(built.payload, built.payload), { conflict: false, reasons: [] }, "aynı yük çelişi değil");
+});
+
+test("--lock yaşam döngüsü: yaz, aynısı geçsin, çelişide hata, bozuk kilitte fail-safe", async () => {
+    const dir = project("adaptive-lock");
+    const lockFile = path.join(dir, ".evrim", "intent-spec.json");
+    const aFile = path.join(dir, "answers-a.json");
+    const bFile = path.join(dir, "answers-b.json");
+    writeJson(aFile, { answers: { users: 0, platform: 0 }, asked: ["users", "platform"] });
+    writeJson(bFile, { answers: { users: 1, platform: 0 }, asked: ["users", "platform"] });
+
+    const r1 = await quietErr(["intent", MEDIUM, "--adaptive", "--lock", "--json", "--answers-file", aFile, "--dir", dir]);
+    eq(r1.code, 0, r1.err);
+    const j1 = jsonOf(r1);
+    eq(j1.specLock.written, true, "--lock ilk koşuda yazdığını söylemeli");
+    eq(j1.specLock.file, ".evrim/intent-spec.json");
+    ok(fs.existsSync(lockFile), "kilit yan dosyası .evrim/intent-spec.json olmalı");
+    const saved = JSON.parse(readText(lockFile));
+    eq(verifySpecLock(saved).ok, true, "yazılan kilit doğrulanmalı");
+    eq(saved.request, MEDIUM);
+    eq(saved.sha256, j1.specLock.sha256, "çıktıdaki SHA dosyayla aynı olmalı");
+    ok(saved.spec.includes("[E:i1]"), "kilitli spec söylenmeyen ihtiyaçları taşımalı");
+
+    const r2 = await quietErr(["intent", MEDIUM, "--adaptive", "--json", "--answers-file", aFile, "--dir", dir]);
+    eq(r2.code, 0, r2.err);
+    eq(jsonOf(r2).specLock.written, false, "aynı koşu (lock'suz da) kilitli spec ile aynı geçmeli");
+
+    for (const extra of [[], ["--lock"]]) {
+        const rc = await quietErr(["intent", MEDIUM, "--adaptive", ...extra, "--json", "--answers-file", bFile, "--dir", dir]);
+        ok(rc.code !== 0, "kilitle çelişen değişiklik hata vermeli (extra=" + extra.join(",") + ")");
+        ok(rc.err.includes("KİLİTLİ SPEC İLE ÇELİŞİ"), "çelişide açık mesaj olmalı: " + rc.err);
+        ok(rc.err.includes("cevaplar değişti"), "çelişi nedeni söylenmeli: " + rc.err);
+        eq(JSON.parse(readText(lockFile)).sha256, saved.sha256, "çelişi kilidi değiştirmemeli");
+    }
+
+    writeText(lockFile, "{ bozuk json");
+    const rBroken = await quietErr(["intent", MEDIUM, "--adaptive", "--json", "--answers-file", aFile, "--dir", dir]);
+    ok(rBroken.code !== 0, "bozuk JSON kilit fail-safe olmalı");
+    ok(rBroken.err.includes("KİLİT BOZUK") && rBroken.err.includes("kilitsiz devam edilmiyor"), "bozuk kilitte net mesaj: " + rBroken.err);
+
+    writeJson(lockFile, { ...saved, spec: saved.spec + "\nkurcalandı" });
+    const rTampered = await quietErr(["intent", MEDIUM, "--adaptive", "--lock", "--json", "--answers-file", aFile, "--dir", dir]);
+    ok(rTampered.code !== 0, "kurcalanmış spec fail-safe olmalı");
+    ok(rTampered.err.includes("KİLİT BOZUK"), "kurcalamada KİLİT BOZUK demeli: " + rTampered.err);
+
+    writeJson(lockFile, { ...saved, answers: { ...saved.answers, users: 1 } });
+    const rTamperedAnswers = await quietErr(["intent", MEDIUM, "--adaptive", "--json", "--answers-file", aFile, "--dir", dir]);
+    ok(rTamperedAnswers.code !== 0 && rTamperedAnswers.err.includes("KİLİT BOZUK"), "kurcalanmış cevaplar fail-safe olmalı: " + rTamperedAnswers.err);
+
+    writeJson(lockFile, saved);
+    const rRestored = await quietErr(["intent", MEDIUM, "--adaptive", "--json", "--answers-file", aFile, "--dir", dir]);
+    eq(rRestored.code, 0, "geri yüklenen kilit yeniden geçmeli: " + rRestored.err);
+});
+
+test("--lock yoksa davranış aynen: kilit dosyası oluşmaz, specLock alanı gelmez", async () => {
+    const dir = project("adaptive-nolock");
+    const r = await quietErr(["intent", MEDIUM, "--adaptive", "--json", "--dir", dir]);
+    eq(r.code, 0, r.err);
+    const j = jsonOf(r);
+    ok(!("specLock" in j), "kilit yokken çıktı eski biçimde kalmalı");
+    ok(!fs.existsSync(path.join(dir, ".evrim", "intent-spec.json")), "--lock'suz koşu kilit dosyası yazmamalı");
+});
+
+test("--lock kapıları: adaptive şartı, kök şartı, açık soruda kilit yazılmaması", async () => {
+    const noAdaptive = await quietErr(["intent", MEDIUM, "--lock", "--json"]);
+    ok(noAdaptive.code !== 0 && noAdaptive.err.includes("--lock yalnız --adaptive"), "adaptive'siz --lock açıkça reddedilmeli: " + noAdaptive.err);
+
+    const bare = tmpDir("adaptive-lock-bare");
+    const noRoot = await quietErr(["intent", MEDIUM, "--adaptive", "--lock", "--json", "--dir", bare]);
+    ok(noRoot.code !== 0 && noRoot.err.includes("proje kökü bulunamadı"), "kök yokken --lock açıkça hata vermeli: " + noRoot.err);
+
+    const dir = project("adaptive-lock-open");
+    const emptyFile = path.join(dir, "answers-empty.json");
+    writeJson(emptyFile, { answers: { users: "" }, asked: ["users"] });
+    const openQ = await quietErr(["intent", MEDIUM, "--adaptive", "--lock", "--json", "--answers-file", emptyFile, "--dir", dir]);
+    ok(openQ.code !== 0 && openQ.err.includes("açık sorular varken spec kilitlenemez"), "açık soruda kilit reddedilmeli: " + openQ.err);
+    ok(!fs.existsSync(path.join(dir, ".evrim", "intent-spec.json")), "reddedilen kilit dosya bırakmamalı");
 });
