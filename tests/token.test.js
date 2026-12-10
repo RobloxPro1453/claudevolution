@@ -160,6 +160,9 @@ test("token: API bakiyesi biterse şerit devreder, choose ana modele geçer, api
 
 test("token: seen ctx üzerinde taşınır; fix turu dosyayı yeniden okumadan düzenler, sha koruması sürer", async () => {
     const cfg = gitProject("seencarry");
+    // Lane worktrees live OUTSIDE the sandbox by default (~/cv-calisma/<project>): a fixed project
+    // name would collide with leftovers of earlier runs. Keep this test's lanes inside its sandbox.
+    cfg.delegate = { ...cfg.delegate, worktreeRoot: "../" + path.basename(cfg.root) + "-lanes" };
     writeText(path.join(cfg.root, "docs/tasks/T-001.md"), "# T-001\n\nBudget: $0.50\nSteps: 20\n");
     const ctx = await agent.newCtx(cfg, 1, () => {});
     await agent.ensureLane(ctx);

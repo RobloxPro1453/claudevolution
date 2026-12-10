@@ -15,6 +15,7 @@ import { applyEdit } from "./edit-diff.js";
 import { compact, headTail, headTailLines } from "./context.js";
 import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
 import { repoMap } from "./repomap.js";
+import { spentToday, spentTotal, stateDirOf } from "./ledger.js";
 import { launchTarget } from "../lib/process.js";
 
 // The code map for read-only passes (repomap.js); empty when the project has none or it cannot be built.
@@ -682,48 +683,14 @@ export async function loop(ctx, messages, key, names, maxSteps, budget, finishNa
 }
 
 // ------------------------------------------------------------------------------------------- state, git
-export const stateDir = (cfg) => path.join(cfg.root, cfg.delegate.stateDir);
+export const stateDir = stateDirOf;
+export { spentToday, spentTotal };
 export const laneDir = (cfg, lane) => path.join(expand(cfg.delegate.worktreeRoot, cfg.root, cfg.project), "lane-" + lane);
 export const branchOf = (cfg, task) => cfg.delegate.branchPrefix + task;
 const loadState = (cfg, task) => readJson(path.join(stateDir(cfg), task + ".json"), { task, runs: [], cost: 0 });
 const saveState = (cfg, state) => writeJson(path.join(stateDir(cfg), state.task + ".json"), state);
 
-// The spend ledger, parsed line by line: a torn last line (a run killed mid-append) or any other bad
-// line is skipped, never thrown away with the whole file — one bad line must not drop the total to the
-// run-record fallback. null when there is no ledger file at all.
-function readLedger(cfg) {
-    let text;
-    try { text = fs.readFileSync(path.join(stateDir(cfg), "spend.jsonl"), "utf8"); } catch (_) { return null; }
-    const rows = [];
-    for (const line of text.split(/\r?\n/)) {
-        const s = line.trim();
-        if (!s) continue;
-        try { const r = JSON.parse(s); if (r && typeof r === "object") rows.push(r); } catch (_) { /* skip the bad line */ }
-    }
-    return rows;
-}
-
-// Money spent today (UTC) over all tasks; no new task starts once delegate.dailyBudget is reached.
-export function spentToday(cfg, now = new Date()) {
-    const day = now.toISOString().slice(0, 10);
-    // The ledger (every API call) is the truth once it exists; run records are the fallback for older state.
-    const ledger = readLedger(cfg);
-    if (ledger && ledger.length) return ledger.filter((r) => String(r.at).startsWith(day)).reduce((s, r) => s + (Number(r.cost) || 0), 0);
-    let total = 0, files = [];
-    try { files = fs.readdirSync(stateDir(cfg)).filter((f) => f.endsWith(".json")); } catch (_) { /* nothing yet */ }
-    for (const f of files) for (const r of (readJson(path.join(stateDir(cfg), f), {}).runs || [])) if (String(r.at || "").startsWith(day)) total += r.cost || 0;
-    return total;
-}
-
-// Everything spent on this project so far (the ledger; run records for older state): the project brake.
-export function spentTotal(cfg) {
-    const ledger = readLedger(cfg);
-    if (ledger && ledger.length) return ledger.reduce((s, r) => s + (Number(r.cost) || 0), 0);
-    let total = 0, files = [];
-    try { files = fs.readdirSync(stateDir(cfg)).filter((f) => f.endsWith(".json")); } catch (_) { /* nothing yet */ }
-    for (const f of files) total += (readJson(path.join(stateDir(cfg), f), {}).cost || 0);
-    return total;
-}
+// Spend ledger lives in ledger.js (readLedger/spentToday/spentTotal).
 
 export async function newCtx(cfg, lane, log = console.log) {
     const ctx = { cfg, wt: laneDir(cfg, lane), readRoot: laneDir(cfg, lane), lane, log, plugins: await loadPlugins(cfg), seenFiles: new Map(), epochs: 0, track: { step: 0, clock: 0, lastWrite: 0, lastBuildOk: 0, lastTestOk: 0, lastTestTail: "" } };
