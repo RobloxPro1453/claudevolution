@@ -103,7 +103,8 @@ test("gece: sahip notu çalışan işin sonraki adımına bir kez verilir; makbu
     git(["add", "-A"], v.root); git(["commit", "-qm", "spec"], v.root);
     git(["checkout", "-qb", "cv/T-001"], v.root); writeText(path.join(v.root, "src/x.js"), "x\n"); git(["add", "-A"], v.root); git(["commit", "-qm", "x"], v.root); git(["checkout", "-q", "main"], v.root);
     const first = await verifyTask(v.root, "T-001", { cfg: v });
-    ok(first.ok && readJson(path.join(v.root, ".evrim/receipts/T-001.json")).checkDigest, "makbuzda komut özeti");
+    const digestRec = readJson(path.join(v.root, ".evrim/receipts/T-001.json"));
+    ok(first.ok && digestRec.checkDigest && /^[0-9a-f]{64}$/.test(digestRec.hmac || ""), "makbuzda komut özeti ve HMAC imzası");
     eq((await verifyTask(v.root, "T-001", { cfg: v, skipRun: true })).checks.receipt.fresh, true);
     const other = await verifyTask(v.root, "T-001", { cfg: { ...v, test: nodeArgs("process.exit(3)") }, skipRun: true });
     ok(!other.ok && other.findings.some((f) => f.category === "stale_receipt" && /other commands/.test(f.description)), "başka komutla ölçülmüş makbuz kanıt değil");

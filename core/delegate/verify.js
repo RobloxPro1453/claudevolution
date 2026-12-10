@@ -3,7 +3,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { exists, extractJson, git, readJson, readText, run as defaultRun, slash, writeJson } from "../lib/util.js";
+import crypto from "node:crypto";
+import { Buffer } from "node:buffer";
+import { exists, extractJson, git, home, readJson, readText, run as defaultRun, slash, writeJson } from "../lib/util.js";
 import * as configLib from "../lib/config.js";
 import { allowFakeKey, isSensitiveFile } from "../evolve/privacy.js";
 import { chat, provider } from "./agent.js";
@@ -21,6 +23,78 @@ const TEST_DECL_RE = /\b(?:test|it)\s*\(\s*[`'"]|#\[test\]|^\s*def\s+test_\w+|\b
 const SKIP_TEST_RE = /\b(?:test|it|describe)\.skip\s*\(|\b(?:xit|xtest|xdescribe)\s*\(|#\[ignore\]|@pytest\.mark\.skip\b|\bt\.Skip\s*\(/;
 const EMPTY_TEST_LINE_RE = /\b(?:test|it)\s*\([^,]+,\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{\s*\}\s*\)|^\s*def\s+test_\w+\s*\([^)]*\)\s*:\s*(?:pass|\.\.\.)\s*$/;
 const PRESENCE_ONLY_RE = /\.\s*(?:toBeDefined|toBeTruthy)\s*\(\s*\)/;
+
+// --- Receipt HMAC (MOTOR v2 B1/A1): receipts are signed with a machine-local HMAC-SHA256 key so a
+// hand-edited or hand-written receipt cannot pass. Key resolution, in order:
+//   1. opts.receiptKey (Buffer/Uint8Array/hex-or-text string) — programmatic/test use.
+//   2. opts.receiptKeyPath or env CV_RECEIPT_KEY_PATH — explicit key file (e.g. a temp dir in tests).
+//   3. <state home>/receipt-hmac.key, created on first use (32 random bytes, hex, mode 0600 best effort).
+// The state home mirrors core/autonomy/share.js stateHome (CV_STATE_HOME, else ~/.claudevolution): one
+// machine-wide key for every project, never inside a repo (so it is never committed), and already
+// sandbox-redirected by tests/harness.js. A raw secret env var is deliberately not supported: child
+// build/test processes inherit the environment, a key file does not leak that way.
+// Threat model: this stops fabricated/edited receipt JSON; a process running as the same OS user that
+// reads the key can still forge — HMAC here is tamper evidence, not a sandbox boundary.
+export const RECEIPT_KEY_FILE = "receipt-hmac.key";
+const receiptStateHome = () => process.env.CV_STATE_HOME || path.join(home(), ".claudevolution");
+export function receiptKeyPath(opts = {}) {
+    return opts.receiptKeyPath || process.env.CV_RECEIPT_KEY_PATH || path.join(receiptStateHome(), RECEIPT_KEY_FILE);
+}
+function keyBytesFromText(text) {
+    const t = String(text || "").trim();
+    if (!t) return null;
+    if (/^[0-9a-fA-F]+$/.test(t) && t.length >= 32 && t.length % 2 === 0) return Buffer.from(t, "hex");
+    const b = Buffer.from(t, "utf8");
+    return b.length >= 16 ? b : null;
+}
+export function loadReceiptKey(opts = {}) {
+    try {
+        if (opts.receiptKey !== undefined && opts.receiptKey !== null) {
+            if (Buffer.isBuffer(opts.receiptKey) || opts.receiptKey instanceof Uint8Array) return opts.receiptKey.length >= 16 ? Buffer.from(opts.receiptKey) : null;
+            return keyBytesFromText(opts.receiptKey);
+        }
+        const p = receiptKeyPath(opts);
+        try { return keyBytesFromText(fs.readFileSync(p, "utf8")); }
+        catch (_) { /* create below */ }
+        const generated = crypto.randomBytes(32);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        try {
+            fs.writeFileSync(p, generated.toString("hex") + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+            return generated;
+        } catch (e) {
+            if (e && e.code === "EEXIST") return keyBytesFromText(fs.readFileSync(p, "utf8"));
+            throw e;
+        }
+    } catch (_) { return null; }
+}
+function canonicalValue(v) {
+    if (Array.isArray(v)) return v.map(canonicalValue);
+    if (v && typeof v === "object") {
+        const out = {};
+        for (const k of Object.keys(v).sort()) { if (v[k] !== undefined) out[k] = canonicalValue(v[k]); }
+        return out;
+    }
+    return v;
+}
+// Canonical payload: every receipt field except `hmac` itself, keys sorted at every depth, so any
+// edited field (treeSha, buildOk, testsBy, ...) changes the signature and is rejected.
+export function receiptPayloadString(receipt) {
+    const { hmac, ...rest } = receipt || {};
+    return "cv-receipt-hmac-v1\n" + JSON.stringify(canonicalValue(rest));
+}
+export function signReceipt(receipt, key) {
+    if (!key) return null;
+    return crypto.createHmac("sha256", key).update(receiptPayloadString(receipt), "utf8").digest("hex");
+}
+// "ok" | "missing" (legacy/agent-written, no hmac) | "invalid" (tampered or wrong key) | "no-key"
+export function verifyReceiptSignature(receipt, key) {
+    const sig = receipt && typeof receipt.hmac === "string" ? receipt.hmac.trim().toLowerCase() : "";
+    if (!sig) return "missing";
+    if (!key) return "no-key";
+    const a = Buffer.from(sig, "utf8"), b = Buffer.from(signReceipt(receipt, key), "utf8");
+    if (a.length !== b.length) return "invalid";
+    return crypto.timingSafeEqual(a, b) ? "ok" : "invalid";
+}
 
 // A diff that carries "a/" and "b/" prefixes even on a machine with `diff.noprefix=true`: the scanners
 // below find file names on "+++ b/<path>" lines, so the prefix must not depend on local git config.
@@ -627,9 +701,17 @@ export async function verifyTask(root, taskId, opts = {}) {
     const receiptPath = path.join(root, ".evrim", "receipts", `${taskId}.json`);
     const prevReceipt = readJson(receiptPath, null);
     checks.receipt.present = !!prevReceipt;
-    // Fresh = same tree and measured with the same commands (H54); no checkDigest means never fresh.
+    // A previous receipt is evidence only if its HMAC signature verifies. Legacy unsigned receipts
+    // (written before A1, or by the coding agent's runner) are never fresh: they are rejected where
+    // relied on (--skip-run), and simply overwritten by a fresh full verification.
+    const receiptKey = loadReceiptKey(opts);
+    const prevSig = prevReceipt ? verifyReceiptSignature(prevReceipt, receiptKey) : null;
+    const prevSigned = prevSig === "ok";
+    checks.receipt.signatureValid = prevSigned;
+    checks.receipt.signature = prevSig;
+    // Fresh = trusted signature + same tree and measured with the same commands (H54); no checkDigest means never fresh.
     const digest = checkDigest(cfg, specText);
-    checks.receipt.fresh = !!(prevReceipt && treeSha && prevReceipt.treeSha === treeSha && prevReceipt.checkDigest && prevReceipt.checkDigest === digest);
+    checks.receipt.fresh = !!(prevSigned && treeSha && prevReceipt.treeSha === treeSha && prevReceipt.checkDigest && prevReceipt.checkDigest === digest);
     checks.receipt.treeSha = prevReceipt ? prevReceipt.treeSha || null : null;
 
     let buildOk = cfg.build ? null : true;
@@ -637,6 +719,22 @@ export async function verifyTask(root, taskId, opts = {}) {
     const runImpl = opts.run || defaultRun;
 
     if (opts.skipRun) {
+        // Fail-closed: an unsigned or tampered receipt proves nothing, whatever its fields claim.
+        if (prevReceipt && !prevSigned) {
+            const tampered = prevSig === "invalid";
+            findings.push({
+                category: tampered ? "invalid_receipt_signature" : (prevSig === "no-key" ? "receipt_signature_unverifiable" : "unsigned_receipt"),
+                severity: tampered ? "critical" : "major",
+                blocker: true,
+                protects: "Receipt must be machine-signed (HMAC) and unmodified",
+                evidence: `${slash(path.relative(root, receiptPath))}: signature=${prevSig}`,
+                description: tampered
+                    ? `Receipt for ${taskId} fails its HMAC signature (modified after signing or signed with another key); run verify without --skip-run`
+                    : prevSig === "no-key"
+                        ? `Cannot verify the signature of the receipt for ${taskId}: the machine receipt key is unavailable; run verify without --skip-run`
+                        : `Receipt for ${taskId} is unsigned (legacy or hand-written receipts are rejected); run verify without --skip-run to produce a signed receipt`
+            });
+        }
         // Fail-closed: a required receipt that is absent is a blocker on its own, not an else-if afterthought.
         if (opts.requireReceipt && !prevReceipt) {
             findings.push({
@@ -682,7 +780,8 @@ export async function verifyTask(root, taskId, opts = {}) {
         if (prevReceipt && checks.receipt.fresh && !selfGraded) {
             if (typeof prevReceipt.buildOk === "boolean") buildOk = prevReceipt.buildOk;
             if (typeof prevReceipt.testOk === "boolean") testOk = prevReceipt.testOk;
-        } else if (selfGraded && checks.receipt.fresh && prevReceipt.buildOk !== false && prevReceipt.testOk !== false) {
+        } else if (selfGraded && prevReceipt.buildOk !== false && prevReceipt.testOk !== false) {
+            // Reported even when the signature also fails: an agent-claimed receipt never proves anything.
             findings.push({
                 category: "self_graded_receipt",
                 severity: "major",
@@ -800,12 +899,24 @@ export async function verifyTask(root, taskId, opts = {}) {
         findings.push(...rev.findings);
     }
 
+    // Fail-closed: a run whose receipt cannot be signed produced no trustworthy evidence.
+    if (!receiptKey) {
+        findings.push({
+            category: "receipt_signing_failed",
+            severity: "critical",
+            blocker: true,
+            protects: "Receipt must be signed before it can prove anything",
+            evidence: `receipt key unavailable (expected at ${opts.receiptKey ? "opts.receiptKey" : receiptKeyPath(opts)})`,
+            description: `Cannot sign the receipt for ${taskId}; it will be written unsigned and rejected by later --skip-run checks`
+        });
+    }
+
     const hasBlocker = findings.some((f) => f.blocker === true || f.blocker === "yes");
     const verdict = hasBlocker ? "FAIL" : "PASS";
     const ok = verdict === "PASS";
     const timestamp = new Date().toISOString();
 
-    writeJson(receiptPath, {
+    const payload = {
         taskId,
         branch,
         base,
@@ -817,11 +928,15 @@ export async function verifyTask(root, taskId, opts = {}) {
         ok,
         skippedRun: !!opts.skipRun,
         // Who produced buildOk/testOk: this verifier, or (skip-run) whoever wrote the receipt it reused.
-        testsBy: opts.skipRun ? (buildOk === null && testOk === null ? null : (prevReceipt && prevReceipt.testsBy) || "verifier") : "verifier",
+        // An unsigned/tampered previous receipt is never trusted, so its testsBy is not inherited either.
+        testsBy: opts.skipRun ? (buildOk === null && testOk === null ? null : (prevSigned && prevReceipt.testsBy) || "verifier") : "verifier",
         findingsCount: findings.length,
         timestamp
-    });
-    checks.receipt = { present: true, fresh: true, treeSha };
+    };
+    const sig = signReceipt(payload, receiptKey);
+    if (sig) payload.hmac = sig;
+    writeJson(receiptPath, payload);
+    checks.receipt = { present: true, fresh: !!sig, treeSha, signed: !!sig, signatureValid: !!sig };
 
     return { ok, verdict, taskId, branch, base, treeSha, checks, findings };
 }
