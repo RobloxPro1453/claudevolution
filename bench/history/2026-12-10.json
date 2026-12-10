@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "date": "2026-12-10",
+  "version": "2.0.0",
+  "source": "bench/baseline.json",
+  "label": null,
+  "conditions": {},
+  "result": {
+    "version": "2.0.0",
+    "date": "2026-12-10",
+    "A": {
+      "passed": 539,
+      "total": 539,
+      "ok": true,
+      "audit": {
+        "files": 40,
+        "certain": 539,
+        "other": 0,
+        "dynamic": false,
+        "reportedTotal": 539,
+        "ok": true,
+        "verified": true,
+        "reason": "raporlanan 539 test, dosyalardaki koşulsuz kayıt sayısıyla eşit"
+      },
+      "seconds": 607.5
+    },
+    "B": {
+      "passed": 20,
+      "total": 20,
+      "failed": [],
+      "seconds": 66.2
+    },
+    "sizes": {
+      "codeLines": 20537,
+      "skillLines": 1337,
+      "templateLines": 2072
+    },
+    "timing": {
+      "A": 607.5,
+      "B": 66.2,
+      "C": null,
+      "sizes": 0,
+      "totalSeconds": 673.7
+    }
+  }
+}
