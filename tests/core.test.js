@@ -8,6 +8,7 @@ import { init } from "../core/cli/init.js";
 import { gate, pace, paceReview, weekFraction, weeklyCeiling, sleepUntil } from "../core/autonomy/gates.js";
 import { acquire, lockInfo, release } from "../core/autonomy/lock.js";
 import * as share from "../core/autonomy/share.js";
+import { acquire as acquireFileLock, release as releaseFileLock } from "../core/lib/filelock.js";
 import * as memory from "../core/autonomy/memory.js";
 import { begin, end, loadState } from "../core/autonomy/cycle.js";
 import { find, fix } from "../core/autonomy/recover.js";
@@ -299,6 +300,29 @@ test("pay: iki proje sırayla çalışır, ağırlık payı belirler", () => {
     eq(share.turn(a, "a", 1, at("2026-11-14T11:00:00Z"), week).ok, true, "b 48 saattir yok");
     // Yeni hafta: sayaçlar sıfırlanır.
     eq(share.turn(a, "a", 1, at("2026-11-14T11:00:00Z"), "2026-11-14T03:00:00.000Z").mine.used, 0);
+});
+
+test("pay: projects.json kilitliyken turn/charge gün kaybetmez", () => {
+    process.env.CV_STATE_HOME = path.join(tmpDir("share-lock"), "home");
+    const now = at("2026-11-12T10:00:00Z"), week = "2026-11-07T03:00:00.000Z";
+    const a = tmpDir("pla");
+    eq(share.turn(a, "a", 1, now, week).ok, true);
+    share.charge(a, now);
+    const regPath = share.registryPath();
+    const before = readText(regPath);
+    const held = acquireFileLock(regPath, { timeoutMs: 100 });
+    try {
+        const t = share.turn(a, "a", 1, now, week, { timeoutMs: 100 });
+        eq(t.ok, false, "kilitliyken turn zarifçe reddetmeli");
+        ok(Array.isArray(t.active), "turn.active dizi kalmalı (cycle sözleşmesi)");
+        eq(share.charge(a, now, { timeoutMs: 100 }), undefined, "charge dönüş biçimi değişmemeli");
+    } finally {
+        releaseFileLock(held);
+    }
+    eq(readText(regPath), before, "kilitliyken kayıt bozulmamalı");
+    eq(share.turn(a, "a", 1, now, week).ok, true, "kilit kalkınca turn yine çalışır");
+    share.charge(a, now);
+    eq(share.listProjects().find((p) => p.name === "a").used, 2, "kayıt sağlam, sayaç kilit sonrası işler");
 });
 
 // ---------------------------------------------------------------- memory
