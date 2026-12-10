@@ -11,6 +11,7 @@ import * as share from "../core/autonomy/share.js";
 import { acquire as acquireFileLock, release as releaseFileLock } from "../core/lib/filelock.js";
 import * as memory from "../core/autonomy/memory.js";
 import { begin, end, loadState } from "../core/autonomy/cycle.js";
+import * as autotune from "../core/autonomy/autotune.js";
 import { find, fix } from "../core/autonomy/recover.js";
 import { powerSetting } from "../core/cli/doctor.js";
 
@@ -497,4 +498,36 @@ test("parseArgs: --flag=değer destekler (boş değer, = içeren değer, sonraki
     eq(parseArgs(["--flag"]).flag, true, "yalniz --flag");
     eq(parseArgs(["--flag", "--diger"]).flag, true, "sonraki bayrak deger olmaz");
     eq(parseArgs(["konum", "--flag=x"])._, ["konum"], "karisik sira");
+});
+
+// ---------------------------------------------------------------- autotune epoch büyüme kuralı (C9)
+test("öz-ayar epoch kuralı: sınırlı büyüme, tavanda durma, ardışık başarısızlıkta büyüme yok", () => {
+    const cfg = project("c9tune");
+    const run = (i, status = "done") => ({ at: `2026-11-20T0${i}:00:00Z`, steps: 40, stopReason: "finish", status, kind: "first", tokens: { hit: 0, miss: 100 } });
+    const done8 = Array.from({ length: 8 }, (_, i) => run(i));
+    // Sinyal: cacheHit %0 (< %50), avgSteps 40, adım sınırı yok -> yalnız epoch (contextBudget) kuralı ateşlenir.
+    eq(autotune.signals(done8).failStreak, 0, "hepsi done: ardışık başarısızlık yok");
+    cfg.delegate.contextBudget = 64000;
+    const p = autotune.propose(cfg, done8);
+    ok(p.proposal && p.proposal.key === "delegate.contextBudget", "büyüme önerisi epoch bütçesine");
+    eq([p.proposal.from, p.proposal.to], [64000, 80000], "büyüme x1.25 ile sınırlı");
+    // Tavan: tavana yakın değer tavanı aşamaz; tavanda ve tavan üstünde (sahip değeri) büyüme de küçülme de yok.
+    cfg.delegate.contextBudget = 120000;
+    eq(autotune.propose(cfg, done8).proposal?.to, autotune.SETTINGS["delegate.contextBudget"].max, "tavan aşılmaz (128000)");
+    cfg.delegate.contextBudget = 128000;
+    eq(autotune.propose(cfg, done8).proposal, null, "tavanda büyüme yok");
+    cfg.delegate.contextBudget = 200000;
+    eq(autotune.propose(cfg, done8).proposal, null, "tavan üstü sahip değeri küçültülmez");
+    // Taban altı sıçrama yok: doğrulayıcı 8000'e izin verse de öz-ayar tabanı (24000) atlatan öneri üretmez.
+    cfg.delegate.contextBudget = 20000;
+    eq(autotune.propose(cfg, done8).proposal, null, "taban altı değerde sıçrama önerisi yok");
+    // Ardışık başarısızlık: son iki koşu başarısızsa sinyal aynı kalsa da büyüme yok; tek başarısızlık sınırı aşmaz.
+    cfg.delegate.contextBudget = 64000;
+    const tail2 = [...done8.slice(0, 6), run(6, "blocked"), run(7, "blocked")];
+    eq(autotune.signals(tail2).failStreak, 2, "son iki koşu ardışık başarısız");
+    eq(autotune.propose(cfg, tail2).proposal, null, "ardışık başarısızlıkta epoch büyümez");
+    const tail1 = [...done8.slice(0, 7), run(7, "blocked")];
+    eq(autotune.signals(tail1).failStreak, 1, "tek başarısızlık ardışık sayılmaz");
+    eq(autotune.propose(cfg, tail1).proposal?.to, 80000, "tek başarısızlık büyümeyi durdurmaz");
+    eq(autotune.signals([...tail2, run(8)]).failStreak, 0, "done koşu seriyi sıfırlar");
 });
