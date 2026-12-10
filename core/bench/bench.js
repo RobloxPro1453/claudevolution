@@ -41,9 +41,15 @@ export function sizes(root = PKG_ROOT) {
 }
 
 export function measure({ root = PKG_ROOT, skipA = false } = {}) {
+    const started = Date.now();
     const A = skipA ? null : tierA(root);
+    const bStart = Date.now();
     const B = chaos.runAll(path.join(root, "bench", "chaos"));
-    return { version: VERSION, date: today(), A, B, sizes: sizes(root) };
+    B.seconds = Math.round((Date.now() - bStart) / 100) / 10;
+    const sStart = Date.now();
+    const sz = sizes(root);
+    const timing = { A: A ? A.seconds : null, B: B.seconds, C: null, sizes: Math.round((Date.now() - sStart) / 100) / 10, totalSeconds: Math.round((Date.now() - started) / 100) / 10 };
+    return { version: VERSION, date: today(), A, B, sizes: sz, timing };
 }
 
 // Hard gates must hold; then compare free measures with the baseline. Tier C (if present) adds its own gates.
@@ -106,15 +112,47 @@ export function staticMeasure(root) {
 }
 export function compareRefs(refA, refB, { root = PKG_ROOT, runTests = false } = {}) {
     const one = (ref) => {
+        const started = Date.now();
         const base = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TEMP || process.env.TMPDIR || "/tmp"), "cv-cmp-"));
         const wt = path.join(base, "wt");
         const add = run("git", ["worktree", "add", "--detach", wt, ref], { cwd: root, timeoutMs: 120000 });
         if (!add.ok) { fs.rmSync(base, { recursive: true, force: true }); throw new Error(`${ref}: açılamadı (${add.text.trim().split("\n").pop()})`); }
-        try { return { ref, ...staticMeasure(wt), A: runTests ? tierA(wt) : null }; }
+        try { return { ref, ...staticMeasure(wt), A: runTests ? tierA(wt) : null, seconds: Math.round((Date.now() - started) / 100) / 10 }; }
         finally { run("git", ["worktree", "remove", "--force", wt], { cwd: root }); fs.rmSync(base, { recursive: true, force: true }); }
     };
     const a = one(refA), b = one(refB);
     const delta = {};
     for (const k of ["codeLines", "skillLines", "templateLines", "tests", "chaos"]) delta[k] = b[k] - a[k];
-    return { a, b, delta, skillsAdded: b.skills.filter((s) => !a.skills.includes(s)), skillsRemoved: a.skills.filter((s) => !b.skills.includes(s)) };
+    return { a, b, delta, timing: { a: a.seconds, b: b.seconds }, skillsAdded: b.skills.filter((s) => !a.skills.includes(s)), skillsRemoved: a.skills.filter((s) => !b.skills.includes(s)) };
+}
+
+// B7 telemetry + JSON contract (appended region; A2's cross-audit touches tierA above). One normalized
+// timing view of a result: per-tier seconds live on A/B/C themselves, `timing` mirrors them plus the
+// sizes step and the wall total. Old results/baselines without these fields normalize to nulls instead
+// of breaking compare() or the saved/baseline files, which keep the bare result shape.
+export function timingOf(result = {}) {
+    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const t = result.timing || {};
+    const A = num(result.A?.seconds) ?? num(t.A);
+    const B = num(result.B?.seconds) ?? num(t.B);
+    const C = num(result.C?.seconds) ?? num(t.C);
+    const sz = num(t.sizes);
+    const parts = [A, B, C, sz].filter((v) => v !== null);
+    const totalSeconds = num(t.totalSeconds) ?? (parts.length ? Math.round(parts.reduce((x, y) => x + y, 0) * 10) / 10 : null);
+    return { A, B, C, sizes: sz, totalSeconds };
+}
+
+// The single --json payload: the bare result fields at top level (so saved/baseline files and the
+// evolve childBench consumer keep reading A/B/C/sizes unchanged), plus the compare verdict and the
+// save/baseline side effects actually performed. Human summary, exit code and this payload all
+// derive from the same `result` + `cmp`, so they cannot contradict each other.
+export function buildReport(result, cmp, { savedTo = null, baselinePresent = false, baselineRequested = false, baselineWritten = false } = {}) {
+    return {
+        ...result,
+        timing: timingOf(result),
+        compare: cmp ? { ok: cmp.ok, gates: cmp.gates, worse: cmp.worse, better: cmp.better } : null,
+        ok: cmp ? cmp.ok : null,
+        savedTo,
+        baseline: { present: baselinePresent, requested: baselineRequested, written: baselineWritten },
+    };
 }
