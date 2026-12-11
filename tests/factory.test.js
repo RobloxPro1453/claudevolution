@@ -108,6 +108,7 @@ test("kip(V3 öz-farkındalık): isteği ölçer düz/hafif/tam seçer; tek sefe
     eq(advise("Kişisel kullanım için masaüstü programı yap: klasör seçeyim, not bağlantılarını Obsidian grafik görünümündeki gibi göstersin; not alma olmasın", { root: empty }).mode, "duz", "benchmark promptu düz kipe düşer (ölçüldü: düz kazandı)");
     eq(advise("gözetimsiz gece boyunca kendi kendine çalışsın; uzun vadeli büyük proje, roadmap olsun, veritabanı senkron panel ve geri dönüşlü silme", { root: empty }).mode, "tam");
     eq(advise("not uygulaması yap, panel ve arama olsun, ileride genişletilecek", { root: empty }).mode, "hafif");
+    eq(advise("overnight long-term quick one-shot", { root: empty }).mode, "hafif", "SMALL indirimi büyüklük tavanıyla sınırlı (CodeRabbit #3): -2 toplam, -4 değil");
     const dir = project("kip-installed");
     eq(advise("basit bir şey", { root: dir }).mode, "hafif", "kurulu proje hafif altına inmez");
     const r = await quiet(["kip", "hızlıca küçük bir hesap makinesi yap", "--dir", empty, "--apply"]);

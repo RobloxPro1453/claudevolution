@@ -119,7 +119,10 @@ impl eframe::App for Demo {
         });
         egui::CentralPanel::default().show(ui, |ui| {
             // Settle briefly after load, then stop: a graph that moves forever burns battery/CPU.
-            if self.steps_left > 0 {
+            // While the pointer is pressed the world stands still (CodeRabbit #3): nodes must not
+            // drift away between press and drag_started, or the press-origin hit test misses.
+            let pressed = ui.input(|i| i.pointer.primary_down());
+            if self.steps_left > 0 && !pressed {
                 self.graph.step(0.5);
                 self.steps_left -= 1;
                 ui.ctx().request_repaint();
