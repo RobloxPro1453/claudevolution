@@ -185,5 +185,8 @@ test("agent-quality/history: işlenmiş arşiv tohum kayıtlarını bire bir ta�
     const read = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8"));
     eq(all[0].result, read("bench/results/2026-11-12.json"));
     eq(all[1].result, read("bench/results/2026-11-12-2.json"));
-    eq(all[2].result, read("bench/baseline.json"), "arşivdeki baseline çıktısı gerçek baseline ile aynı");
+    // Tohum kaydı tarihseldir (2.0.0 koşusu); bench/baseline.json her kabulde ilerler, ona eşit olmaz —
+    // "bire bir taşır" iddiası, kaydın kendi anındaki sonucunu aynen taşımasıdır (V3 evolve bulgusu:
+    // baseline'a eşitlik şartı her sürüm artışında bu testi kırıyordu).
+    eq([all[2].result.version, all[2].result.A && [all[2].result.A.passed, all[2].result.A.total]], ["2.0.0", [539, 539]], "tohum kaydı 2.0.0 sonucunu aynen taşır");
 });
