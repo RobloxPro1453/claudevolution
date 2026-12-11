@@ -44,7 +44,7 @@ yoluna devam edilir.
   (sürükle/zoom/düğüm tıklama iskeleti + README notu). Kanıt: şablon dosyaları + cargo check (varsa).
 - [x] **S8** P9: check turu zaten `check.json`'a yazılıyor — ana oturum için
   `cv round` özetine tur sayısı/süre ekle (varsa "zaten var" kanıtıyla kapat).
-- [ ] **S9** CodeRabbit hakkı 1/3: değişen çekirdek dosyalar üzerinde review.
+- [x] **S9** CodeRabbit hakkı 1/3: değişen çekirdek dosyalar üzerinde review.
 - [ ] **S10** Benchmark: boş klasör + tek ajan + aynı prompt (Obsidian grafik).
   Ölç: süre, dosya sayısı, check turları, exe tazeliği. Bitiremezse dürüst rapor.
 - [ ] **S11** CodeRabbit hakkı 2/3 (benchmark düzeltmeleri), gerekli düzeltmeler.
