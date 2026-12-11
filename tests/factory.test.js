@@ -106,6 +106,7 @@ test("stack: öneri sahibin sözüne uyar; iskelet yer tutucuları doldurur, var
     eq(suggest("basit zamanlayıcı").stack, "rust-egui");
     eq(suggest("içinde web sayfası gösteren html editörü").stack, "rust-tauri");
     eq(suggest("web sayfası gösteren ama egui ile olsun").stack, "rust-egui", "söz varsayılandan üstün");
+    eq(suggest("notlarımın bağlantılarını Obsidian grafik görünümündeki gibi göstersin, arayüzü benzesin").stack, "rust-tauri", "V3 benchmark dersi: görsel ağırlıklı iş web yığınında başlar");
     eq([crateName("Deneme Notlar!"), crateName("Işık Ölçer"), crateName("2048")], ["deneme-notlar", "isik-olcer", "app-2048"]);
     const dir = tmpDir("scaffold");
     writeText(path.join(dir, "src/engine.rs"), "// sahibinin dosyası\n");
