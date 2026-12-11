@@ -10,7 +10,8 @@
 // can be argued with, not just obeyed. --apply installs at the advised level (duz installs nothing).
 import fs from "node:fs";
 import path from "node:path";
-import { exists } from "../lib/util.js";
+import { exists, readJson } from "../lib/util.js";
+import { CONFIG_REL } from "../lib/config.js";
 import { fold } from "../skills/registry.js";
 import { detectPlatforms } from "./init.js";
 
@@ -50,9 +51,11 @@ export function advise(request, { root = process.cwd(), env = process.env } = {}
     const bump = (words, points, label, cap) => {
         const hits = words.filter((w) => t.includes(w));
         if (!hits.length) return;
-        const add = Math.min(cap, hits.length * points);
+        // Cap the MAGNITUDE then apply the sign (CodeRabbit #3): SMALL's -2 must deduct at most 2 total.
+        const mag = Math.min(cap, hits.length * Math.abs(points));
+        const add = points < 0 ? -mag : mag;
         score += add;
-        reasons.push(`${label} +${add} (${hits.join(", ")})`);
+        reasons.push(`${label} ${add >= 0 ? "+" : ""}${add} (${hits.join(", ")})`);
     };
     bump(HEAVY, 3, "gözetimsiz çalışma istenir", 6);
     bump(MULTISESS, 2, "çok oturumlu iş", 4);
@@ -76,12 +79,43 @@ export function advise(request, { root = process.cwd(), env = process.env } = {}
     };
 }
 
+async function applyMode(root, a, args) {
+    if (a.mode === "duz") return { applied: false, platform: null };
+    const { run: initRun } = await import("./init.js");
+    // Saved selection wins over detection (CodeRabbit #3): passing a detected platform as an explicit
+    // choice would silently replace skillPlatforms and orphan the copies already installed.
+    const saved = readJson(path.join(root, CONFIG_REL), {}).skillPlatforms;
+    let platform;
+    if (a.mode === "tam") platform = "all";
+    else if (typeof args.platform === "string" && args.platform) platform = args.platform;
+    else if (saved && saved.length) platform = null; // init() honours the saved selection itself
+    else {
+        const detected = detectPlatforms(root);
+        if (!detected || !detected[0]) throw new Error("hafif kip tek platform ister: --platform claude|codex|agent|opencode belirtin (tahminle dört kopya yazılmaz).");
+        platform = detected[0];
+    }
+    // JSON mode must stay valid JSON on stdout: capture init's human lines into the result instead.
+    const lines = [];
+    const orig = console.log;
+    console.log = (...xs) => lines.push(xs.join(" "));
+    let code;
+    try { code = await initRun({ _: [], dir: root, ...(platform ? { platform } : {}), "no-doctor": true, "no-setup": true }); }
+    finally { console.log = orig; }
+    return { applied: true, platform: platform || (saved || []).join(",") || null, initLines: lines, code };
+}
+
 export async function run(args = {}) {
     const request = (args._ || []).join(" ").trim();
-    if (!request) throw new Error('kullanım: cv kip "<istek>" [--dir K] [--apply] [--json]');
+    if (!request) throw new Error('kullanım: cv kip "<istek>" [--dir K] [--apply] [--json] [--platform P]');
     const root = path.resolve(typeof args.dir === "string" ? args.dir : process.cwd());
     const a = advise(request, { root });
-    if (args.json) { console.log(JSON.stringify({ command: "kip", request, ...a })); return 0; }
+    // --apply runs BEFORE the JSON return (CodeRabbit #3): --json --apply must install, not just report.
+    const applied = args.apply ? await applyMode(root, a, args) : null;
+    if (args.json) {
+        const { initLines, ...rest } = applied || {};
+        console.log(JSON.stringify({ command: "kip", request, ...a, ...(applied ? { applied: rest } : {}) }));
+        return 0;
+    }
     console.log(`KIP: ${a.mode} (puan ${a.score}) — ${a.overhead.note}`);
     for (const r of a.reasons) console.log(`  ${r}`);
     console.log(`  ${a.evidence}`);
@@ -91,9 +125,6 @@ export async function run(args = {}) {
         return 0;
     }
     if (a.mode === "duz") { console.log("kurulmadı: düz kip seçildi (zorlama yok)."); return 0; }
-    const { run: initRun } = await import("./init.js");
-    const detected = a.mode === "hafif" ? detectPlatforms(root) : null;
-    const platform = a.mode === "tam" ? "all" : (detected && detected[0]) || "all";
-    console.log(`kuruluyor: ${a.mode} kip, platform=${platform}`);
-    return initRun({ _: [], dir: root, platform, "no-doctor": true, "no-setup": true });
+    console.log(`kuruldu: ${a.mode} kip, platform=${applied.platform || "(kayıtlı seçim)"}`);
+    return applied.code ?? 0;
 }
