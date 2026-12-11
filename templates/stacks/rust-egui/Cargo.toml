@@ -19,9 +19,9 @@ serde_json = "1"
 # full-rev pin (never a branch), behind optional features that are OFF by default: the shipped
 # exe and the default build stay craft-free, and turning a feature on is the deliberate step
 # that pulls exactly that crate. Raise the rev on purpose, in all four places at once.
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/ui", optional = true }
-craft-control = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/control", optional = true }
-craft-mcp-server = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/mcp-server", optional = true }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", optional = true }
+craft-control = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", optional = true }
+craft-mcp-server = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", optional = true }
 
 [features]
 default = []
@@ -32,7 +32,7 @@ mcp = ["dep:craft-mcp-server"]
 [dev-dependencies]
 # Test support only (upstream: publish = false): hostile-input and deadline helpers for tests,
 # never linked into the shipped exe. Same rev pin as the optional dependencies above.
-craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d", path = "crates/testkit" }
+craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "da315232d3b0606d9fee4e30e053d5b6a380821d" }
 
 [profile.release]
 # One small, fast file: link-time optimisation, one codegen unit, symbols stripped, aborts on panic

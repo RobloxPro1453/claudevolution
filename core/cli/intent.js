@@ -18,7 +18,7 @@ import { project } from "./_project.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
 import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../intent/adaptive-interview.js";
 import { lastRound } from "../check/check.js";
-import { catalogue, suggest } from "../stack/stack.js";
+import { suggest } from "../stack/stack.js";
 
 // --answers-file <json>: nested {answers, asked} / {state:{...}} or a flat answer map.
 function loadAnswersFile(p) {
@@ -153,8 +153,12 @@ export async function run(args) {
         }
         const c = coverage(cfg);
         if (!c.hasIntent) { console.log("docs/INTENT.md yok: önce cv intent \"<istek>\" --apply"); return 1; }
-        console.log(c.missing.length ? `KAPSAM EKSİK: ${c.missing.length}/${c.ids.length} madde planda yok → ${c.missing.map((m) => `[E:${m}]`).join(", ")}\nPlan (ROADMAP ya da tarifler) bu maddeleri anmadan onaylanmaz.` : `KAPSAM TAMAM: ${c.ids.length}/${c.ids.length} madde planda.`);
-        return c.missing.length ? 1 : 0;
+        const lines = [];
+        if (c.missing.length) lines.push(`KAPSAM EKSİK: ${c.missing.length}/${c.ids.length} madde planda yok → ${c.missing.map((m) => `[E:${m}]`).join(", ")}\nPlan (ROADMAP ya da tarifler) bu maddeleri anmadan onaylanmaz.`);
+        if (c.placeholders && c.placeholders.length) lines.push(`ŞABLON BOŞ: INTENT.md'de ${c.placeholders.length} doldurulmamış «...» alanı var → ${c.placeholders.join(", ")}\n"Anladığım şu" bölümü konuşmadan doldurulmadan kapsam tamam sayılmaz (OTOPSI §10).`);
+        if (!lines.length) lines.push(`KAPSAM TAMAM: ${c.ids.length}/${c.ids.length} madde planda.`);
+        console.log(lines.join("\n"));
+        return (c.missing.length || (c.placeholders && c.placeholders.length)) ? 1 : 0;
     }
     const request = [sub, ...rest].filter(Boolean).join(" ");
     if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--lock] [--answers-file json] | coverage | kinds");
@@ -211,11 +215,9 @@ export async function run(args) {
             own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
             if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
             own.finalForm = own.finalForm || {};
-            // The "Tek .exe" criterion is promised only when the suggested stack really produces one file
-            // (its catalogue entry says so); otherwise the criterion is not written at all.
-            const stackEntry = catalogue().find((e) => e.id === s.stack);
-            const singleExe = !!(stackEntry && /tek \.exe/i.test(stackEntry.when || ""));
-            if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)", ...(singleExe ? ["Tek .exe çift tıkla açılır, kurulum istemez"] : [])];
+            // K40: no "Tek .exe" criterion is injected — single-file portability is not a quality bar
+            // (the bar is enterprise-grade product quality; DLLs/files shipped with the product are free).
+            if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)"];
             // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
             // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
             // comes with the project template. Only where empty, like the fields above: the owner's value stays.

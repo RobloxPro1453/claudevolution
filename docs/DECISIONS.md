@@ -181,3 +181,20 @@ Aday geçici bir çalışma ağacında kendi `cv bench --json`'uyla ölçülür 
 - **E10 kilidi:** `cv evolve --auto` (sahipsiz öz-evrim) testlere, `bench/`, `core/evolve/`, doğrulayıcıya, göçün yedek yoluna, kota freni ve kalibrasyona, yapılandırma doğrulamasına dokunan adayı reddeder. Bunlar yalnız sahip onaylı normal evrimle değişir.
 - **Tam İngilizce (Q12-B):** `templates/project-en/` kaplaması; `--lang en` projesi İngilizce belge alır, dosya adları aynı (kod onları adla okur). Mimari testleri: sıfır bağımlılık, katman yönü, 1000 satır şişme freni, komut listesi ↔ dosyalar.
 - **Neden:** gözetimsiz çalışmanın en pahalı hatası durmadan ölmektir; fren modelin dikkatine bırakılamaz. Öğrenmenin kalıcı ve ölçülü olması "iyiyi tut, kötüden ders çıkar"ın kendisidir.
+
+
+## K40. Kalite çıtası: tek-exe yok, enterprise görünüm zorunlu (`docs/OTOPSI_2026-12-11.md`)
+
+- **Tasarım:** Ürünün barı "tek .exe / performans pornosu" değil, köklü enterprise uygulamalar kadar iyi görünmesidir. Dış kütüphane sayısı önemsizdir; ajan, işine yarayan olgun bileşen setini (MIT/Apache lisanslı) webden bulup kullanır — bileşen setini biz gömmeyiz, ajan seçer ve kurar. `cv check`'teki single-exe denetimi kapı olmaktan çıkar, danışma bilgisine düşer (hangi DLL'in yanında taşınması gerektiğini dürüstçe söyler ama "bitti"yi engellemez); `cv intent --apply` "Tek .exe" ölçütünü artık yazmaz.
+- **Neden:** Sahip emri (2026-12-11). Benchmark otopsisi: kısıtlar modeli boğuyor, kaliteyi değil taşınabilirliği ölçüyordu; ajan enerjisini libunwind/crt-static gibi tek-dosya dertlerine harcadı, arayüz kalitesi ikinci planda kaldı.
+
+## K41. İki kip ve iskelet diyeti ilkesi (hız önceliği)
+
+- **Tasarım:** Varsayılan kip interaktiftir: hafif bağlam (kısa AGENTS, diyet dersler, beceriler yalnız bulunulan harness'a ve yalnız gerekince), iş tek oturumda biter, check sonda bir tur. Tam zincir (delegate/cycle/verify) yalnız gözetimsiz kipte. `init`'in merhaba denmeden otomatik yazdığı her dosya bağlam vergisidir; gerekçesiz dosya/skill kopyası eklenmez (4 platforma kopyalama tekilleştirilecek, framework docs'ları isteğe bağlı).
+- **Neden:** Aynı benchmark'ta claudevolution'lı oturum (~30 dk, 120 dosya, RED check + bayat exe) claudevolution'suz oturumun (~13 dk) 2 katı sürdü; motor makinesi (delegate/cycle) fiilen hiç koşmadı — maliyet iskelet + bağlam + check döngüsünden geldi (`docs/OTOPSI_2026-12-11.md`).
+
+## K42. Hazırcı ol (kalite için): hazır bileşen/projeyi ara, al, dönüştür
+
+- **Tasarım:** Ajan sıfırdan icat etmez; işine yarayan en iyi hazır bileşeni webden bulur, lisansı uygunsa (MIT/Apache/BSD) kurar — gerekirse lisansı uygun bir projeyi fork'layıp kendi işine dönüştürür, lisans bildirimi ve atıf (THIRD_PARTY_NOTICES) ile. Teşvik budur: hazır ve olgun olan her zaman el yapımından önce gelir. Ölçek işin kapsamına göre ajanın kendisinindir (uğrak bileşen mi, tam uygulama mı); motor kalıp dayatmaz, yalnız yönü söyler: hız + enterprise kalite.
+- **Sınır:** Bu, işten kaytaran hazırcılık değildir — kalite için hazırcılıktır. Seçilen hazır şey, ürünün çekirdek işini (kendi mantığı, verisi, kuralları) karşılamak zorunda değildir ama arayüz/kütüphane/altyapı katmanında hazır ve sınanmış olan tercih edilir; ajan hazır şeyi körü körüne gömmez, işine yarayan kısmını alır, uyarlar, test eder. Lisans uygun değilse kullanmaz (yerine başka hazır veya kendi yapar).
+- **Neden:** Sahip emri + v3 benchmark kanıtı (2026-12-11): egui'ye elle çizilen arayüz yerine Electron + web hazır bileşenleri seçen ajan, bugüne kadarki en iyi arayüzü/performansı üretti. Hazır bileşen hızı ve kaliteyi aynı seferde verir; kalıp (tek stack, tek exe, el yapımı zorunluluğu) ikisini de kaybettirir.

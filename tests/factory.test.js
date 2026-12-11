@@ -8,12 +8,13 @@ import process from "node:process";
 import { eq, ok, test, tmpDir } from "./harness.js";
 import { git, readJson, readText, run, tail, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig } from "../core/lib/config.js";
-import { init } from "../core/cli/init.js";
+import { detectPlatforms, init, skillDirsFor } from "../core/cli/init.js";
 import { card, classify, coverage, likeWhat, renderIntent } from "../core/intent/intent.js";
 import { crateName, scaffold, suggest } from "../core/stack/stack.js";
 import { contrastRatio, layersCheck, runChecks } from "../core/check/check.js";
 import { install, missing, plan } from "../core/cli/prereq.js";
 import { migrate, planUpdate } from "../core/cli/migrate.js";
+import { advise } from "../core/cli/kip.js";
 import { main as cliMain } from "../bin/cv.js";
 
 function project(label) {
@@ -25,6 +26,24 @@ function project(label) {
     return dir;
 }
 const quiet = async (argv) => { const o = console.log; const logs = []; console.log = (...a) => logs.push(a.join(" ")); try { return { code: await cliMain(argv), out: logs.join("\n") }; } finally { console.log = o; } };
+
+test("init(V3 diyet): --platform tek kopya yazar, config saklar, update geri eklemez; ortam algılama tek platform", () => {
+    eq(skillDirsFor("opencode"), [".opencode/skills"]);
+    eq(skillDirsFor("all").length, 4);
+    eq(skillDirsFor(null).length, 4);
+    eq(detectPlatforms(tmpDir("detect-off"), { OPENCODE: "1", CV_PLATFORM_DETECT: "off" }), null);
+    eq(detectPlatforms(tmpDir("detect-oc"), { OPENCODE: "1" }), ["opencode"]);
+    const dir = tmpDir("init-single");
+    git(["init", "-q", "-b", "main"], dir);
+    init(dir, { name: "tek", platforms: "opencode" });
+    ok(fs.existsSync(path.join(dir, ".opencode/skills/cv-init/SKILL.md")), "opencode kopyası var");
+    ok(!fs.existsSync(path.join(dir, ".claude/skills")), ".claude kopyası yok (diyet)");
+    ok(!fs.existsSync(path.join(dir, ".agent/workflows/loop.md")), "agent-only loop.workflow yok");
+    eq(readJson(path.join(dir, ".evrim/config.json")).skillPlatforms, ["opencode"]);
+    const p = planUpdate(dir);
+    ok(!p.items.some((i) => i.rel.startsWith(".claude/skills/")), "update .claude geri eklemez: " + p.items.map((i) => i.rel).join(","));
+    ok(p.items.some((i) => i.rel.startsWith(".codex/skills/")) === false, "update başka platform eklemez");
+});
 
 test("intent: kısa istekten tür, söylenmeyen beklentiler, yalnız gerekli sorular; benzetme ayrı sorulur", () => {
     eq(classify("Obsidian gibi not uygulaması")[0].id, "notes");
@@ -60,15 +79,47 @@ test("intent: --apply INTENT.md + self-test adımları yazar (var olanı ezmez);
     const cfg = loadConfig(dir);
     const before = coverage(cfg);
     ok(before.missing.length === before.ids.length && before.ids.length > 5);
+    ok(before.placeholders.length > 0, "tohum «...» alanları dolmadan coverage geçemez (V3/OTOPSI §10)");
     writeText(path.join(dir, "docs/ROADMAP.md"), "# Yol\n" + before.ids.map((id) => `- [ ] iş [E:${id}]`).join("\n") + "\n");
     eq(coverage(cfg).missing, []);
+    eq((await quiet(["intent", "coverage", "--dir", dir])).code, 1, "şablon boşken CLI 1 döner");
+    writeText(path.join(dir, "docs/INTENT.md"), readText(path.join(dir, "docs/INTENT.md")).replace(/«[^»\n]*»/g, "dolduruldu"));
+    eq(coverage(loadConfig(dir)).placeholders, []);
     eq((await quiet(["intent", "coverage", "--dir", dir])).code, 0);
+});
+
+test("setup done(V3): INTENT şablonu boşken kurulumu kapatmaz, dolunca kurulum:tamam yazar", async () => {
+    const dir = project("setup-done");
+    await quiet(["intent", "görev listesi ve ajanda", "--apply", "--dir", dir]);
+    const bad = await quiet(["setup", "done", "--dir", dir]);
+    eq(bad.code, 1, bad.out);
+    eq(readJson(path.join(dir, ".evrim/config.json")).kurulum, "bekliyor");
+    writeText(path.join(dir, "docs/INTENT.md"), readText(path.join(dir, "docs/INTENT.md")).replace(/«[^»\n]*»/g, "dolduruldu"));
+    // Sahibin kendi sözündeki «...» alıntı şablon sayılmaz (CodeRabbit #1): yalnız "Anladığım şu" bölümü taranır.
+    writeText(path.join(dir, "docs/INTENT.md"), readText(path.join(dir, "docs/INTENT.md")).replace("İstek:", "İstek: «hazır» —"));
+    eq(coverage(loadConfig(dir)).placeholders, [], "istek satırındaki «hazır» engel olmaz");
+    const good = await quiet(["setup", "done", "--dir", dir]);
+    eq(good.code, 0, good.out);
+    eq(readJson(path.join(dir, ".evrim/config.json")).kurulum, "tamam");
+});
+
+test("kip(V3 öz-farkındalık): isteği ölçer düz/hafif/tam seçer; tek seferlik işte kurulum önermez, kurulu projeyi hafif altına düşürmez", async () => {
+    const empty = tmpDir("kip-empty");
+    eq(advise("Kişisel kullanım için masaüstü programı yap: klasör seçeyim, not bağlantılarını Obsidian grafik görünümündeki gibi göstersin; not alma olmasın", { root: empty }).mode, "duz", "benchmark promptu düz kipe düşer (ölçüldü: düz kazandı)");
+    eq(advise("gözetimsiz gece boyunca kendi kendine çalışsın; uzun vadeli büyük proje, roadmap olsun, veritabanı senkron panel ve geri dönüşlü silme", { root: empty }).mode, "tam");
+    eq(advise("not uygulaması yap, panel ve arama olsun, ileride genişletilecek", { root: empty }).mode, "hafif");
+    const dir = project("kip-installed");
+    eq(advise("basit bir şey", { root: dir }).mode, "hafif", "kurulu proje hafif altına inmez");
+    const r = await quiet(["kip", "hızlıca küçük bir hesap makinesi yap", "--dir", empty, "--apply"]);
+    eq(r.code, 0, r.out);
+    ok(!fs.existsSync(path.join(empty, ".evrim")), "düz kipte --apply bile hiçbir şey kurmaz");
 });
 
 test("stack: öneri sahibin sözüne uyar; iskelet yer tutucuları doldurur, var olan dosyaya dokunmaz", () => {
     eq(suggest("basit zamanlayıcı").stack, "rust-egui");
     eq(suggest("içinde web sayfası gösteren html editörü").stack, "rust-tauri");
     eq(suggest("web sayfası gösteren ama egui ile olsun").stack, "rust-egui", "söz varsayılandan üstün");
+    eq(suggest("notlarımın bağlantılarını Obsidian grafik görünümündeki gibi göstersin, arayüzü benzesin").stack, "rust-tauri", "V3 benchmark dersi: görsel ağırlıklı iş web yığınında başlar");
     eq([crateName("Deneme Notlar!"), crateName("Işık Ölçer"), crateName("2048")], ["deneme-notlar", "isik-olcer", "app-2048"]);
     const dir = tmpDir("scaffold");
     writeText(path.join(dir, "src/engine.rs"), "// sahibinin dosyası\n");
@@ -107,11 +158,12 @@ test("stack new: katalog build/test/deliverable/check alanları config'e yalnız
     ok(cli.out.includes("cargo build --release"), cli.out);
 });
 
-test("intent --apply: 'Tek .exe' ölçütü yalnız tek-exe üreten yığında yazılır", async () => {
+test("intent --apply: 'Tek .exe' ölçütü yazılmaz (K40: taşınabilirlik kalite çıtası değildir)", async () => {
     const eguiDir = project("intent-exe");
     await quiet(["intent", "görev listesi ve ajanda", "--apply", "--dir", eguiDir]);
     const eguiCfg = readJson(path.join(eguiDir, ".evrim/config.json"));
-    ok(eguiCfg.finalForm.criteria.includes("Tek .exe çift tıkla açılır, kurulum istemez"), eguiCfg.finalForm.criteria.join("\n"));
+    ok(!eguiCfg.finalForm.criteria.includes("Tek .exe çift tıkla açılır, kurulum istemez"), eguiCfg.finalForm.criteria.join("\n"));
+    ok(eguiCfg.finalForm.criteria.some((c) => c.includes("cv check geçer")), "cv check ölçütü yazılır");
     const tauriDir = project("intent-tauri");
     await quiet(["intent", "içinde web sayfası gösteren html editörü", "--apply", "--dir", tauriDir]);
     const tauriCfg = readJson(path.join(tauriDir, ".evrim/config.json"));

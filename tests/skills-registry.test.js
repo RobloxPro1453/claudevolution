@@ -212,6 +212,9 @@ test("duman: gerçek yetenekler/ ağacı taranır ve eşleşir (sayı sabit değ
     const hit = matchSkills("kpi dashboard tasarımı ve grafik", 3, index);
     ok(hit.length >= 1, "dashboard isteği bir beceriye bağlandı: " + JSON.stringify(hit.map((h) => h.name)));
     ok(hit.some((h) => /dashboard|chart|data-viz/.test(h.name)), "dashboard ailesi ilk üçte");
+    // V3 (OTOPSI §6): "grafik gösterici" gibi tasarım kelimesi içermeyen istek de tasarım becerisi getirmeli.
+    const graph = matchSkills("Obsidian gibi grafik gösterici yap", 5, index);
+    ok(graph.length >= 1 && graph[0].category.includes("tasarim"), "grafik gösterici isteği tasarım becerisiyle başlar: " + JSON.stringify(graph.map((h) => h.name)));
     const lint = lintSkills(DEFAULT_SKILLS_DIR);
     ok(lint.count >= 30 && lint.average > 0.4, "gerçek ağaç puanlandı: " + lint.average);
     ok(lint.worst.length === 3, "en zayıf üç raporlandı");

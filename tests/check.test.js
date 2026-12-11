@@ -13,7 +13,7 @@ import { decodePng, encodePng, parseIco, pngToIco, pngsToIco } from "../core/che
 import { isBlank, likeness, resize, similarity } from "../core/check/image.js";
 import { verdict } from "../core/check/selftest.js";
 import { builtProgram, cargoPrograms, readToml } from "../core/check/program.js";
-import { iconCheck, isConsoleProgram, runChecks, summary } from "../core/check/check.js";
+import { iconCheck, isConsoleProgram, runChecks, staleExeCheck, summary } from "../core/check/check.js";
 import { detectLicense } from "../core/reference/license.js";
 import { migrate, planUpdate } from "../core/cli/migrate.js";
 
@@ -100,7 +100,7 @@ function appProject(label, mode) {
     for (const [k, v] of [["user.email", "test@example.invalid"], ["user.name", "test"], ["commit.gpgsign", "false"]]) git(["config", k, v], dir);
     init(dir, { name: label });
     const png = pathToFileURL(path.resolve("core/check/png.js")).href;
-    writeText(path.join(dir, "app.mjs"), `import fs from "node:fs";\nimport process from "node:process";\nimport { encodePng } from ${JSON.stringify(png)};\nconst a = process.argv, mode = ${JSON.stringify(mode)};\nconst at = (f) => { const i = a.indexOf(f); return i < 0 ? null : a[i + 1]; };\nif (at("--screenshot")) { const w = 320, h = 200, rgba = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) { const v = mode === "blank" ? 40 : (i % w) & 255; rgba.set([v, v ^ 90, 128, 255], i * 4); } fs.writeFileSync(at("--screenshot"), encodePng({ width: w, height: h, rgba })); }\nif (at("--self-test")) fs.writeFileSync(at("--self-test"), JSON.stringify({ version: 1, steps: [{ step: "create", passed: true, detail: "note made" }, { step: "save", passed: mode !== "nosave", detail: mode === "nosave" ? "nothing on disk" : "12 bytes" }] }));\n`);
+    writeText(path.join(dir, "app.mjs"), `import fs from "node:fs";\nimport process from "node:process";\nimport { encodePng } from ${JSON.stringify(png)};\nconst a = process.argv, mode = ${JSON.stringify(mode)};\nconst at = (f) => { const i = a.indexOf(f); return i < 0 ? null : a[i + 1]; };\nif (at("--screenshot") && mode !== "nohandler") { const w = 320, h = 200, rgba = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) { const v = mode === "blank" ? 40 : (i % w) & 255; rgba.set([v, v ^ 90, 128, 255], i * 4); } fs.writeFileSync(at("--screenshot"), encodePng({ width: w, height: h, rgba })); }\nif (at("--self-test") && mode !== "nohandler") fs.writeFileSync(at("--self-test"), JSON.stringify({ version: 1, steps: [{ step: "create", passed: true, detail: "note made" }, { step: "save", passed: mode !== "nosave", detail: mode === "nosave" ? "nothing on disk" : "12 bytes" }] }));\n`);
     const cfgFile = path.join(dir, ".evrim/config.json"), c = readJson(cfgFile);
     c.check = { ...c.check, kind: "window", program: [process.execPath, ...(process.versions.deno ? ["run", "-A"] : []), "app.mjs"], selfTest: { steps: ["create", "save"] }, runSeconds: 60 };
     writeJson(cfgFile, c);
@@ -132,6 +132,34 @@ test("check: uçtan uca tur — çizen uygulama geçer, değişmeyince sonuç ge
     ok(!rn.passed && rn.results[1].claims.some((c) => c.title === "Self-test: save" && !c.passed && c.detail === "nothing on disk"), summary(rn));
     const rr = await runChecks(nosave);
     ok(!rr.kept, "başarısız tur saklanmaz, yeniden koşar");
+});
+
+test("check(V3): işleyici yokken SETUP sınıfı (tur geçmez ama neden ayrı), bayat exe kapısı içerideki exe'yi yakalar dışarıdakini değil", async () => {
+    const cfg = appProject("app-setup", "nohandler");
+    const r = await runChecks(cfg);
+    eq(r.passed, false);
+    eq(r.setupNeeded, ["screenshot", "self-test"]);
+    ok(r.results.filter((x) => x.mode === "setup-needed").every((x) => x.confidence === "setup-needed"));
+    ok(/kurulum gerekli/.test(summary(r)), summary(r));
+    ok(/SETUP NEEDED/.test(r.results[0].note));
+
+    const dir = tmpDir("stale-exe");
+    git(["init", "-q", "-b", "main"], dir);
+    init(dir, { name: "stale" });
+    const exe = path.join(dir, "target", "release", "app.exe");
+    writeText(path.join(dir, "src", "main.rs"), "fn main(){}\n");
+    writeText(exe, "MZ");
+    const t = Date.now() / 1000;
+    fs.utimesSync(path.join(dir, "src", "main.rs"), t + 100, t + 100);
+    fs.utimesSync(exe, t, t);
+    const cfg2 = { root: dir, codePaths: ["src"] };
+    const stale = staleExeCheck(cfg2, { program: exe });
+    eq([stale.id, stale.passed], ["stale-exe", false]);
+    ok(/STALE/.test(stale.note) && /main\.rs/.test(stale.note), stale.note);
+    fs.utimesSync(exe, t + 200, t + 200);
+    eq(staleExeCheck(cfg2, { program: exe }).passed, true);
+    eq(staleExeCheck(cfg2, { program: path.join(dir, "..", "disarida.exe") }), null, "kök dışı exe yargılanmaz");
+    eq(staleExeCheck(cfg2, { program: "app.mjs" }), null);
 });
 
 test("check: lisans kipleri (uyarla / yalnız fikir / clean-room) ve M3 göçü (check bloğu eski projeye gelir)", () => {
@@ -278,7 +306,7 @@ function peWithImports(second) {
     return b;
 }
 
-test("check(D2): PE kapısı WebView2Loader varlığını denetler — yanındaysa geçer, yoksa statik-CRT tavsiyesi vermeden kalır", () => {
+test("check(D2): PE denetimi WebView2Loader bilgisini danışma amaçlı verir — yanında olsun ya da olmasın kapı değildir (K40), statik-CRT tavsiyesi vermez", () => {
     const dir = tmpDir("tauri-pe");
     const names = importedDlls(peWithImports("WebView2Loader.dll"));
     eq(names, ["kernel32.dll", "webview2loader.dll"]);
@@ -287,18 +315,18 @@ test("check(D2): PE kapısı WebView2Loader varlığını denetler — yanınday
     const exe = path.join(dir, "defter.exe");
     fs.writeFileSync(exe, peWithImports("WebView2Loader.dll"));
     const missing = singleExeCheck({ program: exe });
-    eq(missing.passed, false, missing.note);
+    eq(missing.passed, true, missing.note);
     ok(missing.note.includes("webview2loader.dll") && missing.note.includes("WebView2Loader.dll beside the .exe"), missing.note);
     ok(!/crt-static/.test(missing.note), "WebView2Loader yokluğunda statik C çalışma zamanı tavsiyesi verilmez: " + missing.note);
     writeText(path.join(dir, "webview2loader.dll"), "MZ");
     const present = singleExeCheck({ program: exe });
     eq(present.passed, true, present.note);
     ok(/webview2loader\.dll.*next to the \.exe/.test(present.note), present.note);
-    // Başka bir stray DLL'de eski davranış (statik CRT tavsiyesi) aynen sürer.
+    // Başka bir stray DLL'de statik CRT tavsiyesi bilgi notunda aynen durur; sonuç yine danışmadır (K40).
     const other = path.join(dir, "diger.exe");
     fs.writeFileSync(other, peWithImports("libunwind.dll"));
     const missed = singleExeCheck({ program: other });
-    eq(missed.passed, false);
+    eq(missed.passed, true);
     ok(/crt-static/.test(missed.note) && missed.note.includes("libunwind.dll"), missed.note);
 });
 

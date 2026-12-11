@@ -16,7 +16,7 @@ Bu sayfa paketin **bitmiş** hâlini tanımlar. v1.0'da konan donma kuralı hâl
 
 | Parça | Komut / yer | Ne işe yarar |
 |---|---|---|
-| Kurulum | `cv setup`, `cv init`, `cv adopt`, `cv update` | Yeni projeye iskelet; var olan düzeni göç ettirme; paket sürümünü projeye uygulama |
+| Kurulum | `cv setup`, `cv init`, `cv kip`, `cv adopt`, `cv update` | Yeni projeye iskelet; kip danışmanı (ölçüp düz/hafif/tam seçer); var olan düzeni göç ettirme; paket sürümünü projeye uygulama |
 | Denetim | `cv doctor`, `cv status`, `cv usage` | Gözetimsiz çalışma önkoşulları; tur, kota, hafıza özeti; kullanım ve bütçe |
 | İş dağıtımı | `cv delegate …`, `which`, `brief`, `cv council` | Ucuz API modeli (anahtar varsa), yoksa ana model kendisi (isteğe bağlı Claude subagent); aynı kurallar, aynı gizli denetim; plan/kota duyarlı mimari meclis |
 | Niyet ve ürün | `cv intent`, `cv stack`, `cv check` | Alt-metin motoru; masaüstü yığını ve iskeleti; uygulama denetimi (derle, pencere, self-test) |

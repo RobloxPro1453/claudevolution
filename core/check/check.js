@@ -116,7 +116,14 @@ async function screenshotCheck(cfg, prog, dir, deps) {
     const run = deps.runProgram || runProgram, seconds = (cfg.check && cfg.check.runSeconds) || RUN_SECONDS;
     const r = await run(prog.program, [...prog.args, "--screenshot", shot], { cwd: cfg.root, seconds });
     const rel = slash(path.relative(cfg.root, shot));
-    if (!exists(shot)) return result("screenshot", false, `The program did not save a picture with --screenshot (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SCREENSHOT_CONTRACT}`);
+    if (!exists(shot)) {
+        // CodeRabbit #1: a crash/timeout/launch failure is an execution failure, not missing setup.
+        // Only a run that ended normally without producing the artifact counts as setup-needed.
+        const cleanExit = r.code === 0 && !r.timedOut;
+        return cleanExit
+            ? result("screenshot", false, `SETUP NEEDED (the --screenshot handler is not implemented yet, so there is no picture to judge): the program exited normally but saved no picture. ${SCREENSHOT_CONTRACT}`, { mode: "setup-needed", confidence: "setup-needed" })
+            : result("screenshot", false, `The program did not save a picture with --screenshot (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SCREENSHOT_CONTRACT}`);
+    }
     let img;
     try { img = decodePng(fs.readFileSync(shot)); } catch (e) { return result("screenshot", false, `The --screenshot file is not a readable PNG: ${e.message}`, { artifacts: [rel] }); }
     if (isBlank(img)) return result("screenshot", false, "The screenshot is blank (one colour): nothing was drawn. Draw the first frames before saving.", { artifacts: [rel], claims: [claim("The window draws something", false, "blank picture")] });
@@ -161,7 +168,13 @@ async function selfTestCheck(cfg, prog, dir, deps) {
     const file = path.join(dir, "self-test.json");
     const required = (cfg.check && cfg.check.selfTest && cfg.check.selfTest.steps) || [];
     const r = await (deps.runProgram || runProgram)(prog.program, [...prog.args, "--self-test", file], { cwd: cfg.root, seconds: (cfg.check && cfg.check.runSeconds) || RUN_SECONDS });
-    if (!exists(file)) return result("self-test", false, `The program did not save a report with --self-test (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SELF_TEST_CONTRACT}`, { claims: required.map((s) => claim(`Self-test: ${s}`, false, "not tested")) });
+    if (!exists(file)) {
+        const cleanExit = r.code === 0 && !r.timedOut;
+        const claims = required.map((s) => claim(`Self-test: ${s}`, false, "not tested"));
+        return cleanExit
+            ? result("self-test", false, `SETUP NEEDED (the --self-test handler is not implemented yet, so no step was measured): the program exited normally but saved no report. ${SELF_TEST_CONTRACT}`, { mode: "setup-needed", confidence: "setup-needed", claims })
+            : result("self-test", false, `The program did not save a report with --self-test (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SELF_TEST_CONTRACT}`, { claims });
+    }
     const v = verdict(readText(file), required);
     return result("self-test", v.passed, v.note, { claims: v.claims, artifacts: [slash(path.relative(cfg.root, file))] });
 }
@@ -186,6 +199,9 @@ async function runsCheck(cfg, prog, deps) {
 // Exception: a Tauri .exe imports the WebView2 loader (COMPANION_DLLS in pe.js), which is not a runtime
 // problem — it must simply sit next to the .exe or be bundled into its installer, so its absence beside the
 // .exe fails with that reason, never with static-C-runtime advice.
+// K40 (2026-12-11): this is ADVISORY information, not a quality gate — single-file portability no longer
+// blocks "done" (the bar is enterprise-grade product quality; extra DLLs/files shipped with the product
+// are the owner's/agent's free choice). The note still tells the truth about what a bare copy needs.
 export function singleExeCheck(prog) {
     let names = null;
     try { names = importedDlls(fs.readFileSync(prog.program)); } catch (_) { /* unreadable: noted below */ }
@@ -199,10 +215,46 @@ export function singleExeCheck(prog) {
     const missingOther = missing.filter((d) => !companion.includes(d));
     if (!stray.length) return result("single-exe", true, `One .exe: it imports only DLLs Windows ships (${names.length} names read).`);
     if (!missing.length) return result("single-exe", true, `Not one file, but it starts: ${stray.join(", ")} ${stray.length === 1 && companion.includes(stray[0]) ? "sits" : "sit"} next to the .exe and must be installed with it.`);
-    if (missingCompanion.length && !missingOther.length) return result("single-exe", false, `The .exe needs ${missingCompanion.join(", ")}, which must sit next to the .exe (or be bundled into its installer), so a bare copy will not start on another machine. Ship WebView2Loader.dll beside the .exe and copy both together.`);
+    if (missingCompanion.length && !missingOther.length) return result("single-exe", true, `The .exe needs ${missingCompanion.join(", ")}, which must sit next to the .exe (or be bundled into its installer), so a bare copy will not start on another machine. Ship WebView2Loader.dll beside the .exe and copy both together. (Advisory only — K40: single-file portability is not a quality gate.)`);
     let note = `The .exe needs ${missing.join(", ")}, which Windows does not ship, so a bare copy will not start on another machine. Build with the static C runtime (for example \`-C target-feature=+crt-static\`) so the .exe needs nothing beside it.`;
     if (missingCompanion.length) note += ` (Except ${missingCompanion.join(", ")}: that is not a C-runtime problem — ship it beside the .exe or bundle it.)`;
-    return result("single-exe", false, note);
+    return result("single-exe", true, note + " (Advisory only — K40: single-file portability is not a quality gate.)");
+}
+
+// Stale-exe gate (V3, OT-topsis §4): a delivered .exe older than the sources it was built from is a lie
+// waiting to be opened. Only project-built executables (inside the project root) are judged; a
+// runtime like node.exe outside the root is never "stale". Sources = cfg.codePaths (default src/) plus
+// root build manifests; build outputs and VCS/state dirs are skipped.
+const STALE_SKIP = new Set(["target", "node_modules", ".git", ".evrim", "dist", "build", "__pycache__", ".venv"]);
+export function staleExeCheck(cfg, prog) {
+    const exe = prog && prog.program;
+    if (!exe || !/\.exe$/i.test(exe)) return null;
+    const relExe = path.relative(cfg.root, path.resolve(exe));
+    if (!relExe || relExe.startsWith(".." + path.sep) || path.isAbsolute(relExe)) return null;
+    let exeMtime = 0;
+    try { exeMtime = fs.statSync(exe).mtimeMs; } catch (_) { return result("stale-exe", false, "The .exe could not be read (it vanished during the round?)."); }
+    const roots = (cfg.codePaths && cfg.codePaths.length ? cfg.codePaths : ["src"]).map((r) => path.join(cfg.root, r));
+    // A Tauri project's backend (src-tauri/) changes the .exe even when cfg.codePaths names only the
+    // frontend src/ (CodeRabbit #1): include backend sources + its manifest when present.
+    if (exists(path.join(cfg.root, "src-tauri"))) roots.push(path.join(cfg.root, "src-tauri", "src"), path.join(cfg.root, "src-tauri", "Cargo.toml"));
+    let csproj = [];
+    try { csproj = fs.readdirSync(cfg.root).filter((n) => /\.csproj$/i.test(n)).map((n) => path.join(cfg.root, n)); } catch (_) { /* root unreadable: manifests below still judged */ }
+    const manifests = ["Cargo.toml", "package.json", "pyproject.toml", "requirements.txt", "build.gradle", "pom.xml"].map((n) => path.join(cfg.root, n)).concat(csproj);
+    const newestOf = (p, acc) => {
+        let st; try { st = fs.statSync(p); } catch (_) { return acc; }
+        if (st.isFile()) return st.mtimeMs > acc.mtime ? { mtime: st.mtimeMs, file: p } : acc;
+        if (!st.isDirectory()) return acc;
+        let entries = []; try { entries = fs.readdirSync(p, { withFileTypes: true }); } catch (_) { return acc; }
+        let best = acc;
+        for (const e of entries) { if (STALE_SKIP.has(e.name)) continue; const r = newestOf(path.join(p, e.name), best); if (r.mtime > best.mtime) best = r; }
+        return best;
+    };
+    let newest = { mtime: 0, file: null };
+    for (const r of roots) newest = newestOf(r, newest);
+    for (const f of manifests) newest = newestOf(f, newest);
+    if (newest.file && newest.mtime > exeMtime + 1000)
+        return result("stale-exe", false, `STALE .exe: ${slash(newest.file.replace(cfg.root + path.sep, ""))} is newer than the .exe, so the .exe does not contain the latest sources. Rebuild, then re-run cv check.`);
+    return result("stale-exe", true, newest.file ? `The .exe is newer than every source file checked (newest: ${slash(newest.file.replace(cfg.root + path.sep, ""))}).` : "The .exe is newer than every source file checked.");
 }
 
 // PNG -> ICO gate (H27; the packer itself is pngToIco/pngsToIco in png.js). Only when check.icon names
@@ -453,21 +505,24 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
             else results.push(await screenshotCheck(cfg, prog, dir, deps));
             if (kind !== "console" && (c.selfTest && (c.selfTest.steps || []).length || c.selfTest === true)) results.push(await selfTestCheck(cfg, prog, dir, deps));
             if (/\.exe$/i.test(prog.program)) results.push(singleExeCheck(prog));
+            const stale = staleExeCheck(cfg, prog);
+            if (stale) results.push(stale);
         }
     }
     // At most MAX_CLAIMS claims in all: a capped list says so (a cut list must never look complete).
     let left = MAX_CLAIMS;
     for (const r of results) { if (r.claims.length > left) { r.note += ` (${r.claims.length - left} more claims not listed)`; r.claims = r.claims.slice(0, left); } left -= r.claims.length; }
-    const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), results };
+    const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), setupNeeded: results.filter((r) => r.mode === "setup-needed").map((r) => r.id), results };
     writeJson(path.join(dir, "check.json"), out);
     return out;
 }
 
 // One block of plain text for the owner/model (no picture is read here).
 export function summary(round) {
-    const lines = [`cv check · tur ${round.round}${round.kept ? ` (tur ${round.kept} sonucu geçerli: hiçbir şey değişmedi)` : ""} · ${round.passed ? "GEÇTİ" : "KALDI"}`];
+    const setup = (round.setupNeeded && round.setupNeeded.length) ? round.setupNeeded : (round.results || []).filter((r) => r.mode === "setup-needed").map((r) => r.id);
+    const lines = [`cv check · tur ${round.round}${round.kept ? ` (tur ${round.kept} sonucu geçerli: hiçbir şey değişmedi)` : ""} · ${round.passed ? "GEÇTİ" : "KALDI"}${setup.length ? ` (kurulum gerekli: ${setup.join(", ")} — uygulama hatası değil, işleyici adımı)` : ""}`];
     for (const r of round.results) {
-        lines.push(`  ${r.passed ? "✓" : "✗"} ${r.id}: ${r.note}`);
+        lines.push(`  ${r.passed ? "✓" : "✗"} ${r.id}${r.mode === "setup-needed" ? " [SETUP]" : ""}: ${r.note}`);
         for (const c of r.claims) lines.push(`      ${c.passed ? "✓" : "✗"} ${c.title}${c.detail ? ` — ${c.detail}` : ""}`);
         for (const a of r.artifacts) lines.push(`      dosya: ${a}`);
     }

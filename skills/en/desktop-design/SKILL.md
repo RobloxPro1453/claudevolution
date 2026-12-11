@@ -7,6 +7,12 @@ Source: Craft Anything `docs/design-system.md` + `pitfalls.md` "Design" (MIT OR 
 
 **Feeling first:** `docs/INTENT.md` > the wanted feeling (calm/focused, fast/practical, professional, playful) drives every design decision. Missing? `cv intent "<request>" --apply`.
 
+## Be reuse-first (for quality, not laziness — K42)
+- Inventing from scratch is not the way (this is the direction): find the best ready component for the job on the web and, if its licence allows (MIT/Apache/BSD), install it; search when needed and pick the most mature one. Ready and battle-tested always beats hand-made — speed and quality come together from here.
+- Forking a permissibly licensed project wholesale and transforming it is allowed too (licence notice/credit goes into `THIRD_PARTY_NOTICES`); scale to the job — a component or a whole ready app is your call.
+- Do not embed blindly: take only the part that serves the job, adapt it to your data/rules, and test it. The product's core logic (data, rules) is yours; ready wins in the UI/infrastructure layer.
+- If the licence does not allow it, do not use it: find another ready one or build it yourself. Never copy a source without its `LICENSE` attribution.
+
 ## One scale (screens never write a number)
 - Type: headings 26/18/16, body 15, small 14, label 13, caption 12; below 12 only in dense lists. Paragraph line height 1.45×.
 - Spacing: 2, 4, 8, 12, 16, 24, 32 (4/8 grid). Corners: 4 (list rows), 6 (controls), 8 (cards, windows).
