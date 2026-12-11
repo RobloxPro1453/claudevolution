@@ -1,5 +1,5 @@
 {
-  "_comment": "Masaüstü yığın kataloğu (cv stack). template: templates/stacks/<id>/ iskeleti var mı. signals: bu yığını seçtiren sözcükler (küçük harf). craftLibs: ihtiyaç -> craft-libs crate'i (MIT OR Apache-2.0, storytold/craft-libs); sürüm SABİTLENİR, main izlenmez (E17).",
+  "_comment": "Masaüstü yığın kataloğu (cv stack). template: templates/stacks/<id>/ iskeleti var mı. signals: bu yığını seçtiren sözcükler (küçük harf). uiBar (K43): sahibe görünen ürün arayüzü güncel yığınla yapılır (web/Electron/Tauri/egui); Tkinter gibi legacy araç takımları ürün arayüzünde kullanılmaz — makinede hazır olması, hızlı exe vermesi seçim gerekçesi değildir. craftLibs: ihtiyaç -> craft-libs crate'i (MIT OR Apache-2.0, storytold/craft-libs); sürüm SABİTLENİR, main izlenmez (E17).",
   "stacks": [
     {
       "id": "rust-egui",

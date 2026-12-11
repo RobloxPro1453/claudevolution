@@ -12,6 +12,7 @@ Kaynak: Craft Anything `docs/design-system.md` + `pitfalls.md` "Design" (MIT OR 
 - Lisansı uygun bir projeyi bütünüyle alıp fork'layarak dönüştürmek de serbesttir (lisans bildirimi/atıf `THIRD_PARTY_NOTICES`'e yazılır); kapsam ne kadar büyürse o kadar büyüğünü al — bileşen mi, hazır uygulama mı sen ayarlarsın.
 - Körü körüne gömme: hazır şeyi işine yarayan kadar al, kendi verine/kuralına uyarla, test et. Ürünün çekirdek mantığı (veri, kurallar) senindir; arayüz/altyapı katmanında hazır tercih edilir.
 - Lisansı uygun değilse kullanma: başka hazır bul ya da kendin yap. Kaynağı (`LICENSE`) atıfsız kopyalama.
+- **Modern stack barı (K43):** Sahibe görünen ürün arayüzü güncel bir yığınla yapılır (web/Electron/Tauri, egui ya da eşdeğeri güncel bileşen ekosistemi). Tkinter ve benzeri legacy araç takımları ürün arayüzünde yasaktır — "hızlı exe çıkıyor" gerekçesi kalite barını geçemez; makinede hazır olması seçim sebebi değildir. (İç araç/diagnostic betikleri ayrı; ürün ≠ betik.)
 
 ## Tek ölçek (sayı ekranda yazılmaz)
 - Yazı: başlık 26/18/16, gövde 15, küçük 14, etiket 13, açıklama 12; 12'nin altı yalnız yoğun listelerde. Paragraf satır yüksekliği 1.45×.

@@ -21,3 +21,4 @@
 - 2026-12-11 · kalite-vizyon · Kat A: 549/550 test
 - 2026-12-11 · v3 · Kat A: 553/554 test
 - 2026-12-11 · v3 · Kat A: 553/554 test
+- 2026-12-11 · v3-duzeltme · main ile çakışıyor; adayı main üzerine yeniden kurun
