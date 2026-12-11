@@ -45,7 +45,7 @@ yoluna devam edilir.
 - [x] **S8** P9: check turu zaten `check.json`'a yazılıyor — ana oturum için
   `cv round` özetine tur sayısı/süre ekle (varsa "zaten var" kanıtıyla kapat).
 - [x] **S9** CodeRabbit hakkı 1/3: değişen çekirdek dosyalar üzerinde review.
-- [ ] **S10** Benchmark: boş klasör + tek ajan + aynı prompt (Obsidian grafik).
+- [x] **S10** Benchmark: boş klasör + tek ajan + aynı prompt (Obsidian grafik).
   Ölç: süre, dosya sayısı, check turları, exe tazeliği. Bitiremezse dürüst rapor.
 - [ ] **S11** CodeRabbit hakkı 2/3 (benchmark düzeltmeleri), gerekli düzeltmeler.
 - [ ] **S12** Hedefli segmentler yeşil → `cv evolve evrim/v3 --major` (v3.0.0).
