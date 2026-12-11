@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { exists } from "../lib/util.js";
 import { fold } from "../skills/registry.js";
+import { suggest } from "../stack/stack.js";
 import { detectPlatforms } from "./init.js";
 
 export const MODE_OVERHEAD = Object.freeze({
@@ -70,6 +71,9 @@ export function advise(request, { root = process.cwd(), env = process.env } = {}
     const mode = score >= 5 ? "tam" : score >= 2 ? "hafif" : "duz";
     return {
         mode, score, reasons,
+        // The stack measured with the mode (K43 modern bar): the agent sees the current-stack
+        // recommendation at the same decision point, instead of free-choosing a legacy toolkit.
+        stack: suggest(request),
         overhead: MODE_OVERHEAD[mode],
         alternatives: Object.keys(MODE_OVERHEAD).filter((m) => m !== mode).map((m) => ({ mode: m, files: MODE_OVERHEAD[m].files })),
         evidence: "ölçüm: düz koşu 13-14 dk/19-23 dosya, tam iskelet ~30 dk/120 dosya (OTOPSI §1/§11)",
@@ -83,6 +87,7 @@ export async function run(args = {}) {
     const a = advise(request, { root });
     if (args.json) { console.log(JSON.stringify({ command: "kip", request, ...a })); return 0; }
     console.log(`KIP: ${a.mode} (puan ${a.score}) — ${a.overhead.note}`);
+    if (a.stack) console.log(`STACK: ${a.stack.stack} — ${a.stack.why}`);
     for (const r of a.reasons) console.log(`  ${r}`);
     console.log(`  ${a.evidence}`);
     if (!args.apply) {

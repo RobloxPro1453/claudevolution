@@ -12,6 +12,7 @@ Source: Craft Anything `docs/design-system.md` + `pitfalls.md` "Design" (MIT OR 
 - Forking a permissibly licensed project wholesale and transforming it is allowed too (licence notice/credit goes into `THIRD_PARTY_NOTICES`); scale to the job — a component or a whole ready app is your call.
 - Do not embed blindly: take only the part that serves the job, adapt it to your data/rules, and test it. The product's core logic (data, rules) is yours; ready wins in the UI/infrastructure layer.
 - If the licence does not allow it, do not use it: find another ready one or build it yourself. Never copy a source without its `LICENSE` attribution.
+- **Modern-stack bar (K43):** Owner-facing product UI is built on a current stack (web/Electron/Tauri, egui, or an equivalent current component ecosystem). Legacy toolkits (Tkinter and the like) are forbidden for product UI — "it produces an exe fast" does not pass the quality bar; being preinstalled is not a selection reason. (Internal diagnostic scripts are a different thing; a product is not a script.)
 
 ## One scale (screens never write a number)
 - Type: headings 26/18/16, body 15, small 14, label 13, caption 12; below 12 only in dense lists. Paragraph line height 1.45×.
