@@ -110,6 +110,7 @@ test("kip(V3 öz-farkındalık): isteği ölçer düz/hafif/tam seçer; tek sefe
     eq(advise("not uygulaması yap, panel ve arama olsun, ileride genişletilecek", { root: empty }).mode, "hafif");
     eq(advise("kişisel program yap: notlarımı Obsidian grafik görünümünde göstersin", { root: empty }).stack.stack, "rust-tauri", "K43: kip, stack önerisini aynı kararda basar (modern bar)");
     ok(advise("basit zamanlayıcı", { root: empty }).stack.stack !== "tkinter", "öneri hiçbir zaman legacy toolkit olmaz");
+    eq(advise("overnight long-term quick one-shot", { root: empty }).mode, "hafif", "SMALL indirimi büyüklük tavanıyla sınırlı (CodeRabbit #3): -2 toplam, -4 değil");
     const dir = project("kip-installed");
     eq(advise("basit bir şey", { root: dir }).mode, "hafif", "kurulu proje hafif altına inmez");
     const r = await quiet(["kip", "hızlıca küçük bir hesap makinesi yap", "--dir", empty, "--apply"]);

@@ -85,8 +85,10 @@ const claim = (title, passed, detail = "") => ({ title, passed, detail: passed ?
 const result = (id, passed, note, extra = {}) => ({ id, passed, note, claims: [], artifacts: [], confidence: "observed", ...extra });
 
 // What the checks look at, as one digest: kept rounds are reused only while it is the same.
+export const CHECK_CONTRACT_VERSION = 3; // bump when a gate is added/changed: old kept rounds must not skip it (CodeRabbit #3)
 export function fingerprint(cfg, program) {
     const h = crypto.createHash("sha1");
+    h.update(`check-contract:v${CHECK_CONTRACT_VERSION}\0`);
     h.update(git(["rev-parse", "HEAD"], cfg.root).out + "\0");
     const st = git(["status", "--porcelain", "-uall"], cfg.root);
     h.update(st.out + "\0");

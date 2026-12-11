@@ -232,8 +232,12 @@ export function matchSkills(task, limit = 3, index = buildIndex()) {
         const nameWords = new Set(words(skill.name.replace(/-/g, " ")));
         for (const w of nameWords) if (taskWords.has(w)) score += 2;
         const desc = fold(skill.description);
+        // Canonicalize description tokens with the SAME synonym map (CodeRabbit #3): task word
+        // "pencere" folds to "window", so a description saying "Pencere yönetimi" must match too —
+        // checking only the folded text would lose the point the synonym was meant to grant.
+        const descCanon = words(skill.description).join(" ");
         let hits = 0;
-        for (const w of taskWords) if (hits < 4 && wordRe(w).test(desc)) hits++;
+        for (const w of taskWords) if (hits < 4 && (wordRe(w).test(desc) || wordRe(w).test(descCanon))) hits++;
         score += hits;
         // V3: a design-category skill answers a design/dashboard-flavoured task even when its
         // description never says "grafik" (OTOPSI §6: keyword-only matching missed the design set).
