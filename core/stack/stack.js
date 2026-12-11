@@ -21,8 +21,8 @@ export function suggest(request) {
     if (named) return { stack: named.id, why: `sahibi "${named.id.split("-").pop()}" dedi (söz varsayılandan üstündür)` };
     const tauri = list.find((s) => s.id === "rust-tauri");
     const hit = tauri && (tauri.signals || []).find((w) => t.includes(w));
-    if (hit) return { stack: "rust-tauri", why: `"${hit}" zengin web içeriği ya da görsel ağırlıklı arayüz istiyor: Rust + Tauri (Windows'un WebView2'si; yoksa tek onayla kurulur). Öneri başlangıçtır; Electron gibi tam-web yığınları da serbesttir (K40: kalıp yok, kalite var)` };
-    return { stack: "rust-egui", why: "varsayılan: saf Rust + egui (kurulumsuz taşınabilir exe, hızlı açılış; çok panelli düzen de karşılanır)" };
+    if (hit) return { stack: "rust-tauri", why: `"${hit}" zengin web içeriği ya da görsel ağırlıklı arayüz istiyor: Rust + Tauri (Windows'un WebView2'si; yoksa tek onayla kurulur). Öneri başlangıçtır; Electron gibi tam-web yığınları da serbesttir (K40: kalıp yok, kalite var; K42: hazır bileşen/projeyi araştır, lisansı uygunsa al/fork'la)` };
+    return { stack: "rust-egui", why: "varsayılan: saf Rust + egui (kurulumsuz taşınabilir exe, hızlı açılış; çok panelli düzen karşılanır). Hazır bileşen araştırması her yığında geçerlidir (K42: kalite için hazırcı ol)" };
 }
 
 export const crateName = (name) => String(name || "app").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^(\d)/, "app-$1") || "app";
