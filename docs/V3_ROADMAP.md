@@ -47,7 +47,8 @@ yoluna devam edilir.
 - [x] **S9** CodeRabbit hakkı 1/3: değişen çekirdek dosyalar üzerinde review.
 - [x] **S10** Benchmark: boş klasör + tek ajan + aynı prompt (Obsidian grafik).
   Ölç: süre, dosya sayısı, check turları, exe tazeliği. Bitiremezse dürüst rapor.
-- [ ] **S11** CodeRabbit hakkı 2/3 (benchmark düzeltmeleri), gerekli düzeltmeler.
+- [x] **S11** CodeRabbit hakkı 2/3 (benchmark düzeltmeleri), gerekli düzeltmeler.
+- [x] **S10b** `cv kip` öz-farkındalık danışmanı (ölçer, düz/hafif/tam seçer; makine becerisi önce onu koşar) — benchmark bulgusunun çözümü.
 - [ ] **S12** Hedefli segmentler yeşil → `cv evolve evrim/v3 --major` (v3.0.0).
   RED olursa tek test kanıtıyla yeniden koş (flake geçmişi var: 549/550 ×2).
 - [ ] **S13** CodeRabbit hakkı 3/3: son kontrol. Kapanış notu.
