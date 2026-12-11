@@ -129,7 +129,9 @@ impl eframe::App for Demo {
             let resp = ui.allocate_rect(rect, egui::Sense::click_and_drag());
             // Pan is gated by WHERE the drag started, not by selection (CodeRabbit #1): dragging a
             // node moves the node; dragging empty background pans even while a node stays selected.
-            let pointer0 = ui.input(|i| i.pointer.interact_pos());
+            // Hit-test at the PRESS origin, not the current pointer (CodeRabbit #2): drag_started
+            // fires after the pointer already moved, and a fast drag would miss a small node.
+            let pointer0 = ui.input(|i| i.pointer.press_origin().or_else(|| i.pointer.interact_pos()));
             if resp.drag_started() {
                 self.dragging = pointer0.and_then(|p| {
                     self.graph.nodes.iter().enumerate().find_map(|(i, node)| {
@@ -157,11 +159,14 @@ impl eframe::App for Demo {
                 self.pan = egui::Vec2::ZERO;
                 self.zoom = 1.0;
             }
-            let zoom_delta = ui.input(|i| i.zoom_delta());
-            if zoom_delta != 1.0 && zoom_delta > 0.0 {
+            // Plain wheel arrives via smooth_scroll_delta; zoom_delta is only Ctrl/pinch (CodeRabbit #2).
+            let (zoom_delta, wheel) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta.y));
+            let wheel_factor = if wheel != 0.0 { (wheel * 0.002).exp().clamp(0.85, 1.18) } else { 1.0 };
+            let factor = zoom_delta * wheel_factor;
+            if factor != 1.0 && factor > 0.0 {
                 let pointer = ui.input(|i| i.pointer.interact_pos()).unwrap_or(origin);
                 let before = (pointer - origin - self.pan) / self.zoom;
-                self.zoom = (self.zoom * zoom_delta).clamp(0.2, 4.0);
+                self.zoom = (self.zoom * factor).clamp(0.2, 4.0);
                 let after = (pointer - origin - self.pan) / self.zoom;
                 self.pan += (after - before) * self.zoom; // same graph point stays under the pointer
             }
