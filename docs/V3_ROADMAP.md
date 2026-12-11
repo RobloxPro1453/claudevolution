@@ -49,12 +49,19 @@ yoluna devam edilir.
   Ölç: süre, dosya sayısı, check turları, exe tazeliği. Bitiremezse dürüst rapor.
 - [x] **S11** CodeRabbit hakkı 2/3 (benchmark düzeltmeleri), gerekli düzeltmeler.
 - [x] **S10b** `cv kip` öz-farkındalık danışmanı (ölçer, düz/hafif/tam seçer; makine becerisi önce onu koşar) — benchmark bulgusunun çözümü.
-- [ ] **S12** Hedefli segmentler yeşil → `cv evolve evrim/v3 --major` (v3.0.0).
+- [x] **S12** Hedefli segmentler yeşil → `cv evolve evrim/v3 --major` (v3.0.0).
   RED olursa tek test kanıtıyla yeniden koş (flake geçmişi var: 549/550 ×2).
-- [ ] **S13** CodeRabbit hakkı 3/3: son kontrol. Kapanış notu.
+- [x] **S13** CodeRabbit hakkı 3/3: son kontrol. Kapanış notu.
 
 ## Sapma kuralları
 
 - Bir adım 2 denemede geçmezse: atla, roadmap'e "ertelendi + neden" yaz, devam et.
 - Uzun tam test yalnız S12'de bir kez.
 - Hiçbir adımda başka execute ajanı yok; araştırma gerekirse en fazla 3-5 ajan.
+
+## Kapanış (2026-12-11)
+
+- v3.0.0 kabul (major), v3.0.1 (CodeRabbit-3 düzeltmeleri), v3.0.2 (K43 modern stack barı) — hepsi evolve ile main'de ve push'lu.
+- CodeRabbit hakları 3/3 kullanıldı; bulguların tamamı düzeltildi (son turda kip negatif tavanı, kayıtlı platform önceliği, json-apply, fingerprint sözleşme sürümü).
+- CV'li veresiye benchmark'ı: ilk koşu Tkinter seçti (tetik + bar eksikliği) → K43 + kip-stack + genişletilmiş tetik sonrası tekrar: kip koşuldu, rust-egui, ~6 dk, exe taze, cargo test 3/3 (bkz. OTOSPI §11 devamı).
+- Evolve'un 553/554 RED kök nedeni: agent-quality tohum testi baseline eşitliği istiyordu; tohum tarihsel, baseline her sürümde ilerler. Düzeltildi (tarihsel gerçek doğrulanır).
