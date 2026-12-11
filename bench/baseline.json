@@ -1,5 +1,5 @@
 {
-  "version": "3.0.1",
+  "version": "3.0.2",
   "date": "2026-12-11",
   "A": {
     "passed": 554,
@@ -15,24 +15,24 @@
       "verified": true,
       "reason": "raporlanan 554 test, dosyalardaki koşulsuz kayıt sayısıyla eşit"
     },
-    "seconds": 560.9
+    "seconds": 517.6
   },
   "B": {
     "passed": 20,
     "total": 20,
     "failed": [],
-    "seconds": 49.8
+    "seconds": 65.6
   },
   "sizes": {
-    "codeLines": 20809,
-    "skillLines": 1349,
+    "codeLines": 20814,
+    "skillLines": 1351,
     "templateLines": 2072
   },
   "timing": {
-    "A": 560.9,
-    "B": 49.8,
+    "A": 517.6,
+    "B": 65.6,
     "C": null,
     "sizes": 0,
-    "totalSeconds": 610.7
+    "totalSeconds": 583.3
   }
 }
