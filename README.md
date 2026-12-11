@@ -113,6 +113,7 @@ Ders genelleştirilmiş olmalı: proje adı, yol, kişisel bilgi, anahtar geçer
 ```
 claudevrim [kur] | init | guncelle | gelistirici <klon> | surum | <cv komutu>   indirilen başlatıcı (exe)
 cv setup                      makineye bir kez: Claude, Codex ve Antigravity için kullanıcı becerisi
+cv kip "<istek>"              kip danışmanı: isteği + klasörü ölçer, düz/hafif/tam önerir (--apply kurar)
 cv init | adopt | update      kurulum, göç, paket sürümünü projeye uygulama (--rollback geri alır)
 cv doctor | status            önkoşul denetimi (--install-deps: eksik araç, tek onay); tur, kota, şerit, blok ve hafıza özeti
 cv intent "<istek>" | stack   alt-metin motoru (niyet kartı, söylenmeyen beklentiler); masaüstü yığını + çalışan Rust iskeleti

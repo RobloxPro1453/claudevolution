@@ -14,6 +14,7 @@ import { crateName, scaffold, suggest } from "../core/stack/stack.js";
 import { contrastRatio, layersCheck, runChecks } from "../core/check/check.js";
 import { install, missing, plan } from "../core/cli/prereq.js";
 import { migrate, planUpdate } from "../core/cli/migrate.js";
+import { advise } from "../core/cli/kip.js";
 import { main as cliMain } from "../bin/cv.js";
 
 function project(label) {
@@ -100,6 +101,18 @@ test("setup done(V3): INTENT şablonu boşken kurulumu kapatmaz, dolunca kurulum
     const good = await quiet(["setup", "done", "--dir", dir]);
     eq(good.code, 0, good.out);
     eq(readJson(path.join(dir, ".evrim/config.json")).kurulum, "tamam");
+});
+
+test("kip(V3 öz-farkındalık): isteği ölçer düz/hafif/tam seçer; tek seferlik işte kurulum önermez, kurulu projeyi hafif altına düşürmez", async () => {
+    const empty = tmpDir("kip-empty");
+    eq(advise("Kişisel kullanım için masaüstü programı yap: klasör seçeyim, not bağlantılarını Obsidian grafik görünümündeki gibi göstersin; not alma olmasın", { root: empty }).mode, "duz", "benchmark promptu düz kipe düşer (ölçüldü: düz kazandı)");
+    eq(advise("gözetimsiz gece boyunca kendi kendine çalışsın; uzun vadeli büyük proje, roadmap olsun, veritabanı senkron panel ve geri dönüşlü silme", { root: empty }).mode, "tam");
+    eq(advise("not uygulaması yap, panel ve arama olsun, ileride genişletilecek", { root: empty }).mode, "hafif");
+    const dir = project("kip-installed");
+    eq(advise("basit bir şey", { root: dir }).mode, "hafif", "kurulu proje hafif altına inmez");
+    const r = await quiet(["kip", "hızlıca küçük bir hesap makinesi yap", "--dir", empty, "--apply"]);
+    eq(r.code, 0, r.out);
+    ok(!fs.existsSync(path.join(empty, ".evrim")), "düz kipte --apply bile hiçbir şey kurmaz");
 });
 
 test("stack: öneri sahibin sözüne uyar; iskelet yer tutucuları doldurur, var olan dosyaya dokunmaz", () => {

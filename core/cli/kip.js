@@ -1,0 +1,99 @@
+// cv kip "<istek>" [--dir K] [--apply] [--json]
+// V3 "self-aware" mode advisor (owner requirement: no forcing, measure instead). The motor's value is
+// amortised only when a project lives across sessions or runs unattended; on a one-shot job the plain
+// session wins (measured 2026-12-11: plain 13-14 min / 19-23 files vs full skeleton ~30 min / 120 files,
+// docs/OTOPSI_2026-12-11.md §1/§11). This command scores the request + the folder AS THEY ARE and picks:
+//   duz   - no install, plain session (the toolbox stays one command away)
+//   hafif - single-platform init (43 files, measured) + check/coverage at the end
+//   tam   - full init (98 files) + delegate/cycle machinery pays for itself
+// The score is deterministic (keywords + on-disk facts); every point prints its reason, so the choice
+// can be argued with, not just obeyed. --apply installs at the advised level (duz installs nothing).
+import fs from "node:fs";
+import path from "node:path";
+import { exists } from "../lib/util.js";
+import { fold } from "../skills/registry.js";
+import { detectPlatforms } from "./init.js";
+
+export const MODE_OVERHEAD = Object.freeze({
+    duz: { files: 0, note: "kurulum yok; sabit bağlam vergisi 0" },
+    hafif: { files: 43, note: "tek platform iskeleti (ölçüldü 2026-12-11: 98 yerine 43 dosya)" },
+    tam: { files: 98, note: "tam iskelet, 4 platform beceri kopyası (ölçüldü 2026-12-11)" },
+});
+
+const HEAVY = ["gozetimsiz", "otonom calis", "kendi kendine", "uyurken", "gece boyunca", "basla ve bitir", "schedule", "goal modu", "unattended", "overnight"];
+const MULTISESS = ["her gun", "uzun vadeli", "buyuk proje", "cok modullu", "ekip", "ileride genisle", "roadmap", "surum surum", "surekli gelistir", "long-term", "multi-session"];
+const FEATURE = ["veritabani", "senkron", "kullanici girisi", "odeme", "api entegrasyon", "panel", "editor", "cok kullanicili", "yetki", "yedekleme"];
+const RISK = ["silme", "toplu tasima", "veri kaybi", "geri donus", "migrasyon", "migration", "otomatik guncelle"];
+const SMALL = ["tek dosya", "kucuk bir", "hizlica", "hemen olsun", "basit bir", "one-shot", "quick"];
+
+const SKIP_DIRS = new Set(["node_modules", "target", ".git", "dist", "build", ".evrim", ".claude", ".codex", ".agent", ".opencode"]);
+export function countSourceFiles(root, cap = 2000) {
+    let n = 0;
+    const walk = (dir) => {
+        if (n >= cap) return;
+        let entries = [];
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+        for (const e of entries) {
+            if (n >= cap) return;
+            if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name)); }
+            else if (e.isFile()) n++;
+        }
+    };
+    if (exists(root)) walk(root);
+    return n;
+}
+
+export function advise(request, { root = process.cwd(), env = process.env } = {}) {
+    const t = fold(request);
+    const reasons = [];
+    let score = 0;
+    const bump = (words, points, label, cap) => {
+        const hits = words.filter((w) => t.includes(w));
+        if (!hits.length) return;
+        const add = Math.min(cap, hits.length * points);
+        score += add;
+        reasons.push(`${label} +${add} (${hits.join(", ")})`);
+    };
+    bump(HEAVY, 3, "gözetimsiz çalışma istenir", 6);
+    bump(MULTISESS, 2, "çok oturumlu iş", 4);
+    bump(FEATURE, 1, "özellik genişliği", 3);
+    bump(RISK, 1, "risk (makbuz/geri alma değer)", 2);
+    bump(SMALL, -2, "tek seferlik/küçük iş", 2);
+    score = Math.max(0, score);
+    const installed = exists(path.join(root, ".evrim", "config.json"));
+    if (installed) { score = Math.max(score, 2); reasons.push("projede kurulum zaten var (hafif altı olmaz)"); }
+    if (!installed && exists(root)) {
+        const n = countSourceFiles(root);
+        if (n > 200) { score += 2; reasons.push(`mevcut proje büyük: ${n}+ kaynak dosyası +2`); }
+        else if (n > 50) { score += 1; reasons.push(`mevcut proje orta büyüklükte: ${n} dosya +1`); }
+    }
+    const mode = score >= 5 ? "tam" : score >= 2 ? "hafif" : "duz";
+    return {
+        mode, score, reasons,
+        overhead: MODE_OVERHEAD[mode],
+        alternatives: Object.keys(MODE_OVERHEAD).filter((m) => m !== mode).map((m) => ({ mode: m, files: MODE_OVERHEAD[m].files })),
+        evidence: "ölçüm: düz koşu 13-14 dk/19-23 dosya, tam iskelet ~30 dk/120 dosya (OTOPSI §1/§11)",
+    };
+}
+
+export async function run(args = {}) {
+    const request = (args._ || []).join(" ").trim();
+    if (!request) throw new Error('kullanım: cv kip "<istek>" [--dir K] [--apply] [--json]');
+    const root = path.resolve(typeof args.dir === "string" ? args.dir : process.cwd());
+    const a = advise(request, { root });
+    if (args.json) { console.log(JSON.stringify({ command: "kip", request, ...a })); return 0; }
+    console.log(`KIP: ${a.mode} (puan ${a.score}) — ${a.overhead.note}`);
+    for (const r of a.reasons) console.log(`  ${r}`);
+    console.log(`  ${a.evidence}`);
+    if (!args.apply) {
+        if (a.mode !== "duz") console.log(`  kurmak için: cv kip "${request}" --apply   (ya da cv init --platform ...)`);
+        else console.log("  kurulum önerilmez: düz oturumda yap; gerekirse sonra tek komutla hafif kurarsın.");
+        return 0;
+    }
+    if (a.mode === "duz") { console.log("kurulmadı: düz kip seçildi (zorlama yok)."); return 0; }
+    const { run: initRun } = await import("./init.js");
+    const detected = a.mode === "hafif" ? detectPlatforms(root) : null;
+    const platform = a.mode === "tam" ? "all" : (detected && detected[0]) || "all";
+    console.log(`kuruluyor: ${a.mode} kip, platform=${platform}`);
+    return initRun({ _: [], dir: root, platform, "no-doctor": true, "no-setup": true });
+}
