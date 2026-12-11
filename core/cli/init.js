@@ -327,9 +327,10 @@ export async function run(args) {
     // walks upwards and answered "yes", so the first commit landed in that other, outer repository.
     const fresh = !isOwnRepoRoot(root);
     if (fresh) { fs.mkdirSync(root, { recursive: true }); git(["init", "-q"], root); }
-    // V3/K41: --platform wins; otherwise auto-detect the harness running this command (single copy);
-    // an existing config's skillPlatforms is honoured by init() itself.
-    const platforms = typeof args.platform === "string" && args.platform ? args.platform : detectPlatforms(root);
+    // V3/K41 precedence (CodeRabbit #1): explicit --platform, then the saved skillPlatforms, then
+    // auto-detection — re-running init in a different harness must not silently drop platforms.
+    const savedPlatforms = readJson(path.join(root, CONFIG_REL), {}).skillPlatforms;
+    const platforms = typeof args.platform === "string" && args.platform ? args.platform : (savedPlatforms ? null : detectPlatforms(root));
     const r = init(root, { name: typeof args.name === "string" ? args.name : undefined, lang, platforms });
     // Console language follows the project's stored language (a fresh --lang en project is en from here on).
     const saved = readJson(path.join(root, CONFIG_REL), {});

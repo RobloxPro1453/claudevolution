@@ -116,7 +116,14 @@ async function screenshotCheck(cfg, prog, dir, deps) {
     const run = deps.runProgram || runProgram, seconds = (cfg.check && cfg.check.runSeconds) || RUN_SECONDS;
     const r = await run(prog.program, [...prog.args, "--screenshot", shot], { cwd: cfg.root, seconds });
     const rel = slash(path.relative(cfg.root, shot));
-    if (!exists(shot)) return result("screenshot", false, `SETUP NEEDED (the --screenshot handler is not implemented yet, so there is no picture to judge): the program did not save a picture with --screenshot (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SCREENSHOT_CONTRACT}`, { mode: "setup-needed", confidence: "setup-needed" });
+    if (!exists(shot)) {
+        // CodeRabbit #1: a crash/timeout/launch failure is an execution failure, not missing setup.
+        // Only a run that ended normally without producing the artifact counts as setup-needed.
+        const cleanExit = r.code === 0 && !r.timedOut;
+        return cleanExit
+            ? result("screenshot", false, `SETUP NEEDED (the --screenshot handler is not implemented yet, so there is no picture to judge): the program exited normally but saved no picture. ${SCREENSHOT_CONTRACT}`, { mode: "setup-needed", confidence: "setup-needed" })
+            : result("screenshot", false, `The program did not save a picture with --screenshot (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SCREENSHOT_CONTRACT}`);
+    }
     let img;
     try { img = decodePng(fs.readFileSync(shot)); } catch (e) { return result("screenshot", false, `The --screenshot file is not a readable PNG: ${e.message}`, { artifacts: [rel] }); }
     if (isBlank(img)) return result("screenshot", false, "The screenshot is blank (one colour): nothing was drawn. Draw the first frames before saving.", { artifacts: [rel], claims: [claim("The window draws something", false, "blank picture")] });
@@ -161,7 +168,13 @@ async function selfTestCheck(cfg, prog, dir, deps) {
     const file = path.join(dir, "self-test.json");
     const required = (cfg.check && cfg.check.selfTest && cfg.check.selfTest.steps) || [];
     const r = await (deps.runProgram || runProgram)(prog.program, [...prog.args, "--self-test", file], { cwd: cfg.root, seconds: (cfg.check && cfg.check.runSeconds) || RUN_SECONDS });
-    if (!exists(file)) return result("self-test", false, `SETUP NEEDED (the --self-test handler is not implemented yet, so no step was measured): the program did not save a report with --self-test (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SELF_TEST_CONTRACT}`, { mode: "setup-needed", confidence: "setup-needed", claims: required.map((s) => claim(`Self-test: ${s}`, false, "not tested")) });
+    if (!exists(file)) {
+        const cleanExit = r.code === 0 && !r.timedOut;
+        const claims = required.map((s) => claim(`Self-test: ${s}`, false, "not tested"));
+        return cleanExit
+            ? result("self-test", false, `SETUP NEEDED (the --self-test handler is not implemented yet, so no step was measured): the program exited normally but saved no report. ${SELF_TEST_CONTRACT}`, { mode: "setup-needed", confidence: "setup-needed", claims })
+            : result("self-test", false, `The program did not save a report with --self-test (exit ${r.code}${r.timedOut ? ", time limit" : ""}). ${SELF_TEST_CONTRACT}`, { claims });
+    }
     const v = verdict(readText(file), required);
     return result("self-test", v.passed, v.note, { claims: v.claims, artifacts: [slash(path.relative(cfg.root, file))] });
 }
@@ -221,7 +234,12 @@ export function staleExeCheck(cfg, prog) {
     let exeMtime = 0;
     try { exeMtime = fs.statSync(exe).mtimeMs; } catch (_) { return result("stale-exe", false, "The .exe could not be read (it vanished during the round?)."); }
     const roots = (cfg.codePaths && cfg.codePaths.length ? cfg.codePaths : ["src"]).map((r) => path.join(cfg.root, r));
-    const manifests = ["Cargo.toml", "package.json", "pyproject.toml", "requirements.txt", "build.gradle", "pom.xml", "*.csproj"].flatMap((n) => n.includes("*") ? [] : [path.join(cfg.root, n)]);
+    // A Tauri project's backend (src-tauri/) changes the .exe even when cfg.codePaths names only the
+    // frontend src/ (CodeRabbit #1): include backend sources + its manifest when present.
+    if (exists(path.join(cfg.root, "src-tauri"))) roots.push(path.join(cfg.root, "src-tauri", "src"), path.join(cfg.root, "src-tauri", "Cargo.toml"));
+    let csproj = [];
+    try { csproj = fs.readdirSync(cfg.root).filter((n) => /\.csproj$/i.test(n)).map((n) => path.join(cfg.root, n)); } catch (_) { /* root unreadable: manifests below still judged */ }
+    const manifests = ["Cargo.toml", "package.json", "pyproject.toml", "requirements.txt", "build.gradle", "pom.xml"].map((n) => path.join(cfg.root, n)).concat(csproj);
     const newestOf = (p, acc) => {
         let st; try { st = fs.statSync(p); } catch (_) { return acc; }
         if (st.isFile()) return st.mtimeMs > acc.mtime ? { mtime: st.mtimeMs, file: p } : acc;

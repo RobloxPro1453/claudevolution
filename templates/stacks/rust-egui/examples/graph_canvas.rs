@@ -88,6 +88,7 @@ struct Demo {
     pan: egui::Vec2,
     zoom: f32,
     selected: Option<usize>,
+    dragging: Option<usize>,
     steps_left: u32,
 }
 
@@ -100,7 +101,7 @@ impl Demo {
             ("Projects", "Ideas"), ("Projects", "Code"), ("Ideas", "Journal"),
             ("Reading", "Archive"), ("Journal", "People"), ("Code", "Archive"),
         ];
-        Self { graph: Graph::from_links(&labels, &links), pan: egui::Vec2::ZERO, zoom: 1.0, selected: None, steps_left: 90 }
+        Self { graph: Graph::from_links(&labels, &links), pan: egui::Vec2::ZERO, zoom: 1.0, selected: None, dragging: None, steps_left: 90 }
     }
 
     fn to_screen(&self, p: egui::Vec2, origin: egui::Pos2) -> egui::Pos2 {
@@ -126,8 +127,31 @@ impl eframe::App for Demo {
             let rect = ui.available_rect_before_wrap();
             let origin = rect.center();
             let resp = ui.allocate_rect(rect, egui::Sense::click_and_drag());
-            if resp.dragged() && self.selected.is_none() {
-                self.pan += resp.drag_delta();
+            // Pan is gated by WHERE the drag started, not by selection (CodeRabbit #1): dragging a
+            // node moves the node; dragging empty background pans even while a node stays selected.
+            let pointer0 = ui.input(|i| i.pointer.interact_pos());
+            if resp.drag_started() {
+                self.dragging = pointer0.and_then(|p| {
+                    self.graph.nodes.iter().enumerate().find_map(|(i, node)| {
+                        let c = self.to_screen(node.pos, origin);
+                        let r = (6.0 + self.graph.degree(i) as f32 * 1.6).min(18.0) * self.zoom;
+                        (p.distance(c) <= r.max(10.0)).then_some(i)
+                    })
+                });
+            }
+            if resp.dragged() {
+                match self.dragging {
+                    Some(i) => {
+                        if let Some(node) = self.graph.nodes.get_mut(i) {
+                            node.pos += resp.drag_delta() / self.zoom;
+                            node.vel = egui::Vec2::ZERO;
+                        }
+                        self.steps_left = 0; // hold still while held; settle after release (below)
+                    }
+                    None => self.pan += resp.drag_delta(),
+                }
+            } else if self.dragging.take().is_some() {
+                self.steps_left = self.steps_left.max(10);
             }
             if resp.double_clicked() {
                 self.pan = egui::Vec2::ZERO;
@@ -139,7 +163,7 @@ impl eframe::App for Demo {
                 let before = (pointer - origin - self.pan) / self.zoom;
                 self.zoom = (self.zoom * zoom_delta).clamp(0.2, 4.0);
                 let after = (pointer - origin - self.pan) / self.zoom;
-                self.pan += (before - after) * self.zoom;
+                self.pan += (after - before) * self.zoom; // same graph point stays under the pointer
             }
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 0.0, egui::Color32::from_gray(24));

@@ -94,6 +94,9 @@ test("setup done(V3): INTENT şablonu boşken kurulumu kapatmaz, dolunca kurulum
     eq(bad.code, 1, bad.out);
     eq(readJson(path.join(dir, ".evrim/config.json")).kurulum, "bekliyor");
     writeText(path.join(dir, "docs/INTENT.md"), readText(path.join(dir, "docs/INTENT.md")).replace(/«[^»\n]*»/g, "dolduruldu"));
+    // Sahibin kendi sözündeki «...» alıntı şablon sayılmaz (CodeRabbit #1): yalnız "Anladığım şu" bölümü taranır.
+    writeText(path.join(dir, "docs/INTENT.md"), readText(path.join(dir, "docs/INTENT.md")).replace("İstek:", "İstek: «hazır» —"));
+    eq(coverage(loadConfig(dir)).placeholders, [], "istek satırındaki «hazır» engel olmaz");
     const good = await quiet(["setup", "done", "--dir", dir]);
     eq(good.code, 0, good.out);
     eq(readJson(path.join(dir, ".evrim/config.json")).kurulum, "tamam");

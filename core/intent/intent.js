@@ -116,10 +116,12 @@ export function renderIntent(c, answers = {}) {
 // Which expectation ids from docs/INTENT.md never reached the plan (docs/ROADMAP.md, task specs, VISION).
 export function coverage(cfg) {
     const intent = readText(path.join(cfg.root, "docs", "INTENT.md"), "");
-    // V3 (OTOPSI §10): every «...» the card seeds is a field the main model must fill from the
-    // conversation. A leftover «...» (even a non-empty hint like «... hangisi») means the deep
-    // analysis was never done, so coverage cannot pass on [E:] ids alone.
-    const placeholders = [...intent.matchAll(/«[^»\n]*»/g)].map((m) => m[0].slice(0, 60));
+    // V3 (OTOPSI §10): every «...» the card seeds in its "Anladığım şu" section is a field the main
+    // model must fill from the conversation. A leftover there (even a non-empty hint) means the deep
+    // analysis was never done. Only that section is scanned: the owner's own words (the request line,
+    // answers) may legitimately quote «...» and must never block coverage (CodeRabbit #1).
+    const section = (intent.split(/^##\s+/m).find((s) => s.startsWith("Anladığım şu")) || "");
+    const placeholders = [...section.matchAll(/«[^»\n]*»/g)].map((m) => m[0].slice(0, 60));
     const ids = [...new Set([...intent.matchAll(/\[E:([\w-]+)\]/g)].map((m) => m[1]))];
     const plan = [];
     for (const rel of [(cfg.docs && cfg.docs.roadmap) || "docs/ROADMAP.md", (cfg.docs && cfg.docs.vision) || "docs/VISION.md"]) plan.push(readText(path.join(cfg.root, rel), ""));
