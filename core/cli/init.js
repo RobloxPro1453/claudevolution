@@ -1,4 +1,4 @@
-// cv init [--name X] [--lang tr|en] [--dir PATH] [--no-doctor]
+// cv init [--name X] [--lang tr|en] [--dir PATH] [--no-doctor] [--platform claude|codex|agent|opencode|all]
 // Copies the project skeleton. Never overwrites: a differing existing file gets a ".new" beside it.
 // Running it twice changes nothing (idempotent).
 import fs from "node:fs";
@@ -98,6 +98,35 @@ export const TEMPLATE_EN_DIR = path.join(PKG_ROOT, "templates", "project-en");
 export function templateFile(rel, lang = "tr") {
     const en = path.join(TEMPLATE_EN_DIR, rel);
     return lang === "en" && exists(en) ? en : path.join(TEMPLATE_DIR, rel);
+}
+
+// V3 (K41 diet): skill copies go to the platforms the project actually runs on. Names map to native
+// skill dirs; "all" is the historic behaviour (direct init() callers and unknown environments).
+export const SKILL_PLATFORMS = Object.freeze({ claude: ".claude/skills", codex: ".codex/skills", agent: ".agent/skills", opencode: ".opencode/skills" });
+export function skillDirsFor(platforms) {
+    if (!platforms) return Object.values(SKILL_PLATFORMS);
+    const list = (Array.isArray(platforms) ? platforms : String(platforms).split(",")).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+    if (!list.length || list.includes("all")) return Object.values(SKILL_PLATFORMS);
+    const dirs = [];
+    for (const p of list) {
+        if (SKILL_PLATFORMS[p]) { if (!dirs.includes(SKILL_PLATFORMS[p])) dirs.push(SKILL_PLATFORMS[p]); }
+        else if (Object.values(SKILL_PLATFORMS).includes(p)) { if (!dirs.includes(p)) dirs.push(p); }
+        else throw new Error(`bilinmeyen platform: ${p} (claude|codex|agent|opencode|all)`);
+    }
+    return dirs.length ? dirs : Object.values(SKILL_PLATFORMS);
+}
+export function platformNamesFor(dirs) {
+    return (dirs || []).map((d) => Object.keys(SKILL_PLATFORMS).find((k) => SKILL_PLATFORMS[k] === d)).filter(Boolean);
+}
+// Auto-detect from the harness environment, else from skill dirs already in the project, else null (= all).
+export function detectPlatforms(root, env = process.env) {
+    if (env.CV_PLATFORM_DETECT === "off") return null;
+    const ai = String(env.AI_AGENT || "").toLowerCase();
+    if (env.OPENCODE || ai === "opencode") return ["opencode"];
+    if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT || ai === "claude-code" || ai === "claude") return ["claude"];
+    if (env.CODEX_HOME || env.CODEX_SANDBOX || ai === "codex") return ["codex"];
+    const present = Object.keys(SKILL_PLATFORMS).filter((k) => exists(path.join(root, SKILL_PLATFORMS[k])));
+    return present.length ? present : null;
 }
 
 export function loopWorkflowText(lang = "tr") {
@@ -206,7 +235,7 @@ function makeSkipCheck(adoptMode, skipExisting) {
     return () => !!adoptMode && skipExisting !== false;
 }
 
-export function init(root, { name, lang = "tr", adoptMode = false, skipExisting = null } = {}) {
+export function init(root, { name, lang = "tr", adoptMode = false, skipExisting = null, platforms = null } = {}) {
     const report = { created: [], same: [], kept: [], newFiles: [], notes: [] };
     const shouldSkipNew = makeSkipCheck(adoptMode, skipExisting);
     fs.mkdirSync(root, { recursive: true });
@@ -223,6 +252,13 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
         report.notes.push(msgFor(lang).detected(built.detected.notes.join(", ") || msgFor(lang).detectedNone, showCmd(cfg.build, lang), showCmd(cfg.test, lang)));
     }
     const m = msgFor(cfg.lang || lang);
+    // V3: an explicit platform choice (CLI --platform or auto-detect passed in) is persisted so
+    // cv update does not re-add the other platforms' copies later.
+    const skillDirs = skillDirsFor(platforms || cfg.skillPlatforms);
+    if (platforms && JSON.stringify(cfg.skillPlatforms || null) !== JSON.stringify(platformNamesFor(skillDirs))) {
+        cfg.skillPlatforms = platformNamesFor(skillDirs);
+        writeJson(cfgFile, cfg);
+    }
     const docs = cfg.docs || {};
     const vars = { project: cfg.project, date: today(), build: showCmd(cfg.build, cfg.lang || lang), test: showCmd(cfg.test, cfg.lang || lang), baseBranch: cfg.baseBranch, tasksDir: cfg.tasks.dir, taskPrefix: cfg.tasks.prefix,
         docsVision: docs.vision || "docs/VISION.md", docsArchitecture: docs.architecture || "docs/ARCHITECTURE.md",
@@ -238,9 +274,9 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
         place(path.join(root, rel), fill(readText(templateFile(rel, cfg.lang || lang))), report, rel, { noNew: shouldSkipNew(rel) });
     }
 
-    // 3. Skills: version-stamped copies across Claude Code, Codex, Antigravity, and OpenCode native
-    // (`.opencode/skills`, added beside `.claude/skills` — the Claude-compatibility copy stays) (docs/DECISIONS.md K3).
-    const skillDirs = [".claude/skills", ".codex/skills", ".agent/skills", ".opencode/skills"];
+    // 3. Skills: version-stamped copies on the chosen platforms only (V3/K41 diet; default = all four,
+    // the historic behaviour of docs/DECISIONS.md K3). The Antigravity loop workflow belongs to the
+    // `.agent` platform, so a single-platform project does not get it.
     for (const [skill, src] of Object.entries(skillSources(cfg.lang || lang))) {
         const stamped = stampSkill(readText(src));
         for (const base of skillDirs) {
@@ -248,8 +284,10 @@ export function init(root, { name, lang = "tr", adoptMode = false, skipExisting 
             place(path.join(root, rel), stamped, report, rel, { noNew: shouldSkipNew(rel) });
         }
     }
-    const loopRel = ".agent/workflows/loop.md";
-    place(path.join(root, loopRel), stampSkill(loopWorkflowText(cfg.lang || lang)), report, loopRel, { noNew: shouldSkipNew(loopRel) });
+    if (skillDirs.includes(SKILL_PLATFORMS.agent)) {
+        const loopRel = ".agent/workflows/loop.md";
+        place(path.join(root, loopRel), stampSkill(loopWorkflowText(cfg.lang || lang)), report, loopRel, { noNew: shouldSkipNew(loopRel) });
+    }
 
     // 4. Version, launchers, .gitignore lines.
     const versionFile = path.join(root, ".evrim", "version");
@@ -289,7 +327,10 @@ export async function run(args) {
     // walks upwards and answered "yes", so the first commit landed in that other, outer repository.
     const fresh = !isOwnRepoRoot(root);
     if (fresh) { fs.mkdirSync(root, { recursive: true }); git(["init", "-q"], root); }
-    const r = init(root, { name: typeof args.name === "string" ? args.name : undefined, lang });
+    // V3/K41: --platform wins; otherwise auto-detect the harness running this command (single copy);
+    // an existing config's skillPlatforms is honoured by init() itself.
+    const platforms = typeof args.platform === "string" && args.platform ? args.platform : detectPlatforms(root);
+    const r = init(root, { name: typeof args.name === "string" ? args.name : undefined, lang, platforms });
     // Console language follows the project's stored language (a fresh --lang en project is en from here on).
     const saved = readJson(path.join(root, CONFIG_REL), {});
     const m = msgFor(saved.lang === "en" ? "en" : lang);

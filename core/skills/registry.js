@@ -21,11 +21,11 @@ const wordRe = (term) => new RegExp(`(?:^|[^a-z0-9])${esc(term)}(?:[^a-z0-9]|$)`
 
 // Tetikleyici sezgileri: her grup bir etiket; TR ve EN yazımları aynı gruba düşer.
 const GROUPS = [
-    { tag: "design", terms: ["tasarim", "dizayn", "arayuz", "gorsel tasarim", "design", "visual design", "ui design", "layout", "landing page", "aesthetic"] },
+    { tag: "design", terms: ["tasarim", "dizayn", "arayuz", "gorsel tasarim", "design", "visual design", "ui design", "layout", "landing page", "aesthetic", "gorunum", "ekran", "screen design", "window design"] },
     { tag: "frontend", terms: ["frontend", "on yuz", "react", "tailwind", "css", "component", "bilesen", "web gelistirme"] },
     { tag: "mobile", terms: ["mobil", "ios", "android", "mobile", "telefon uygulamasi"] },
     { tag: "accessibility", terms: ["erisilebilirlik", "wcag", "ekran okuyucu", "accessibility", "a11y", "screen reader", "kontrast"] },
-    { tag: "dashboard", terms: ["panel", "gosterge paneli", "kpi", "dashboard", "grafik", "chart", "veri gorsellestirme", "data viz"] },
+    { tag: "dashboard", terms: ["panel", "gosterge paneli", "kpi", "dashboard", "grafik", "chart", "veri gorsellestirme", "data viz", "gosterici", "gorunum", "force graph", "node graph", "graph view", "cizim"] },
     { tag: "test", terms: ["test", "sinama", "dogrulama", "qa", "audit", "denetim", "kontrol listesi"] },
     { tag: "review", terms: ["incele", "gozden gecir", "elestir", "review", "critique", "geri bildirim", "feedback"] },
     { tag: "migration", terms: ["migrasyon", "goc", "tasma", "migration", "migrate", "port etme", "yukseltme"] },
@@ -213,7 +213,8 @@ const WORD_MAP = Object.freeze({
     incelemesi: "review", elestiri: "review", sunum: "slides", sunumu: "slides", slayt: "slides",
     marka: "brand", markasi: "brand", kimlik: "identity", mobil: "mobile", tema: "theme", temasi: "theme",
     ikon: "icon", ikonu: "icon", dokuman: "docs", dokumani: "docs", belge: "docs",
-    performans: "performance", guvenlik: "security", ceviri: "i18n", tasarimcilar: "design"
+    performans: "performance", guvenlik: "security", ceviri: "i18n", tasarimcilar: "design",
+    gosterici: "view", gorunum: "view", gorunumu: "view", ekran: "screen", ekrani: "screen", pencere: "window", pencerenin: "window", cizim: "drawing", cizimi: "drawing"
 });
 const canon = (w) => WORD_MAP[w] || w;
 const words = (t) => fold(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w)).map(canon);
@@ -234,6 +235,10 @@ export function matchSkills(task, limit = 3, index = buildIndex()) {
         let hits = 0;
         for (const w of taskWords) if (hits < 4 && wordRe(w).test(desc)) hits++;
         score += hits;
+        // V3: a design-category skill answers a design/dashboard-flavoured task even when its
+        // description never says "grafik" (OTOPSI §6: keyword-only matching missed the design set).
+        const cat = fold(skill.category);
+        if ((cat.includes("tasarim") || cat.includes("design")) && (taskTags.has("design") || taskTags.has("dashboard") || taskTags.has("frontend"))) score += 2;
         if (score > 0) scored.push({ ...skill, score });
     }
     scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));

@@ -14,6 +14,9 @@ fs.mkdirSync(path.join(SANDBOX, "claude-empty", "projects"), { recursive: true }
 // Tests must pass at any wall-clock time: the default peak window (weekday 01-04/06-10 UTC) made lane
 // tests sleep for hours. Peak behaviour itself is covered by the fake-clock chaos scenarios.
 process.env.CV_PEAK_OK ??= "1";
+// Init platform auto-detect must not depend on the harness running the tests (OPENCODE=1 etc.):
+// historic all-platforms behaviour stays the test baseline; the diet is covered by explicit tests.
+process.env.CV_PLATFORM_DETECT = "off";
 
 const tests = [];
 export const test = (name, fn) => tests.push({ name, fn });

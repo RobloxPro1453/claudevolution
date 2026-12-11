@@ -116,6 +116,10 @@ export function renderIntent(c, answers = {}) {
 // Which expectation ids from docs/INTENT.md never reached the plan (docs/ROADMAP.md, task specs, VISION).
 export function coverage(cfg) {
     const intent = readText(path.join(cfg.root, "docs", "INTENT.md"), "");
+    // V3 (OTOPSI §10): every «...» the card seeds is a field the main model must fill from the
+    // conversation. A leftover «...» (even a non-empty hint like «... hangisi») means the deep
+    // analysis was never done, so coverage cannot pass on [E:] ids alone.
+    const placeholders = [...intent.matchAll(/«[^»\n]*»/g)].map((m) => m[0].slice(0, 60));
     const ids = [...new Set([...intent.matchAll(/\[E:([\w-]+)\]/g)].map((m) => m[1]))];
     const plan = [];
     for (const rel of [(cfg.docs && cfg.docs.roadmap) || "docs/ROADMAP.md", (cfg.docs && cfg.docs.vision) || "docs/VISION.md"]) plan.push(readText(path.join(cfg.root, rel), ""));
@@ -123,7 +127,7 @@ export function coverage(cfg) {
     if (exists(tasksDir)) for (const f of fs.readdirSync(tasksDir).filter((x) => x.endsWith(".md") && !x.endsWith(".report.md"))) plan.push(readText(path.join(tasksDir, f), ""));
     const text = plan.join("\n");
     const covered = ids.filter((id) => text.includes(`[E:${id}]`) || text.includes(`E:${id}`));
-    return { ids, covered, missing: ids.filter((id) => !covered.includes(id)), hasIntent: !!intent };
+    return { ids, covered, missing: ids.filter((id) => !covered.includes(id)), hasIntent: !!intent, placeholders };
 }
 
 // Did the build really try every finalForm criterion? (A mock-up can be offered as "done" while half of

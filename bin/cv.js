@@ -10,7 +10,7 @@ import { VERSION } from "../core/lib/config.js";
 import { UsageError } from "../core/cli/_usage.js";
 
 const COMMANDS = {
-    setup: "makineye bir kez: her yeni oturumun claudevolution'ı tanıdığı kullanıcı becerisi (cv init de yapar)",
+    setup: "makineye bir kez: kullanıcı becerisi (cv init de yapar) | done: kurulumu kapat (INTENT «...» alanları doluysa kurulum:tamam)",
     init: "iskeleti kur (var olanı ezmez, yanına .new bırakır; paket proje içindeyse .gitignore'a ekler)",
     adopt: "var olan düzen için eşleme planı üret (--apply ile uygula)",
     doctor: "gözetimsiz çalışma önkoşullarını denetle (hiçbir şeyi değiştirmez)",

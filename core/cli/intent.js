@@ -153,8 +153,12 @@ export async function run(args) {
         }
         const c = coverage(cfg);
         if (!c.hasIntent) { console.log("docs/INTENT.md yok: önce cv intent \"<istek>\" --apply"); return 1; }
-        console.log(c.missing.length ? `KAPSAM EKSİK: ${c.missing.length}/${c.ids.length} madde planda yok → ${c.missing.map((m) => `[E:${m}]`).join(", ")}\nPlan (ROADMAP ya da tarifler) bu maddeleri anmadan onaylanmaz.` : `KAPSAM TAMAM: ${c.ids.length}/${c.ids.length} madde planda.`);
-        return c.missing.length ? 1 : 0;
+        const lines = [];
+        if (c.missing.length) lines.push(`KAPSAM EKSİK: ${c.missing.length}/${c.ids.length} madde planda yok → ${c.missing.map((m) => `[E:${m}]`).join(", ")}\nPlan (ROADMAP ya da tarifler) bu maddeleri anmadan onaylanmaz.`);
+        if (c.placeholders && c.placeholders.length) lines.push(`ŞABLON BOŞ: INTENT.md'de ${c.placeholders.length} doldurulmamış «...» alanı var → ${c.placeholders.join(", ")}\n"Anladığım şu" bölümü konuşmadan doldurulmadan kapsam tamam sayılmaz (OTOPSI §10).`);
+        if (!lines.length) lines.push(`KAPSAM TAMAM: ${c.ids.length}/${c.ids.length} madde planda.`);
+        console.log(lines.join("\n"));
+        return (c.missing.length || (c.placeholders && c.placeholders.length)) ? 1 : 0;
     }
     const request = [sub, ...rest].filter(Boolean).join(" ");
     if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--lock] [--answers-file json] | coverage | kinds");
