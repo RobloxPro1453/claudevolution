@@ -203,3 +203,8 @@ Aday geçici bir çalışma ağacında kendi `cv bench --json`'uyla ölçülür 
 
 - **Tasarım:** Sahibe görünen ürünün arayüzü güncel bir yığınla kurulur (web/Electron/Tauri, egui ya da eşdeğeri güncel bileşen ekosistemi). Tkinter ve benzeri legacy araç takımları ürün arayüzünde yasaktır; "makinede hazır, hızlı exe çıkarıyor" seçim gerekçesi değildir. `cv kip` önerisini stack ile birlikte basar; makine becerisi boş klasörde somut işte bile önce kip koşar (tetik metni genişletildi). İç diagnostic betikler bu kuralın dışındadır; ürün betik değildir.
 - **Neden:** Sahip emri + v3 veresiye benchmark kanıtı (2026-12-11): ajan kip/Stack önerisini hiç koşmadan, araç yoklamasındaki hazır PyInstaller/Tkinter ile en hızlı exe yolunu seçti; ürün daha başlamadan kalite barının altında kaldı. Kalite barı (K40) yalnız "sonuç enterprise görünsün" demekle kalmaz; yığının kendisi de güncel olmak zorunda.
+
+## K44. Verim Kalite Skalası (VKE-100) kalıcıdır ve verim evrimlerinde kullanılır
+
+- **Tasarım:** `docs/VERIM_SKALASI.md` endüstri standardıdır: %0 rezalet, %100 tanrı seviyesi (teorik sınır), 7 bileşen (T, Au, C, S, O, Q, D), ağırlıklı geometrik ortalama + kapılar + belirsizlik aralığı. Sabitler (çapalar/ağırlıklar) donmuştur; standart sürümü değişirse psikometrik eşitleme protokolü uygulanır, geçmiş skorlar yeniden yazılmaz. Her verim evrimi (evolve/benchmark) sonrası VKE ölçülür ve değişim raporlanır; ölçek bir kapı değil, **yön pusulasıdır** — hangi eksen skoru aşağı çekiyorsa sonraki evrim oraya çalışır.
+- **Neden:** Sahip emri (2026-12-13). "1 milyon versiyon sonra bile aynı cetvelle ölç" isteği: mutlak çapalar + logaritmik/hiperbolik doyum + zincirsizlik aksiyomları bunu sağlar. v3.0.3 başlangıç ölçümü: **81.9 [80.7–84.1] Enterprise**.
