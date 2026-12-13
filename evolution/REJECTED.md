@@ -24,3 +24,4 @@
 - 2026-12-11 · v3-duzeltme · main ile çakışıyor; adayı main üzerine yeniden kurun
 - 2026-12-13 · fastsh-entegrasyon · Kat A: 553/555 test
 - 2026-12-13 · fastsh-entegrasyon · Kat A: 553/555 test
+- 2026-12-13 · fastsh-entegrasyon · Kat A: 553/555 test
