@@ -54,3 +54,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-14 · kaynak-secimi (v3.0.5) · Beceri ve hasat secimini kurulum gerektirmeden gorev baslangicina, niyet kartina ve kod yazan ajana bagla. Urun kabul yol haritasini ekle. · test 554 → 557 · kabul
 - 2026-12-14 · teslim-kararlari (v3.0.6) · Kaynak kararlarini goreve bagla, degisen dosya ve okuma makbuzunu denetle. Mevcut teknolojiyi, kapsami ve acik teslim suresini ilk kararda dikkate al. · test 557 → 560 · kabul
 - 2026-12-14 · urun-denemesi (v3.0.7) · Esnek zaman hedefini kesin sinirdan ayir. Yerel bilesen ve lisans adaylarini sec, ilk calisan turu olc ve gorsel inceleme kanitini dogrula. · test 560 → 565 · kabul
+- 2026-12-14 · shikai-readme (v3.0.8) · claudevolution shikai edition icin kurulum, kullanim ve olcum rehberini yenile. Surumu guncel yayin baglantisindan goster. · ölçüler eşit · kabul
