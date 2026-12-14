@@ -20,6 +20,7 @@ import { closestReference, diffShare, isBlank } from "./image.js";
 import { programFor } from "./program.js";
 import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
+import { readSelection } from "../skills/selection-state.js";
 import { SCREENSHOT_CONTRACT, SELF_TEST_CONTRACT, verdict } from "./selftest.js";
 
 export const MAX_CLAIMS = 20;
@@ -85,7 +86,17 @@ const claim = (title, passed, detail = "") => ({ title, passed, detail: passed ?
 const result = (id, passed, note, extra = {}) => ({ id, passed, note, claims: [], artifacts: [], confidence: "observed", ...extra });
 
 // What the checks look at, as one digest: kept rounds are reused only while it is the same.
-export const CHECK_CONTRACT_VERSION = 3; // bump when a gate is added/changed: old kept rounds must not skip it (CodeRabbit #3)
+export const CHECK_CONTRACT_VERSION = 4; // invalidate rounds without viewport evidence
+const referenceDir = cfg => path.resolve(cfg.root, cfg.reference?.dir || "references/shots");
+function captureHash(file) {
+    try { return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"); }
+    catch { return null; }
+}
+function referenceFiles(cfg) {
+    const dir = referenceDir(cfg);
+    try { return fs.readdirSync(dir).filter(f => /\.png$/i.test(f)).sort().map(f => path.join(dir, f)); }
+    catch { return []; }
+}
 export function fingerprint(cfg, program) {
     const h = crypto.createHash("sha1");
     h.update(`check-contract:v${CHECK_CONTRACT_VERSION}\0`);
@@ -100,6 +111,9 @@ export function fingerprint(cfg, program) {
     }
     if (program) { try { const s = fs.statSync(program.program); h.update(`${program.program}:${s.size}:${s.mtimeMs}`); } catch (_) { h.update("no-program"); } }
     h.update(JSON.stringify({ check: cfg.check || {}, build: cfg.build, test: cfg.test }));
+    for (const file of referenceFiles(cfg)) {
+        try { const s = fs.statSync(file); h.update(`${file}:${s.size}:${s.mtimeMs}`); } catch { h.update("missing-reference"); }
+    }
     // Web rounds also look at finalForm (verifyCmd/deliverable), which the line above never hashed; hashing
     // it only for kind:"web" keeps every other kind's fingerprint byte-identical.
     if (cfg.check && cfg.check.kind === "web") h.update("\0web:" + JSON.stringify({ verifyCmd: (cfg.finalForm || {}).verifyCmd ?? null, deliverable: (cfg.finalForm || {}).deliverable ?? null }));
@@ -131,9 +145,7 @@ async function screenshotCheck(cfg, prog, dir, deps) {
     if (isBlank(img)) return result("screenshot", false, "The screenshot is blank (one colour): nothing was drawn. Draw the first frames before saving.", { artifacts: [rel], claims: [claim("The window draws something", false, "blank picture")] });
     const claims = [claim("The window draws something", true)];
     let note = `The program starts and draws (${img.width}x${img.height}).`, passed = true, similarity = null;
-    const refDir = path.resolve(cfg.root, (cfg.reference && cfg.reference.dir) || "references/shots");
-    let refs = [];
-    try { refs = fs.readdirSync(refDir).filter((f) => /\.png$/i.test(f)).map((f) => path.join(refDir, f)); } catch (_) { /* none */ }
+    const refs = referenceFiles(cfg);
     const best = refs.length ? closestReference(img, refs) : null;
     if (best) {
         similarity = best.score;
@@ -144,26 +156,40 @@ async function screenshotCheck(cfg, prog, dir, deps) {
             claims.push(claim(`Looks like the reference (>= ${gate}%)`, ok, `${best.score}% like ${best.name}`));
             if (!ok) passed = false;
         }
+    } else if (typeof cfg.check?.referenceGate === "number") {
+        claims.push(claim("Readable reference image", false, "No readable reference PNG for the configured gate"));
+        passed = false;
     }
     // Two more pictures of the same app, steered by the environment (SCREENSHOT_CONTRACT): a layout that
     // grows every frame looks fine in one picture and fails the second, and the app must draw narrow too.
-    // An app that ignores the variables writes the same picture twice and passes.
     const artifacts = [rel];
     const read = (file) => { try { return decodePng(fs.readFileSync(file)); } catch (_) { return null; } };
     const late = path.join(dir, "screenshot-late.png");
-    await run(prog.program, [...prog.args, "--screenshot", late], { cwd: cfg.root, seconds, env: { ...process.env, CV_SHOT_FRAMES: "360" } });
+    const later = await run(prog.program, [...prog.args, "--screenshot", late], { cwd: cfg.root, seconds, env: { ...process.env, CV_SHOT_FRAMES: "360" } });
     artifacts.push(slash(path.relative(cfg.root, late)));
     const lateImg = read(late);
     const share = lateImg ? diffShare(img, lateImg) : 1, still = !!lateImg && share <= 0.03;
     claims.push(claim("Layout holds still (frame 120 vs 360)", still, lateImg ? `${Math.round(share * 100)}% of pixels moved` : "no readable picture with CV_SHOT_FRAMES=360"));
     if (!still) passed = false;
     const narrow = path.join(dir, "screenshot-narrow.png");
-    await run(prog.program, [...prog.args, "--screenshot", narrow], { cwd: cfg.root, seconds, env: { ...process.env, CV_SHOT_SIZE: "800x560" } });
+    const smaller = await run(prog.program, [...prog.args, "--screenshot", narrow], { cwd: cfg.root, seconds, env: { ...process.env, CV_SHOT_SIZE: "800x560" } });
     artifacts.push(slash(path.relative(cfg.root, narrow)));
     const narrowImg = read(narrow), fits = !!narrowImg && !isBlank(narrowImg);
-    claims.push(claim("Draws in a narrow window", fits, narrowImg ? "blank picture" : "no readable picture with CV_SHOT_SIZE=800x560"));
+    const narrowVerified = fits && narrowImg.width === 800 && narrowImg.height === 560 && img.width > narrowImg.width;
+    claims.push(claim(narrowVerified ? "Draws in a narrow window" : "Second capture draws content", fits, narrowImg ? "blank picture" : "no readable picture with CV_SHOT_SIZE=800x560"));
     if (!fits) passed = false;
-    return result("screenshot", passed, note, { artifacts, claims, similarity });
+    if ([r, later, smaller].some(run => run.code !== 0 || run.timedOut)) {
+        passed = false;
+        claims.push(claim("Screenshot runs exited normally", false, "A capture failed or timed out"));
+    }
+    const visual = {
+        status: !passed ? "failed" : narrowVerified && best ? "ready-for-review" : "incomplete",
+        reference: best ? slash(path.relative(cfg.root, path.join(referenceDir(cfg), best.name))) : null,
+        original: `${img.width}x${img.height}`, narrow: narrowImg ? `${narrowImg.width}x${narrowImg.height}` : null,
+        narrowVerified, movedPercent: Math.round(share * 1000) / 10
+    };
+    const hashes = [shot, late, narrow].map(captureHash);
+    return result("screenshot", passed, note, { artifacts, hashes, claims, similarity, visual });
 }
 
 async function selfTestCheck(cfg, prog, dir, deps) {
@@ -461,24 +487,39 @@ async function webCheck(cfg, prog, dir, deps) {
 }
 
 // Runs one round. self = round 0 (the builder's own look, not counted). deps: injectable runner/build.
-export async function runChecks(cfg, { self = false, deps = {}, now = new Date() } = {}) {
+export async function runChecks(cfg, { task = null, self = false, deps = {}, now = new Date() } = {}) {
+    const start = performance.now();
     const c = cfg.check || {};
     let prog = deps.program !== undefined ? deps.program : programFor(cfg);
-    const fp = fingerprint(cfg, prog);
+    const selection = task && readSelection(cfg.root, task);
+    const taskHash = selection?.taskHash || (task ? crypto.createHash("sha256").update(task).digest("hex") : null);
+    const timingFile = path.join(checksDir(cfg), taskHash ? `timing-${taskHash}.json` : "timing.json");
+    const fp = fingerprint(cfg, prog) + (taskHash ? `:${taskHash}` : "");
     const last = lastRound(cfg);
     const n = self ? 0 : (rounds(cfg).filter((x) => x > 0).pop() || 0) + 1;
     const dir = path.join(checksDir(cfg), `round-${n}`);
-    if (last && last.passed && last.fingerprint === fp && !deps.force) {
-        const kept = { ...last, round: n, at: now.toISOString(), kept: last.keptFrom || last.round, keptFrom: last.keptFrom || last.round };
+    const shots = last?.results?.find(r => r.id === "screenshot");
+    if (last && last.passed && last.fingerprint === fp && !deps.force && (!shots || (shots.artifacts.length === 3 &&
+        shots.artifacts.every((file, i) => shots.hashes?.[i] && captureHash(path.resolve(cfg.root, file)) === shots.hashes[i])))) {
+        const kept = { ...last, round: n, at: now.toISOString(), kept: last.keptFrom || last.round, keptFrom: last.keptFrom || last.round,
+            timing: { ...last.timing, buildMs: null, checkMs: null } };
         writeJson(path.join(dir, "check.json"), kept);
         return { ...kept, note: "Nothing the check looks at has changed since it last passed, so its results stand." };
     }
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     const results = [];
+    const previous = readJson(timingFile, null);
+    const timing = {
+        taskHash, origin: previous?.origin || (selection ? "selection" : "check"),
+        startedAt: previous?.startedAt || selection?.selectedAt || now.toISOString(),
+        firstWorkingAt: previous?.firstWorkingAt || null, firstWorkingMs: previous?.firstWorkingMs ?? null, buildMs: null
+    };
     let buildOk = true;
     if (cfg.build && !deps.skipBuild) {
+        const buildStart = performance.now();
         const b = await (deps.runProgram || runProgram)(cfg.build[0], cfg.build.slice(1), { cwd: cfg.root, seconds: (cfg.buildMinutes || 10) * 60 });
+        timing.buildMs = Math.round(performance.now() - buildStart);
         const tail = b.text.trim().split(/\r?\n/).slice(-6).join(" | ");
         buildOk = b.code === 0;
         results.push(result("build", buildOk, buildOk ? `\`${cfg.build.join(" ")}\` passed.` : `Build failed (exit ${b.code}): ${tail}`));
@@ -515,6 +556,14 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
     let left = MAX_CLAIMS;
     for (const r of results) { if (r.claims.length > left) { r.note += ` (${r.claims.length - left} more claims not listed)`; r.claims = r.claims.slice(0, left); } left -= r.claims.length; }
     const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), setupNeeded: results.filter((r) => r.mode === "setup-needed").map((r) => r.id), results };
+    timing.checkMs = Math.round(performance.now() - start);
+    if (!timing.firstWorkingAt && out.passed && results.some(r => ["screenshot", "runs", "web"].includes(r.id))) {
+        const observed = now.getTime() + timing.checkMs;
+        timing.firstWorkingAt = new Date(observed).toISOString();
+        timing.firstWorkingMs = Math.max(0, observed - Date.parse(timing.startedAt));
+    }
+    out.timing = timing;
+    writeJson(timingFile, timing);
     writeJson(path.join(dir, "check.json"), out);
     return out;
 }
@@ -523,8 +572,20 @@ export async function runChecks(cfg, { self = false, deps = {}, now = new Date()
 export function summary(round) {
     const setup = (round.setupNeeded && round.setupNeeded.length) ? round.setupNeeded : (round.results || []).filter((r) => r.mode === "setup-needed").map((r) => r.id);
     const lines = [`cv check · tur ${round.round}${round.kept ? ` (tur ${round.kept} sonucu geçerli: hiçbir şey değişmedi)` : ""} · ${round.passed ? "GEÇTİ" : "KALDI"}${setup.length ? ` (kurulum gerekli: ${setup.join(", ")} — uygulama hatası değil, işleyici adımı)` : ""}`];
+    if (round.program?.file) lines.push(`  Program yolu → ${round.program.file}`);
+    if (round.timing) {
+        const t = round.timing;
+        if (!round.kept && t.buildMs != null) lines.push(`  Derleme ${t.buildMs} ms`);
+        if (t.firstWorkingAt) lines.push(`  ${t.origin === "selection" ? "Kaynak seçiminden" : "İlk denetimden"} çalışan ilk tura ${t.firstWorkingMs} ms`);
+    }
     for (const r of round.results) {
         lines.push(`  ${r.passed ? "✓" : "✗"} ${r.id}${r.mode === "setup-needed" ? " [SETUP]" : ""}: ${r.note}`);
+        if (r.visual) {
+            const v = r.visual;
+            lines.push(`      Görsel inceleme ${v.status} · ${v.original} → ${v.narrow || "eksik"} · ${v.reference || "referans yok"}`);
+            if (!v.narrowVerified) lines.push("      Dar pencere doğrulanmadı. Geniş pencere ve 800x560 görüntüsü gerekli.");
+            lines.push("      Görüntüleri açıp hiyerarşiyi, yazıyı, renkleri ve taşmayı karşılaştır. Ana etkileşimi uygulamada dene.");
+        } else if (["web", "screenshot"].includes(r.id)) lines.push("      Görsel inceleme için kanıt eksik.");
         for (const c of r.claims) lines.push(`      ${c.passed ? "✓" : "✗"} ${c.title}${c.detail ? ` — ${c.detail}` : ""}`);
         for (const a of r.artifacts) lines.push(`      dosya: ${a}`);
     }

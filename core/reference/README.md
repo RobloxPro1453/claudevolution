@@ -6,6 +6,8 @@ Referans görüntülerinin nasıl yakalandığı (hangi uygulama, hangi menü li
 
 ## Komutlar
 
+`components.js` görev için en çok iki JS bileşeni önerir. Projede tanımlı paketler önce gelir. Sürüm ve lisans, yerel `node_modules` içindeki paketten okunur. `unverified` durumunda lisans ve sürümü kullanmadan önce kontrol et. Adaylar `kip`, `select`, kaynaklı `intent` ve görev tarifinde görünür. `cv ref license` ile bir kaynak klasörünü ayrıca inceleyebilirsin.
+
 ```
 cv ref name "Görüntü/Ayarlar/Düzeyler..."   → goruntu__ayarlar__duzeyler   (dosya adı kuralı)
 cv ref index                                 reference.dir'i tarar → .evrim/state/ref-index.json + özet

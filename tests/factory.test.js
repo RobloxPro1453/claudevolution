@@ -156,6 +156,47 @@ test("kaynak kararı: değişiklik, okuma makbuzu ve eleme gerekçesi ayrı tutu
     ok(!git(["status", "--porcelain"], root).out.includes(".evrim"), "yerel kanıtlar Git dışında");
 });
 
+test("teslim: konuşma dilindeki hedef işi durdurmaz, özellik süreleri teslim hedefi olmaz", async () => {
+    const dir = tmpDir("soft-time");
+    for (const [task, expected] of [["bi saatte yapsan iyi olur", 3600], ["yarım saatte bitirsen güzel olur", 1800], ["60 dakikada bitirsen iyi olur", 3600], ["yaklaşık 20 dakikada hazırla", 1200], ["bir saate yetişse iyi olur", 3600]]) {
+        const a = advise(task, { root: dir });
+        eq([a.targetSeconds, a.deadlineSeconds], [expected, null], task);
+    }
+    for (const cmd of ["select", "kip", "intent"]) {
+        const r = await quiet([cmd, "bi saatte yapsan iyi olur", "--dir", dir]);
+        ok(r.out.includes("Esnek hedef") && !r.out.includes("dolduğunda dur"), cmd);
+    }
+    for (const task of ["her bir saatte yenile", "bir saatlik video", "sayacı 60 dakikada bir çalıştır", "bir saatte kaç kayıt var", "grafik yap"]) {
+        const a = advise(task, { root: dir });
+        eq([a.targetSeconds, a.deadlineSeconds], [null, null], task);
+    }
+    eq(deliveryLimit("1 saati geçme"), 3600);
+    eq(advise("1 saat içinde yapabilir misin?", { root: dir }).targetSeconds, 3600);
+    eq(advise("bir saatte bitse iyi olur", { root: dir }).targetSeconds, 3600);
+    eq(advise("10 dakikada yaparsan sevinirim", { root: dir }).targetSeconds, 600);
+    eq(advise("10 dakikalık yapılacaklar listesi", { root: dir }).deadlineSeconds, null);
+    eq(advise("an hour would be great", { root: dir }).targetSeconds, 3600);
+    eq(deliveryLimit("Son bir saatte yapılan işlemleri göster"), null);
+    eq(deliveryLimit("bir saatte tamamlanan işler"), null);
+});
+
+test("bileşen: kurulu Markdown motorunun sürümü ve lisansı, bilinmeyen adaydan ayrılır", async () => {
+    const dir = tmpDir("components"), task = "Markdown görüntüleyici yap";
+    writeJson(path.join(dir, "package.json"), { dependencies: { marked: "^15.0.0" } });
+    writeJson(path.join(dir, "node_modules/marked/package.json"), { name: "marked", version: "15.0.1", license: "MIT" });
+    for (const cmd of ["kip", "select", "intent"]) {
+        const data = JSON.parse((await quiet([cmd, task, "--dir", dir, "--json", "--sources"])).out);
+        const items = (data.selection || data).components;
+        ok(items?.some(c => c.name === "marked" && c.version === "15.0.1" && c.license === "MIT" && c.mode === "adapt"), cmd);
+    }
+    writeJson(path.join(dir, "node_modules/marked/package.json"), { name: "marked", version: "15.0.1", license: "MIT + Commons Clause" });
+    ok(advise(task, { root: dir }).selection.components[0].mode !== "adapt", "ek koşullu lisans");
+    fs.unlinkSync(path.join(dir, "node_modules/marked/package.json"));
+    const candidate = advise(task, { root: dir }).selection.components.find(c => c.name === "marked");
+    eq([candidate.version, candidate.mode], [null, "unverified"]);
+    eq(advise("metni düzelt", { root: dir }).selection.components, []);
+});
+
 test("teslim: işletme boyutu kapsamı küçültmez, mevcut yığın ve açık süre karara girer", async () => {
     const root = tmpDir("existing"), task = "Küçük bir nalbur için veritabanı ve yedekleme ekle, 10 dakikayı geçme";
     const before = advise(task, { root });

@@ -6,12 +6,13 @@ import { withFileLock } from "../lib/filelock.js";
 import { git, slash, writeJson } from "../lib/util.js";
 import { createReceipt, hashText, markApplied, verifyReceipt } from "./verify-receipt.js";
 import { selectSources } from "./select.js";
+import { componentsFor } from "../reference/components.js";
 
 const taskKey = task => hashText(task.trim().replace(/\r\n/g, "\n"));
 const stateFile = (root, task) => path.join(root, ".evrim/state/selections", taskKey(task) + ".json");
 const installed = root => root && fs.existsSync(path.join(root, CONFIG_REL));
 
-function readSelection(root, task) {
+export function readSelection(root, task) {
     if (!installed(root)) return null;
     try {
         const value = JSON.parse(fs.readFileSync(stateFile(root, task), "utf8"));
@@ -45,6 +46,7 @@ export function projectSelection(root, task, options = {}) {
         try { lang = JSON.parse(fs.readFileSync(path.join(root, CONFIG_REL), "utf8")).lang; } catch { /* default */ }
     }
     const result = selectSources(task, { ...options, lang, saved });
+    result.components = componentsFor(options.dir || root || process.cwd(), task);
     if (result.reused) result.decisions = saved.decisions;
     if (options.persist) saveSelection(root, task, result);
     return result;

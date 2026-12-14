@@ -19,12 +19,15 @@ Yazılan masaüstü programının **gerçekten açıldığını, bir şey çizdi
 
 ## Kapı (ERRATA E4/E7)
 
-- **Kapı sayıdır:** derleme geçti, program başladı, görüntü boş değil, yerleşim 120. ve 360. karede aynı (`diffShare` <= 0.03), dar pencerede (800x560) de çiziyor, self-test adımlarının hepsi geçti; konsol programında `--help`/`--version` çıkış 0 ve çıktı var (her vaka iki kez koşulur, farklı çıktı işaretlenir).
+- **Teknik denetim** derleme, çalıştırma, görüntülerin boş olmaması, yerleşim kararlılığı (`diffShare` <= 0.03) ve tanımlı self-test adımlarını kapsar. Konsol programında `--help` ve `--version` sınanır.
+- **Görsel inceleme** için `visual` alanına bakılır. İlk resim 800 pikselden geniş, ikinci boyut 800×560 ve okunabilir referans mevcutsa `ready-for-review` görünür. Eksik kanıt `incomplete`, görüntü denetimi başarısızsa `failed` olarak belirtilir. Resimleri açıp hiyerarşi, okunabilirlik, ayarlar, gezinme ve taşmayı karşılaştır. Benzerlik puanı ürün kabulü sağlamaz.
 - **Tek dosya:** program `.exe` ise içe aktarma tablosu okunur; Windows'un taşımadığı bir DLL istiyorsa (ör. `libunwind.dll`) tur kalır ve not çözümü söyler: statik C çalışma zamanıyla derle (Rust: `-C target-feature=+crt-static`). DLL'ler `.exe`nin yanındaysa program açılır ama tek dosya değildir; not bunu söyler.
 - Referans görüntüye benzerlik (`references/shots/*.png`, 0–100) yalnız `check.referenceGate` verilmişse kapıdır ("şunu yeniden kur"); yeni fikirde yalnız not. Görüntüler modelin bakması için `artifacts` olarak listelenir; DeepSeek de görebilir, ama karar `check.json`'dadır.
 - En çok 20 iddia (`claims`); kesilen liste kesildiğini söyler.
 
 ## Turlar
+
+`cv check --task "<istek>"` aynı metinle kaydedilmiş seçimin zamanını başlangıç alır. Kayıt yoksa veya `--task` verilmediyse ölçüm ilk denetimde başlar. `timing.origin` kaynağı, `buildMs` bu turdaki derleme süresini, `firstWorkingMs` çalıştırma içeren ilk başarılı teknik tura kadar geçen süreyi gösterir. Önceki sonuç kullanıldıysa yeni derleme süresi boş kalır. `cv check last --json` son raporu tekrar çalıştırmadan döndürür. `program.file` denetlenen programın yoludur.
 
 `.evrim/state/checks/round-<n>/check.json` = `{ version, round, at, fingerprint, program {file, why}, passed, results: [{ id, passed, note, claims: [{title, passed, detail}], artifacts, confidence: "observed", similarity? }] }`. `cv check --self` = tur 0 (çalışırken kendi bakışı, sayılmaz). Her şey geçmiş bir tur, baktığı şeyler (HEAD, çalışma ağacı içeriği, program dosyası, `check` ayarları) değişmedikçe geçerli kalır (`kept`); `--force` yeniden koşar. Başarısız tur hiç saklanmaz.
 

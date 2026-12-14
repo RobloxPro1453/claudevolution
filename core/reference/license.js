@@ -32,7 +32,7 @@ const LICENSE_FILE = /^(?:LICEN[CS]E|COPYING|UNLICENSE)(?:[-_.][\w.-]*)?$/i;
 
 function normalizeSpdx(expr) {
     return String(expr).split(/\s+(?:OR|AND|WITH)\s+|\s*\/\s*|[()]/i).map((s) => s.trim()).filter(Boolean)
-        .map((s) => s.replace(/-only$|-or-later$|\+$/i, "").replace(/^Apache-2$/i, "Apache-2.0").replace(/^GPL-?([23])$/i, "GPL-$1.0").replace(/^MIT\b.*$/i, "MIT"));
+        .map((s) => s.replace(/-only$|-or-later$|\+$/i, "").replace(/^Apache-2$/i, "Apache-2.0").replace(/^GPL-?([23])$/i, "GPL-$1.0").replace(/^MIT(?: License)?$/i, "MIT"));
 }
 
 // { ids, source, mode: "adapt" | "ideas-only" | "clean-room", why }
