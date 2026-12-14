@@ -3,10 +3,11 @@
 // where this package lives. Their descriptions are in every new session's context, so a fresh session
 // in a project where the package was dropped (or where the owner asks for it) knows what to do without a word.
 // `cv init` runs it too. Idempotent; CLAUDE_CONFIG_DIR, CODEX_HOME, OPENCODE_CONFIG_DIR and XDG_CONFIG_HOME are respected.
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { exists, readJson, readText, writeJson, writeText } from "../lib/util.js";
+import { exists, isWindows, readJson, readText, run as execute, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, PKG_ROOT } from "../lib/config.js";
 
 const resolveHome = (env = process.env) => env.USERPROFILE || env.HOME || os.homedir();
@@ -81,7 +82,52 @@ export async function markDone(args = {}) {
     return cfg.root;
 }
 
+// An explicit environment must never fall through to the machine's real home.
+export function findFastsh(env = process.env) {
+    const name = isWindows ? "fastsh.exe" : "fastsh";
+    const home = env.USERPROFILE || env.HOME || (env === process.env && os.homedir());
+    const candidates = [env.FASTSH];
+    if (home) candidates.push(path.join(home, ".claudevrim", "fastsh", name));
+    if (isWindows && env.LOCALAPPDATA) candidates.push(path.join(env.LOCALAPPDATA, "fastsh", name));
+    for (const entry of (env.PATH || env.Path || "").split(path.delimiter)) {
+        const dir = isWindows ? entry.replace(/^"(.*)"$/, "$1") : entry;
+        if (dir && path.isAbsolute(dir)) candidates.push(path.join(dir, name));
+    }
+    for (const file of new Set(candidates)) {
+        if (!file || !path.isAbsolute(file)) continue;
+        try {
+            if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+            fs.accessSync(file, fs.constants.X_OK);
+            return file;
+        } catch { /* try the next installation */ }
+    }
+    return null;
+}
+
+const agents = ["claude-code", "codex", "opencode", "antigravity"];
+export function fastshPlan(args, env = process.env) {
+    const only = args.only ?? agents.join(",");
+    if (typeof only !== "string" || !only.split(",").every(id => agents.includes(id)))
+        throw new Error(`--only için geçerli adlar ${agents.join(", ")}`);
+    if (args.apply !== undefined && args.apply !== true) throw new Error("--apply değer almaz");
+    if (args.apply && args["dry-run"]) throw new Error("--apply ve --dry-run birlikte kullanılamaz");
+    const file = findFastsh(env);
+    const flags = ["install", "--only", only, "--with-rules", "--no-hooks"];
+    if (!args.apply) flags.push("--dry-run");
+    return file ? { file, args: flags } : null;
+}
+
 export async function run(args = {}) {
+    if (args._?.[0] === "fastsh") {
+        const plan = fastshPlan(args);
+        if (!plan) {
+            console.log("fastsh bulunamadı. FASTSH değişkenine çalıştırıcının tam yolunu yazın veya PATH'e ekleyin.");
+            return 1;
+        }
+        const result = execute(plan.file, plan.args, { timeoutMs: 120000 });
+        console.log(result.text.trim() || `fastsh çıkış kodu ${result.code}`);
+        return result.ok ? 0 : 1;
+    }
     if (args && args._ && args._[0] === "done") {
         const root = await markDone(args);
         console.log(`kurulum tamam işaretlendi: ${path.join(root, CONFIG_REL)}`);

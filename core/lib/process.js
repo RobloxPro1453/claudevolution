@@ -45,8 +45,13 @@ function exeWrapperTarget(text) {
 export function whichWin(name, env = process.env) {
     if (/[\\/]/.test(name) || path.extname(name)) return name;
     const exts = String(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-    for (const dir of String(env.PATH || env.Path || "").split(";").filter(Boolean)) {
-        for (const ext of exts) { const f = path.join(dir, name + ext.toLowerCase()); try { if (fs.statSync(f).isFile()) return f; } catch (_) { /* next */ } }
+    for (const entry of String(env.PATH || env.Path || "").split(";")) {
+        const dir = entry.replace(/^"(.*)"$/, "$1");
+        if (!dir) continue;
+        for (const ext of exts) {
+            const f = path.join(dir, name + ext.toLowerCase());
+            try { if (fs.statSync(f, { throwIfNoEntry: false })?.isFile()) return f; } catch (_) { /* inaccessible */ }
+        }
     }
     return name;
 }

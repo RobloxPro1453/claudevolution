@@ -18,6 +18,8 @@ import { advise } from "../core/cli/kip.js";
 import { deliveryLimit } from "../core/intent/delivery.js";
 import { recordDecision } from "../core/skills/selection-state.js";
 import { main as cliMain } from "../bin/cv.js";
+import * as setupTools from "../core/cli/setup.js";
+import { whichWin } from "../core/lib/process.js";
 
 function project(label) {
     const dir = tmpDir(label);
@@ -88,6 +90,48 @@ test("intent: --apply INTENT.md + self-test adımları yazar (var olanı ezmez);
     writeText(path.join(dir, "docs/INTENT.md"), readText(path.join(dir, "docs/INTENT.md")).replace(/«[^»\n]*»/g, "dolduruldu"));
     eq(coverage(loadConfig(dir)).placeholders, []);
     eq((await quiet(["intent", "coverage", "--dir", dir])).code, 0);
+});
+
+test("fastsh: açık yol, kurulu kopya ve PATH sırası yalnız verilen ortamdan gelir", () => {
+    const home = tmpDir("fastsh-home"), bin = tmpDir("fastsh-path");
+    const name = process.platform === "win32" ? "fastsh.exe" : "fastsh";
+    const env = { USERPROFILE: home, HOME: home, PATH: bin };
+    const local = path.join(home, ".claudevrim", "fastsh", name), fromPath = path.join(bin, name);
+    eq(setupTools.findFastsh(env), null);
+    writeText(fromPath, "fixture");
+    fs.chmodSync(fromPath, 0o755);
+    eq(setupTools.findFastsh(env), fromPath);
+    writeText(local, "fixture");
+    fs.chmodSync(local, 0o755);
+    eq(setupTools.findFastsh(env), local);
+    eq(setupTools.findFastsh({ ...env, FASTSH: fromPath }), fromPath);
+    eq(setupTools.findFastsh({ ...env, FASTSH: home }), local);
+    eq(setupTools.findFastsh({ PATH: bin }), fromPath, "yalıtılmış ortam gerçek kullanıcıya dönmez");
+});
+
+test("fastsh: önizleme tek platforma gider, uygulama açıkça seçilir, eksik araç kurulumu başlatmaz", () => {
+    const dir = tmpDir("fastsh-plan"), env = { HOME: dir, USERPROFILE: dir, PATH: "" };
+    const cmd = { _: ["fastsh"], only: "opencode" };
+    eq(setupTools.fastshPlan(cmd, env), null);
+    env.FASTSH = process.execPath;
+    const preview = setupTools.fastshPlan(cmd, env);
+    eq(preview.file, process.execPath);
+    eq(preview.args, ["install", "--only", "opencode", "--with-rules", "--no-hooks", "--dry-run"]);
+    eq(setupTools.fastshPlan({ ...cmd, apply: true }, env).args, preview.args.slice(0, -1));
+    throws(() => setupTools.fastshPlan({ ...cmd, only: "unknown" }, env), /only/);
+    throws(() => setupTools.fastshPlan({ ...cmd, apply: "false" }, env), /apply/);
+});
+
+test("Windows komut araması tırnaklı PATH, uzantı sırası ve kaldırılan dosyayı izler", () => {
+    const dir = tmpDir("tools with spaces");
+    const env = { Path: `"${dir}"`, PATHEXT: ".CMD;.EXE" };
+    const first = path.join(dir, "demo.cmd"), other = path.join(dir, "demo.exe");
+    writeText(first, "test"); writeText(other, "test");
+    eq(whichWin("demo", env), first);
+    fs.unlinkSync(first);
+    eq(whichWin("demo", env), other);
+    fs.unlinkSync(other);
+    eq(whichWin("demo", env), "demo");
 });
 
 test("setup done(V3): INTENT şablonu boşken kurulumu kapatmaz, dolunca kurulum:tamam yazar", async () => {

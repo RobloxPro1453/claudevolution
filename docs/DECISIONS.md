@@ -204,7 +204,13 @@ Aday geçici bir çalışma ağacında kendi `cv bench --json`'uyla ölçülür 
 - **Tasarım:** Sahibe görünen ürünün arayüzü güncel bir yığınla kurulur (web/Electron/Tauri, egui ya da eşdeğeri güncel bileşen ekosistemi). Tkinter ve benzeri legacy araç takımları ürün arayüzünde yasaktır; "makinede hazır, hızlı exe çıkarıyor" seçim gerekçesi değildir. `cv kip` önerisini stack ile birlikte basar; makine becerisi boş klasörde somut işte bile önce kip koşar (tetik metni genişletildi). İç diagnostic betikler bu kuralın dışındadır; ürün betik değildir.
 - **Neden:** Sahip emri + v3 veresiye benchmark kanıtı (2026-12-11): ajan kip/Stack önerisini hiç koşmadan, araç yoklamasındaki hazır PyInstaller/Tkinter ile en hızlı exe yolunu seçti; ürün daha başlamadan kalite barının altında kaldı. Kalite barı (K40) yalnız "sonuç enterprise görünsün" demekle kalmaz; yığının kendisi de güncel olmak zorunda.
 
-## K44. Verim Kalite Skalası (VKE-100) kalıcıdır ve verim evrimlerinde kullanılır
+## K44. Verim Kalite Skalası (VKE-100), 13 Aralık 2026 tarihli karar
+
+15 Aralık güncellemesiyle bu karar tarihsel kayıt olarak kaldı. Test sayısı formülü 1.000 test üstünde 1'i aşar. Güncel ölçümde [eşleştirilmiş süreler](../core/bench/README.md#teslim-süresini-karşılaştırma), bağımsız ürün kabulü ve paket sağlığı ayrı raporlanır.
 
 - **Tasarım:** `docs/VERIM_SKALASI.md` endüstri standardıdır: %0 rezalet, %100 tanrı seviyesi (teorik sınır), 7 bileşen (T, Au, C, S, O, Q, D), ağırlıklı geometrik ortalama + kapılar + belirsizlik aralığı. Sabitler (çapalar/ağırlıklar) donmuştur; standart sürümü değişirse psikometrik eşitleme protokolü uygulanır, geçmiş skorlar yeniden yazılmaz. Her verim evrimi (evolve/benchmark) sonrası VKE ölçülür ve değişim raporlanır; ölçek bir kapı değil, **yön pusulasıdır** — hangi eksen skoru aşağı çekiyorsa sonraki evrim oraya çalışır.
 - **Neden:** Sahip emri (2026-12-13). "1 milyon versiyon sonra bile aynı cetvelle ölç" isteği: mutlak çapalar + logaritmik/hiperbolik doyum + zincirsizlik aksiyomları bunu sağlar. v3.0.3 başlangıç ölçümü: **81.9 [80.7–84.1] Enterprise**.
+
+## K47. Kurulu fastsh ile isteğe bağlı bağlantı
+
+`setup fastsh` önce `FASTSH` yoluna, sonra kullanıcının kurulum dizinlerine ve son olarak `PATH` dizinlerine bakar. `doctor` yalnız dosya varlığını bildirir. Bağlantı ayarlarını fastsh'in kendi kurucusu yönetir. Başlangıçta derleme maliyeti ve üçüncü taraf kodu için genel gizlilik istisnası gerektirmediği için bu yolu seçtik. OpenCode V2 ile fastsh 1.4.3 üzerinde önizleme, iki kez kurulum ve MCP araç çağrısı sınandı.

@@ -8,6 +8,7 @@ import process from "node:process";
 import { exists, git, isWindows, readText, run as sh } from "../lib/util.js";
 import { CONFIG_REL, PKG_ROOT, VERSION, findRoot, loadConfig, validate, autonomyDir } from "../lib/config.js";
 import { planSettings } from "../lib/hooks.js";
+import { findFastsh } from "./setup.js";
 
 // powercfg output is localized; only GUIDs and hex values are stable. In a setting's block the last two
 // hex values are the current AC and DC indexes.
@@ -177,6 +178,10 @@ export function check(root, { runCommands = false } = {}) {
         if (until && new Date(until).getTime() > Date.now()) ok(`Windows Update ${until.slice(0, 10)} tarihine kadar duraklatılmış`);
         else info("Windows Update duraklatılmamış: gece yeniden başlatma döngüyü öldürebilir", "Ayarlar > Windows Update > \"Güncelleştirmeleri duraklat\" (gözetimsiz çalışma süresince).");
     } else info("güç/uyku ayarları bu işletim sisteminde otomatik denetlenmiyor", "Uykunun kapalı ve bilgisayarın prize takılı olduğunu elle denetleyin.");
+
+    const fastsh = findFastsh();
+    if (fastsh) ok(`fastsh dosyası bulundu (${fastsh})`);
+    else info("fastsh bulunamadı (isteğe bağlı)");
 
     // --- cannot be checked from here
     todo.push("Claude uygulaması açık kalmalı ve izin modu \"Otomatik\" olmalı (izin penceresi döngüyü kilitler). İlk 10 dakika başında durun.");
