@@ -6,7 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import { exists, isWindows, readJson, readText, run as sh, writeJson } from "../lib/util.js";
 import { forbiddenRegexes } from "../lib/config.js";
-import { renderSelection, selectSources } from "../skills/select.js";
+import { renderSelection } from "../skills/select.js";
+import { projectSelection } from "../skills/selection-state.js";
 // Filo katmanı delegate'in altında saf çekirdektir (fleet yalnız lib'e bakar, delegate'i import
 // etmez); master-brain'in chooseMaster'ı da band-decision'ın üstüne ince bir sarmalayıcıdır, döngü yok.
 import { HANDOFF_THRESHOLD } from "../fleet/band-decision.js";
@@ -215,7 +216,7 @@ export function brief(cfg, task) {
     const cmd = (c) => (c ? c.join(" ") : "(tanımlı değil)");
     const forbidden = forbiddenRegexes(cfg).map((r) => r.source);
     const text = readText(spec).trim();
-    const guidance = renderSelection(selectSources(text, { lang: cfg.lang }));
+    const guidance = renderSelection(projectSelection(cfg.root, text, { lang: cfg.lang }));
     return [
         cfg.delegate.intro,
         "",

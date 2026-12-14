@@ -13,8 +13,10 @@ import path from "node:path";
 import { exists, readJson } from "../lib/util.js";
 import { CONFIG_REL } from "../lib/config.js";
 import { fold } from "../skills/registry.js";
-import { renderSelection, selectSources } from "../skills/select.js";
+import { renderSelection } from "../skills/select.js";
+import { projectSelection, saveSelection } from "../skills/selection-state.js";
 import { suggest } from "../stack/stack.js";
+import { deliveryGuidance, deliveryLimit } from "../intent/delivery.js";
 import { detectPlatforms } from "./init.js";
 
 export const MODE_OVERHEAD = Object.freeze({
@@ -27,7 +29,7 @@ const HEAVY = ["gozetimsiz", "otonom calis", "kendi kendine", "uyurken", "gece b
 const MULTISESS = ["her gun", "uzun vadeli", "buyuk proje", "cok modullu", "ekip", "ileride genisle", "roadmap", "surum surum", "surekli gelistir", "long-term", "multi-session"];
 const FEATURE = ["veritabani", "senkron", "kullanici girisi", "odeme", "api entegrasyon", "panel", "editor", "cok kullanicili", "yetki", "yedekleme"];
 const RISK = ["silme", "toplu tasima", "veri kaybi", "geri donus", "migrasyon", "migration", "otomatik guncelle"];
-const SMALL = ["tek dosya", "kucuk bir", "hizlica", "hemen olsun", "basit bir", "one-shot", "quick"];
+const SMALL = ["tek dosya", "kucuk bir duzeltme", "kucuk bir degisiklik", "kucuk bir betik", "hizlica", "hemen olsun", "basit bir", "one-shot", "quick"];
 
 const SKIP_DIRS = new Set(["node_modules", "target", ".git", "dist", "build", ".evrim", ".claude", ".codex", ".agent", ".opencode"]);
 export function countSourceFiles(root, cap = 2000) {
@@ -46,7 +48,7 @@ export function countSourceFiles(root, cap = 2000) {
     return n;
 }
 
-export function advise(request, { root = process.cwd(), env = process.env } = {}) {
+export function advise(request, { root = process.cwd(), env = process.env, lang } = {}) {
     const t = fold(request);
     const reasons = [];
     let score = 0;
@@ -77,8 +79,9 @@ export function advise(request, { root = process.cwd(), env = process.env } = {}
         mode, score, reasons,
         // The stack measured with the mode (K43 modern bar): the agent sees the current-stack
         // recommendation at the same decision point, instead of free-choosing a legacy toolkit.
-        stack: suggest(request),
-        selection: selectSources(request, { localRoot: env.CV_SKILLS_DIR || undefined }),
+        stack: suggest(request, root),
+        deadlineSeconds: deliveryLimit(request),
+        selection: projectSelection(root, request, { localRoot: env.CV_SKILLS_DIR || undefined, lang }),
         overhead: MODE_OVERHEAD[mode],
         alternatives: Object.keys(MODE_OVERHEAD).filter((m) => m !== mode).map((m) => ({ mode: m, files: MODE_OVERHEAD[m].files })),
         evidence: "ölçüm: düz koşu 13-14 dk/19-23 dosya, tam iskelet ~30 dk/120 dosya (OTOPSI §1/§11)",
@@ -105,7 +108,7 @@ async function applyMode(root, a, args) {
     const orig = console.log;
     console.log = (...xs) => lines.push(xs.join(" "));
     let code;
-    try { code = await initRun({ _: [], dir: root, ...(platform ? { platform } : {}), "no-doctor": true, "no-setup": true }); }
+    try { code = await initRun({ _: [], dir: root, lang: args.lang, ...(platform ? { platform } : {}), "no-doctor": true, "no-setup": true }); }
     finally { console.log = orig; }
     return { applied: true, platform: platform || (saved || []).join(",") || null, initLines: lines, code };
 }
@@ -114,9 +117,10 @@ export async function run(args = {}) {
     const request = (args._ || []).join(" ").trim();
     if (!request) throw new Error('kullanım: cv kip "<istek>" [--dir K] [--apply] [--json] [--platform P]');
     const root = path.resolve(typeof args.dir === "string" ? args.dir : process.cwd());
-    const a = advise(request, { root });
+    const a = advise(request, { root, lang: args.lang });
     // --apply runs BEFORE the JSON return (CodeRabbit #3): --json --apply must install, not just report.
     const applied = args.apply ? await applyMode(root, a, args) : null;
+    if (applied?.applied && !applied.code) saveSelection(root, request, a.selection);
     if (args.json) {
         const { initLines, ...rest } = applied || {};
         console.log(JSON.stringify({ command: "kip", request, ...a, ...(applied ? { applied: rest } : {}) }));
@@ -124,6 +128,7 @@ export async function run(args = {}) {
     }
     console.log(`KIP: ${a.mode} (puan ${a.score}) — ${a.overhead.note}`);
     if (a.stack) console.log(`STACK: ${a.stack.stack} — ${a.stack.why}`);
+    if (a.deadlineSeconds) console.log(deliveryGuidance(a.deadlineSeconds));
     const guidance = renderSelection(a.selection, { paths: true });
     if (guidance) console.log(guidance);
     for (const r of a.reasons) console.log(`  ${r}`);

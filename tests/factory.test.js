@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { eq, ok, test, tmpDir } from "./harness.js";
+import { eq, ok, test, throws, tmpDir } from "./harness.js";
 import { git, readJson, readText, run, tail, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig } from "../core/lib/config.js";
 import { detectPlatforms, init, skillDirsFor } from "../core/cli/init.js";
@@ -15,6 +15,8 @@ import { contrastRatio, layersCheck, runChecks } from "../core/check/check.js";
 import { install, missing, plan } from "../core/cli/prereq.js";
 import { migrate, planUpdate } from "../core/cli/migrate.js";
 import { advise } from "../core/cli/kip.js";
+import { deliveryLimit } from "../core/intent/delivery.js";
+import { recordDecision } from "../core/skills/selection-state.js";
 import { main as cliMain } from "../bin/cv.js";
 
 function project(label) {
@@ -131,6 +133,48 @@ test("kaynaklar: kurulum gerektirmeyen istek ve kayıtlı niyet aynı tekniği t
     const r = await quiet(["intent", task, "--apply", "--dir", dir]);
     eq(r.code, 0, r.out);
     ok(readText(path.join(dir, "docs/INTENT.md")).includes("R17-002"), "öneri kayıtlı niyette");
+    ok(advise(task, { root: dir }).selection.reused, "kip, intent seçimini devralır");
+    ok(JSON.parse((await quiet(["select", task, "--dir", dir, "--json"])).out).reused, "select aynı seçimi devralır");
+});
+
+test("kaynak kararı: değişiklik, okuma makbuzu ve eleme gerekçesi ayrı tutulur", async () => {
+    const root = project("decision"), task = "SQLite migrasyon planı";
+    const select = async (...args) => JSON.parse((await quiet(["select", task, "--dir", root, "--json", ...args])).out);
+    await select();
+    const current = await select(), ref = "dogrulanabilir-plan-tr";
+    eq(current.decisions, []);
+    const evidence = "Taşıma sonrası örnek kaydın bakiyesi eşit kaldı";
+    throws(() => recordDecision(root, task, current, { used: ref, file: "AGENTS.md", evidence }), /değişiklik/);
+    throws(() => recordDecision(root, task, current, { reject: "R15-002" }), /reason/);
+    throws(() => recordDecision(root, task, current, { reject: "R17-002", reason: "ilgisiz" }), /seçilmedi/);
+    writeText(path.join(root, "check.js"), "assert.equal(before.balance, after.balance);\n");
+    const applied = await select("--used", ref, "--file", "check.js", "--evidence", evidence);
+    const d = applied.decisions[0];
+    eq([d.status, d.file, d.note, d.receipt.sha256], ["applied", "check.js", evidence, current.skills.find(s => s.name === ref).sha256]);
+    await select("--reject", "R15-002", "--reason", "Salt okunur prova");
+    eq((await select()).decisions.map(x => x.status), ["applied", "rejected"]);
+    ok(!git(["status", "--porcelain"], root).out.includes(".evrim"), "yerel kanıtlar Git dışında");
+});
+
+test("teslim: işletme boyutu kapsamı küçültmez, mevcut yığın ve açık süre karara girer", async () => {
+    const root = tmpDir("existing"), task = "Küçük bir nalbur için veritabanı ve yedekleme ekle, 10 dakikayı geçme";
+    const before = advise(task, { root });
+    eq(before.mode, "hafif");
+    eq(before.score, advise(task.replace("Küçük bir ", ""), { root }).score);
+    eq(before.deadlineSeconds, 600);
+    for (const t of ["10 dk süren var", "10 dakikada bitir", "en fazla 10 dakika", "finish within 10 minutes"]) eq(deliveryLimit(t), 600, t);
+    for (const t of ["10 dakikalık video", "her 10 dakikada bir yenile", "10 dakika önce", "10 dakika zamanlayıcı"]) eq(deliveryLimit(t), null, t);
+    writeJson(path.join(root, "package.json"), { dependencies: { react: "18" }, devDependencies: { electron: "30" } });
+    eq(advise(task, { root }).stack.stack, "electron");
+    eq(suggest("Tauri ile yap", root).stack, "rust-tauri");
+    eq(suggest("Electron projesini Tauri ile yenile", root).stack, "rust-tauri");
+    eq(suggest("Tauri kullanma", root).stack, "electron");
+    init(root, { name: "existing" });
+    const result = await quiet(["intent", task, "--dir", root, "--apply", "--json"]);
+    eq(JSON.parse(result.out).stack.stack, "electron");
+    const selected = JSON.parse((await quiet(["select", task, "--dir", root, "--json"])).out);
+    eq([selected.stack.stack, selected.deadlineSeconds, selected.reused], ["electron", 600, true]);
+    ok(readText(path.join(root, "docs/INTENT.md")).includes("600 saniye"), "teslim sınırı saklanır");
 });
 
 test("stack: öneri sahibin sözüne uyar; iskelet yer tutucuları doldurur, var olan dosyaya dokunmaz", () => {

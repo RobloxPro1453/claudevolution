@@ -13,7 +13,7 @@ Claude becerileri; `cv init` bunları projenin `.claude/skills/` klasörüne **s
 | `desktop-design` | sahibi masaüstü program istediğinde | görünüş ve his: tek ölçek (yazı, boşluk, köşe, renk), iki tema, kontrast, bileşen kuralları |
 | `rust-desktop` | Rust masaüstü projesinde | kurulumu olmayan çift-tık tek `.exe`: kurma, derleme, denetleme, teslim (egui varsayılan) |
 
-Ayrıca `library/` altında 7 hazır (kütüphane) becerisi durur; `cv init` bunları da her projeye sürüm damgalı kopya olarak koyar (dil becerisi aynı adla varsa o kazanır).
+Ayrıca `library/` altında hazır kütüphane becerileri bulunur. `cv init` bunları seçilen platformlara kopyalar. `cv select`, varsa `CV_SKILLS_DIR` veya paket kökündeki `yetenekler/` dizinini de tarar. Bu isteğe bağlı yerel koleksiyon Git ve proje kopyalarının dışında kalır. Her becerinin kendi lisansı geçerlidir.
 
 Diller: `tr/` tam; `en/` aynı becerilerin İngilizcesi. Dil `.evrim/config.json` > `lang`.
 

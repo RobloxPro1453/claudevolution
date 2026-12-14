@@ -4,6 +4,7 @@ import path from "node:path";
 import { test, eq, ok, tmpDir } from "./harness.js";
 import { DEFAULT_SKILLS_DIR, buildIndex, clearSkillCache, detectTriggers, matchSkills, parseFrontmatter, scanSkills } from "../core/skills/registry.js";
 import { selectSources } from "../core/skills/select.js";
+import { projectSelection } from "../core/skills/selection-state.js";
 import { ANTI_PATTERNS, WEIGHTS, lintSkill, lintSkills } from "../core/skills/lint.js";
 import { createReceipt, markApplied, readSkill, verifyReceipt } from "../core/skills/verify-receipt.js";
 
@@ -251,4 +252,30 @@ test("kaynak seçimi: yeni kayıt ve yerel beceri kod değişmeden bulunur, hata
     const r = selectSources("Satellite orbit map", { packageRoot: root, localRoot });
     eq(r.sources[0].id, item.id);
     ok(r.skills[0].instruction.includes("trajectory") && r.warnings.length === 1, "gerçek içerik ve tek satır uyarısı");
+});
+
+test("kaynak izi: yalnız aynı iş ve güncel içerik kullanılır, bozuk kayıttan toparlanır", () => {
+    const root = tmpDir("selection"), task = "Satellite orbit map", localRoot = path.join(root, "local");
+    const file = path.join(localRoot, "orbit-map/SKILL.md"), notes = path.join(root, "refs/notlar/HASAT.jsonl");
+    const options = { packageRoot: root, localRoot, persist: true };
+    write(file, "---\nname: orbit-map\ndescription: Satellite orbit map\n---\n- Verify the trajectory using the orbit table.\n");
+    const item = { id: "R99-987", dedup_key: "satellite-orbit", source: { repo: "orbit-tools", file: "orbit.js" }, what: "Satellite orbit interpolation", license: "MIT" };
+    write(notes, JSON.stringify(item));
+    projectSelection(root, task, options);
+    ok(!fs.existsSync(path.join(root, ".evrim")), "düz görev dosya bırakmaz");
+    write(path.join(root, ".evrim/config.json"), "{}");
+    const first = projectSelection(root, task, options);
+    const dir = path.join(root, ".evrim/state/selections"), state = path.join(dir, fs.readdirSync(dir)[0]);
+    ok(!fs.readFileSync(state, "utf8").includes(task), "istek metni yazılmaz");
+    ok(projectSelection(root, task + "\n", options).reused, "satır sonu aynı işi değiştirmez");
+    const other = projectSelection(root, "merhaba", options);
+    ok(!other.reused && !other.sources.length && !other.skills.length, "ilgisiz görev boş kalır");
+    fs.appendFileSync(file, "\nchanged\n");
+    const changed = projectSelection(root, task, options);
+    ok(!changed.reused && changed.skills[0].sha256 !== first.skills[0].sha256 && changed.warnings.length, "gövde değişti");
+    write(notes, JSON.stringify({ ...item, license: "Apache-2.0" }));
+    const fresh = projectSelection(root, task, options);
+    ok(!fresh.reused && fresh.sources[0].license === "Apache-2.0", "hasat değişti");
+    write(state, "{broken");
+    ok(!projectSelection(root, task, options).reused && projectSelection(root, task, options).reused, "bozuk kayıt yenilendi");
 });

@@ -5,6 +5,7 @@
 ## First thing in a session
 
 - For coding tasks, use the references from `cv kip` or `cv intent`. If none were requested for this task, run `cv select "<request>"`. Apply the relevant skill and research. Briefly report the change and evidence or the reason for discarding a suggestion.
+- For a saved selection, record the consequential decision before committing with `cv select "<request>" --used <ref> --file <path> --evidence "<observation>"` or `--reject <ref> --reason "<reason>"`. Count an explicit deadline from the first request, run the main flow first and stop when time runs out.
 
 - If `.evrim/config.json` > `kurulum` is `"bekliyor"`, apply the `cv-init` skill; read the request first (§0b): **a concrete job is done at once** (a working first slice, no mock-up); for a vague idea or a greeting: quiet scan, lead-architect conversation, the `finalForm` contract, and at the end the real way to start on your own platform (**Antigravity**: `"başla"`, `/goal` or `/schedule` — there is no `/loop`; **Claude Code**: `/loop başla`; **Codex**: `"başla"`).
 - Once set up: answer a greeting with the `durum` skill (short status and the right way to start unattended work on this platform). `"başla"`, `"otonom başla"`, `/goal` / `/schedule` / `.agent/workflows/loop.md` in Antigravity, or `/loop başla` in Claude Code = one cycle of the `otonom` skill; when `finalForm` is complete, `KARAR: BITTI` stops the loop.

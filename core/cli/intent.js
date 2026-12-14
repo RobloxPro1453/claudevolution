@@ -15,11 +15,13 @@ import process from "node:process";
 import { exists, readJson, readText, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, findRoot } from "../lib/config.js";
 import { project } from "./_project.js";
-import { renderSelection, selectSources } from "../skills/select.js";
+import { renderSelection } from "../skills/select.js";
+import { projectSelection, saveSelection } from "../skills/selection-state.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
 import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../intent/adaptive-interview.js";
 import { lastRound } from "../check/check.js";
 import { suggest } from "../stack/stack.js";
+import { deliveryGuidance, deliveryLimit } from "../intent/delivery.js";
 
 // --answers-file <json>: nested {answers, asked} / {state:{...}} or a flat answer map.
 function loadAnswersFile(p) {
@@ -165,11 +167,15 @@ export async function run(args) {
     if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--lock] [--answers-file json] | coverage | kinds");
     if (args.lock && !args.adaptive) throw new Error("--lock yalnız --adaptive ile kullanılır: cv intent \"<istek>\" --adaptive --lock [--answers-file json]");
     const c = card(request, { kind: typeof args.kind === "string" ? args.kind : null });
-    const selection = (!args.json || args.apply || args.sources) && selectSources(request, { lang: args.lang });
+    const projectRoot = resolveProjectRoot(args);
+    const selection = (!args.json || args.apply || args.sources) && projectSelection(projectRoot, request, { lang: args.lang });
     if (args.sources) c.selection = selection;
     const guidance = selection && renderSelection(selection);
     const sourceBlock = guidance ? `\n\n## Kaynak önerileri\n\n${guidance}\n` : "";
-    const s = suggest(request);
+    const s = suggest(request, projectRoot || (typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd()));
+    const seconds = deliveryLimit(request);
+    if (seconds) c.deadlineSeconds = seconds;
+    const delivery = deliveryGuidance(seconds);
     const answersFile = args["answers-file"] ?? args.answersFile;
     let answers = {};
     let fileAsked = [];
@@ -208,11 +214,13 @@ export async function run(args) {
     // --apply writes (extracted so --json --apply writes first, then prints JSON with `applied`;
     // previously the json branch returned before apply and silently skipped the write).
     function applyIntent() {
-        const root = findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
+        const root = projectRoot;
         if (!root) throw new Error("burada claudevolution kurulu değil: önce cv init");
         const file = path.join(root, "docs", "INTENT.md");
         const target = exists(file) ? file + ".new" : file;
-        writeText(target, (args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers)) + sourceBlock);
+        const decisions = `\n\n## Teslim kararı\n\n${s.stack} — ${s.why}\n${delivery}\n`;
+        writeText(target, (args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers)) + decisions + sourceBlock);
+        if (selection) saveSelection(root, request, selection);
         const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
         let healthWritten = false;
         if (own) {
@@ -277,6 +285,7 @@ export async function run(args) {
         console.log(JSON.stringify(outJson));
         return 0;
     }
+    if (delivery) console.log(delivery);
     if (guidance) console.log(guidance);
     if (args.adaptive) {
         console.log(renderWithImplicit(c, answers, implicit));

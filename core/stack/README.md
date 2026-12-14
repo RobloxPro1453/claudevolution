@@ -1,6 +1,6 @@
 # core/stack — masaüstü yığını ve çalışan iskelet (`cv stack`)
 
-Sahibin kararı #3 ("1-C"): varsayılan **saf Rust + egui/eframe** (gerçek tek `.exe`, hızlı açılış, çok panel de olur); uygulamanın içinde gerçek web içeriği gerekiyorsa **Rust + Tauri** (Windows'un WebView2'si). Sahibin kendi sözü ("tauri ile") her zaman varsayılandan üstündür.
+Önce açık teknoloji tercihi, sonra mevcut proje dosyaları dikkate alınır. `cv stack suggest "<iş>" --dir <dizin>` Electron, Tauri, egui, yaygın web çatıları, Python, Go ve Rust izlerini arar. Önerilen mevcut teknoloji için paketli iskelet gerekmiyor. Yeni masaüstü işinde iki hazır başlangıç egui ve Tauri'dir. İlk derleme süresi yerinde ölçülür.
 
 | Dosya | Tek işi |
 |---|---|
