@@ -12,8 +12,8 @@ export async function run(args) {
 
 ${SELF_TEST_CONTRACT}`); return 0; }
     const cfg = project(args);
-    if (sub === "last") { const r = lastRound(cfg); console.log(r ? summary(r) : "Henüz denetim turu yok: cv check"); return r && r.passed ? 0 : 1; }
-    const r = await runChecks(cfg, { self: !!args.self, deps: { force: !!args.force } });
+    if (sub === "last") { const r = lastRound(cfg); console.log(args.json ? JSON.stringify(r) : r ? summary(r) : "Henüz denetim turu yok: cv check"); return r && r.passed ? 0 : 1; }
+    const r = await runChecks(cfg, { task: typeof args.task === "string" ? args.task : null, self: !!args.self, deps: { force: !!args.force } });
     console.log(args.json ? JSON.stringify(r) : summary(r));
     return r.passed ? 0 : 1;
 }

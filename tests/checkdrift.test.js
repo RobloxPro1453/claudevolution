@@ -2,10 +2,12 @@
 // grew every frame passed the old one-picture check) and the app must draw in a narrow window. A scripted
 // stand-in runner writes the PNG files: no build, no real program, no window.
 import fs from "node:fs";
+import path from "node:path";
 import { eq, ok, test, tmpDir } from "./harness.js";
 import { encodePng } from "../core/check/png.js";
 import { diffShare } from "../core/check/image.js";
 import { runChecks } from "../core/check/check.js";
+import { projectSelection } from "../core/skills/selection-state.js";
 
 const W = 40, H = 30;
 
@@ -50,13 +52,15 @@ test("check: diffShare (aynı resim 0, yarısı değişmiş 0.5, farklı boyut 1
     eq(diffShare(a, near), 0, "24 fark gürültü");
 });
 
-test("check: env'i yok sayan uygulama iki resimde aynı — kayma ve dar pencere iddiaları geçer", async () => {
+test("check: ölçüyü yok sayan uygulama çizim testini geçse de dar pencere kanıtı eksik kalır", async () => {
     const cfg = { root: tmpDir("drift-same"), check: {} };
     const { runProgram, calls } = fakeApp();
     const round = await runChecks(cfg, { deps: deps(runProgram) });
     const r = shot(round);
     eq([round.passed, r.passed], [true, true], "tur geçer");
-    eq(r.claims.map((c) => c.title), ["The window draws something", "Layout holds still (frame 120 vs 360)", "Draws in a narrow window"]);
+    eq(r.visual?.status, "incomplete");
+    eq(r.visual?.narrowVerified, false);
+    ok(!r.claims.some(c => c.title === "Draws in a narrow window" && c.passed));
     eq(calls.length, 3, "bir resim + iki ek resim");
     ok(calls.some((c) => c.frames === "360" && c.hasPath), "CV_SHOT_FRAMES=360, ortam korunur");
     ok(calls.some((c) => c.size === "800x560"), "CV_SHOT_SIZE=800x560");
@@ -72,5 +76,59 @@ test("check: geç gelen resim yarısı farklı — kayma iddiası ve tur kalır"
     eq([round.passed, r.passed], [false, false], "tur kalır");
     const drift = r.claims.find((c) => c.title === "Layout holds still (frame 120 vs 360)");
     ok(drift && !drift.passed && /50%/.test(drift.detail), JSON.stringify(drift));
-    ok(r.claims.find((c) => c.title === "Draws in a narrow window").passed, "dar pencere yine geçer");
+    eq(r.visual?.status, "failed");
+});
+
+test("check: farklı genişlik ve referans görsel incelemeye hazır, otomatik kabul yok", async () => {
+    const cfg = { root: tmpDir("visual"), check: {} };
+    const refs = path.join(cfg.root, "references/shots");
+    fs.mkdirSync(refs, { recursive: true });
+    const wide = { width: 1000, height: 600, rgba: Uint8Array.from({ length: 1000 * 600 * 4 }, (_, i) => i % 251) };
+    const reference = encodePng(wide);
+    fs.writeFileSync(path.join(refs, "main.png"), reference);
+    const narrow = encodePng({ width: 800, height: 560, rgba: wide.rgba.slice(0, 800 * 560 * 4) });
+    const run = async (_, args, options) => {
+        fs.writeFileSync(args.at(-1), options.env?.CV_SHOT_SIZE ? narrow : reference);
+        return { code: 0, text: "" };
+    };
+    const r = shot(await runChecks(cfg, { deps: deps(run) }));
+    eq(r.visual?.status, "ready-for-review");
+    eq([r.visual.reference, r.visual.narrowVerified, r.similarity], ["references/shots/main.png", true, 100]);
+    fs.writeFileSync(path.join(cfg.root, r.artifacts[2]), reference);
+    const changed = await runChecks(cfg, { deps: { ...deps(run), force: false } });
+    eq(changed.kept, undefined, "değişmiş ekran görüntüsü yeniden alınmalı");
+    fs.unlinkSync(path.join(refs, "main.png"));
+    cfg.check.referenceGate = 80;
+    const missing = await runChecks(cfg, { deps: deps(run) });
+    ok(!missing.passed, "açık referans şartı görsel olmadan geçemez");
+});
+
+test("check: başarısız derleme ilk çalıştırma sayılmaz, sonraki tur ilk başarıyı korur", async () => {
+    const cfg = { root: tmpDir("timing"), check: {}, build: ["build"] };
+    const { runProgram } = fakeApp();
+    const run = (at, code) => runChecks(cfg, { now: new Date(at), deps: { ...deps(runProgram), skipBuild: false, runProgram: async (p, a, o) => p === "build" ? { code, text: "" } : runProgram(p, a, o) } });
+    const first = await run(100000, 1);
+    eq(first.timing?.firstWorkingAt, null);
+    const working = await run(110000, 0);
+    ok(working.timing?.buildMs >= 0 && working.timing.firstWorkingMs >= 10000, "başlangıçtan ilk çalışmaya kadar geçen süre");
+    const again = await run(130000, 0);
+    eq(again.timing.firstWorkingAt, working.timing.firstWorkingAt);
+});
+
+test("check: kayıtlı görevde başlangıç seçim zamanıdır, farklı iş eski başarıyı devralmaz", async () => {
+    const cfg = { root: tmpDir("task-time"), check: {} }, task = "Markdown okuyucu";
+    fs.mkdirSync(path.join(cfg.root, ".evrim"));
+    fs.writeFileSync(path.join(cfg.root, ".evrim/config.json"), "{}");
+    projectSelection(cfg.root, task, { persist: true });
+    const { runProgram } = fakeApp();
+    const opts = { now: new Date(Date.now() + 60000), deps: { ...deps(runProgram), force: false } };
+    const r = await runChecks(cfg, { ...opts, task });
+    ok(r.timing.firstWorkingMs >= 60000, "seçim ile kontrol arası süre dahil");
+    const kept = await runChecks(cfg, { ...opts, task });
+    eq(kept.kept, 1);
+    eq(kept.timing.buildMs, null);
+    projectSelection(cfg.root, "başka iş", { persist: true });
+    const other = await runChecks(cfg, { ...opts, task: "başka iş" });
+    eq(other.kept, undefined);
+    ok(other.timing.taskHash !== r.timing.taskHash, "işler ayrı");
 });

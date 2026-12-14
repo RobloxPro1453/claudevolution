@@ -794,7 +794,7 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
         testOk = !!(t.lastTestOk && t.lastWrite < t.lastTestOk);
     }
     const header = `# ${task} report (${new Date().toISOString().slice(0, 16)} UTC, ${p.model})\n\nStatus: ${finish.status}\nTests (${testsBy || "runner"}): ${tests}\nCost: $${r.cost.toFixed(3)}, ${r.steps} steps, stop: ${r.stopReason}\n\n`;
-    const offered = [...selection.skills.map(s => s.name), ...selection.sources.map(r => r.id)];
+    const offered = [...selection.skills.map(s => s.name), ...selection.sources.map(r => r.id), ...selection.components.map(c => c.name)];
     const note = offered.length ? `References provided: ${offered.join(", ")}\n` : "";
     writeText(reportFile, header + note + finish.report + "\n" + (exists(reportFile) ? "\n\n---\n\n" + readText(reportFile) : ""));
     await safeStage(ctx);

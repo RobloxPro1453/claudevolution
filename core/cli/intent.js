@@ -21,7 +21,7 @@ import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from 
 import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../intent/adaptive-interview.js";
 import { lastRound } from "../check/check.js";
 import { suggest } from "../stack/stack.js";
-import { deliveryGuidance, deliveryLimit } from "../intent/delivery.js";
+import { deliveryGuidance, deliveryTime } from "../intent/delivery.js";
 
 // --answers-file <json>: nested {answers, asked} / {state:{...}} or a flat answer map.
 function loadAnswersFile(p) {
@@ -168,14 +168,16 @@ export async function run(args) {
     if (args.lock && !args.adaptive) throw new Error("--lock yalnız --adaptive ile kullanılır: cv intent \"<istek>\" --adaptive --lock [--answers-file json]");
     const c = card(request, { kind: typeof args.kind === "string" ? args.kind : null });
     const projectRoot = resolveProjectRoot(args);
-    const selection = (!args.json || args.apply || args.sources) && projectSelection(projectRoot, request, { lang: args.lang });
+    const dir = projectRoot || (typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
+    const selection = (!args.json || args.apply || args.sources) && projectSelection(projectRoot, request, { dir, lang: args.lang });
     if (args.sources) c.selection = selection;
     const guidance = selection && renderSelection(selection);
     const sourceBlock = guidance ? `\n\n## Kaynak önerileri\n\n${guidance}\n` : "";
-    const s = suggest(request, projectRoot || (typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd()));
-    const seconds = deliveryLimit(request);
-    if (seconds) c.deadlineSeconds = seconds;
-    const delivery = deliveryGuidance(seconds);
+    const s = suggest(request, dir);
+    const time = deliveryTime(request);
+    if (time.deadlineSeconds) c.deadlineSeconds = time.deadlineSeconds;
+    if (time.targetSeconds) c.targetSeconds = time.targetSeconds;
+    const delivery = deliveryGuidance(time);
     const answersFile = args["answers-file"] ?? args.answersFile;
     let answers = {};
     let fileAsked = [];

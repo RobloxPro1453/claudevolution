@@ -13,6 +13,8 @@ Sahibin şartı (2026-11-20): teknik olmayan sahip fikrini kısa söyler; söyle
 
 ## Komutlar
 
+`kip`, `select` ve `intent` istekten zaman tercihini çıkarır. `targetSeconds` yaklaşık hedeftir, aşıldığında çalışma devam eder. `deadlineSeconds` kesin sınırdır. Süre belirtilmediyse ikisi de boştur. `intent` JSON'unda yalnız tespit edilen alan eklenir. Bu alanlar ajana yön verir, çalışan bir süreci sonlandırmaz.
+
 ```
 cv intent "<istek>" [--kind tür] [--apply] [--json]   kart (+ yığın önerisi); --apply: docs/INTENT.md + check.selfTest.steps + finalForm.criteria (boşsa)
 cv intent coverage                                     [E:...] maddeleri planda mı

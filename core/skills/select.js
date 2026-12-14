@@ -166,6 +166,11 @@ export function selectSources(task, options = {}) {
 export function renderSelection(selection, { paths = false } = {}) {
     const { skills, sources, warnings } = selection;
     const lines = warnings.slice(0, 2);
+    for (const c of selection.components || []) {
+        const label = c.version ? `${c.name}@${c.version}` : c.name;
+        const mode = { adapt: "uyarlama adayı", "ideas-only": "yalnız fikir", "clean-room": "yalnız davranış", unverified: "sürüm ve lisansı kontrol et" }[c.mode];
+        lines.push(`- ${c.purpose} (JS) · ${label} · ${c.license || "lisans doğrulanmadı"} · ${mode}`);
+    }
     if (selection.reused) lines.push("Önceki seçimin kaynakları yeniden doğrulandı.");
     for (const d of selection.decisions || []) {
         if (skills.some(s => s.name === d.ref) || sources.some(s => s.id === d.ref)) lines.push(`${d.ref} — ${d.status === "applied" ? "önceki uygulama beyanı" : "önceki seçimde elendi"}`);

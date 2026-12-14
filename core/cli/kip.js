@@ -16,7 +16,7 @@ import { fold } from "../skills/registry.js";
 import { renderSelection } from "../skills/select.js";
 import { projectSelection, saveSelection } from "../skills/selection-state.js";
 import { suggest } from "../stack/stack.js";
-import { deliveryGuidance, deliveryLimit } from "../intent/delivery.js";
+import { deliveryGuidance, deliveryTime } from "../intent/delivery.js";
 import { detectPlatforms } from "./init.js";
 
 export const MODE_OVERHEAD = Object.freeze({
@@ -80,7 +80,7 @@ export function advise(request, { root = process.cwd(), env = process.env, lang 
         // The stack measured with the mode (K43 modern bar): the agent sees the current-stack
         // recommendation at the same decision point, instead of free-choosing a legacy toolkit.
         stack: suggest(request, root),
-        deadlineSeconds: deliveryLimit(request),
+        ...deliveryTime(request),
         selection: projectSelection(root, request, { localRoot: env.CV_SKILLS_DIR || undefined, lang }),
         overhead: MODE_OVERHEAD[mode],
         alternatives: Object.keys(MODE_OVERHEAD).filter((m) => m !== mode).map((m) => ({ mode: m, files: MODE_OVERHEAD[m].files })),
@@ -128,7 +128,7 @@ export async function run(args = {}) {
     }
     console.log(`KIP: ${a.mode} (puan ${a.score}) — ${a.overhead.note}`);
     if (a.stack) console.log(`STACK: ${a.stack.stack} — ${a.stack.why}`);
-    if (a.deadlineSeconds) console.log(deliveryGuidance(a.deadlineSeconds));
+    if (a.deadlineSeconds || a.targetSeconds) console.log(deliveryGuidance(a));
     const guidance = renderSelection(a.selection, { paths: true });
     if (guidance) console.log(guidance);
     for (const r of a.reasons) console.log(`  ${r}`);
