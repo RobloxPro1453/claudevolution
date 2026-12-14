@@ -2,10 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { PKG_ROOT } from "../lib/config.js";
+import { PKG_ROOT, VERSION } from "../lib/config.js";
 import { slash } from "../lib/util.js";
 import { buildIndex, fold, matchSkills, parseFrontmatter } from "./registry.js";
-import { readSkill } from "./verify-receipt.js";
+import { hashText, readSkill } from "./verify-receipt.js";
 
 // Connect product intent to capabilities. Each adaptation is scoped to what the source actually covers.
 const routes = [
@@ -48,17 +48,19 @@ function harvest(root) {
     const file = path.join(root, "refs/notlar/HASAT.jsonl");
     const warnings = [], records = [];
     try {
-        const { mtimeMs, size } = fs.statSync(file);
-        const key = `${mtimeMs}:${size}`;
+        const { mtimeMs, size, ctimeMs } = fs.statSync(file);
+        const key = `${mtimeMs}:${size}:${ctimeMs}`;
         if (cache.get(file)?.key === key) return cache.get(file);
-        for (const [i, line] of fs.readFileSync(file, "utf8").split(/\r?\n/).entries()) {
+        const raw = fs.readFileSync(file, "utf8");
+        for (const [i, line] of raw.split(/\r?\n/).entries()) {
             if (!line.trim()) continue;
             let r;
             try { r = JSON.parse(line); } catch { /* report the row and keep other sources */ }
             if (!r?.id || !r.source?.repo || !r.what) { warnings.push(`HASAT.jsonl satır ${i + 1} okunamadı`); continue; }
             records.push({ r, terms: words([r.source.repo, r.dedup_key, r.what, r.adapt?.target].join(" ")) });
         }
-        cache.set(file, { records, warnings, key });
+        cache.set(file, { records, warnings, key, digest: hashText(raw) });
+        return cache.get(file);
     } catch { warnings.push("HASAT.jsonl okunamadı"); }
     return { records, warnings };
 }
@@ -87,18 +89,42 @@ function excerpt(text, query) {
     return short(candidates.sort((a, b) => b.hits - a.hits)[0]?.line || lines.find(l => /^[^#<]/.test(l) && l.length > 35), 190);
 }
 
-export function selectSources(task, { packageRoot = PKG_ROOT, localRoot = process.env.CV_SKILLS_DIR || path.join(packageRoot, "yetenekler"), limit = 3, sourceLimit = 2, lang = "tr" } = {}) {
+export function selectSources(task, options = {}) {
+    const { packageRoot = PKG_ROOT, localRoot = process.env.CV_SKILLS_DIR || path.join(packageRoot, "yetenekler"), limit = 3, sourceLimit = 2, lang = "tr", saved } = options;
     const text = fold(task).replace(/\s+/g, " "), query = words(text);
     const matched = routes.filter(([re]) => re.test(text));
     const catalog = harvest(packageRoot), records = catalog.records, warnings = [...catalog.warnings];
     const index = { skills: [] }, byName = new Map();
     const roots = [path.join(packageRoot, "skills", lang === "en" ? "en" : "tr"), path.join(packageRoot, "skills/library"), localRoot];
     for (const root of roots.filter(Boolean)) {
-        for (const s of buildIndex(root).skills) {
+        for (const s of buildIndex(root, { refresh: !!saved }).skills) {
             if (!byName.has(s.name) && s.description) byName.set(s.name, s);
         }
     }
     index.skills = [...byName.values()];
+    const counts = { skills: byName.size, harvestedRecords: records.length };
+    const signature = hashText(JSON.stringify([VERSION, lang, limit, sourceLimit, catalog.digest, index.skills]));
+    const byId = new Map(records.map(({ r }) => [r.id, r]));
+    const actions = new Map();
+    for (const [, , id, action] of matched) if (!actions.has(id)) actions.set(id, action);
+    function loadSkill(name) {
+        const { text: body, path: file, sha256 } = readSkill(name, { index });
+        return { name, path: slash(path.relative(packageRoot, file)), sha256, instruction: excerpt(body, query) || byName.get(name).description };
+    }
+    function loadSource(id) {
+        const r = byId.get(id), note = `refs/notlar/${r.source.repo}.md`;
+        return { id, repo: r.source.repo, file: r.source.file, lines: r.source.lines, license: r.license || "?", what: short(r.what, 320), action: actions.get(id) || short(r.what, 180), note: fs.existsSync(path.join(packageRoot, note)) ? note : "refs/notlar/HASAT.jsonl" };
+    }
+    // Only reuse ranking. Reconstruct instructions and paths from the live catalog, never project state.
+    if (saved?.signature === signature && saved.skills.length <= limit && saved.sources.length <= sourceLimit) {
+        try {
+            const skills = saved.skills.map(s => loadSkill(s.name));
+            if (skills.every((s, i) => s.sha256 === saved.skills[i].sha256)) {
+                return { skills, sources: saved.sources.map(s => loadSource(s.id)), warnings, counts, signature, reused: true };
+            }
+        } catch { /* removed entry, rerank below */ }
+    }
+    if (saved) warnings.push("Kaynak seçimi eskidi, güncel katalogla yenilendi.");
     const preferred = matched.flatMap(([, names]) => names);
     const isUI = matched.some(([, , id]) => /^R(11|17|61)-/.test(id));
     if (isUI) preferred.splice(2, 0, "design-qa", "ui-design-review-tr");
@@ -111,20 +137,15 @@ export function selectSources(task, { packageRoot = PKG_ROOT, localRoot = proces
     for (const name of new Set([...named.map(s => s.name), ...rank(preferred.filter(n => byName.has(n)), lexical)])) {
         if (skills.length >= limit) break;
         try {
-            const { text: body, path: file, sha256 } = readSkill(name, { index });
-            const instruction = excerpt(body, query) || byName.get(name).description;
-            skills.push({ name, path: slash(path.relative(packageRoot, file)), sha256, instruction });
+            skills.push(loadSkill(name));
         } catch { warnings.push(`Beceri okunamadı: ${name}`); }
     }
-    const explicit = [], lexicalSources = [], byId = new Map();
+    const explicit = [], lexicalSources = [];
     for (const { r, terms } of records) {
-        byId.set(r.id, r);
         if (tokens.has(fold(r.id)) || tokens.has(fold(r.dedup_key || r.id)) || tokens.has(fold(r.source.repo))) explicit.push(r.id);
         const hits = [...query].filter(w => terms.has(w));
         if (hits.length >= 2 || (query.size === 1 && hits.length && words(r.dedup_key).has(hits[0]))) lexicalSources.push({ id: r.id, hits });
     }
-    const actions = new Map();
-    for (const [, , id, action] of matched) if (!actions.has(id)) actions.set(id, action);
     const ordered = lexicalSources.sort((a,b) => b.hits.length - a.hits.length).map(x => x.id);
     const ids = new Set([...explicit, ...rank([...actions.keys()], ordered.filter(id => {
         if (!actions.size || actions.has(id)) return true;
@@ -137,15 +158,18 @@ export function selectSources(task, { packageRoot = PKG_ROOT, localRoot = proces
         const r = byId.get(id);
         if (!r || seen.has(r.dedup_key || id)) continue;
         seen.add(r.dedup_key || id);
-        const note = `refs/notlar/${r.source.repo}.md`;
-        sources.push({ id, repo: r.source.repo, file: r.source.file, lines: r.source.lines, license: r.license || "?", what: short(r.what, 320), action: actions.get(id) || short(r.what, 180), note: fs.existsSync(path.join(packageRoot, note)) ? note : "refs/notlar/HASAT.jsonl" });
+        sources.push(loadSource(id));
     }
-    return { skills, sources, warnings, counts: { skills: byName.size, harvestedRecords: records.length } };
+    return { skills, sources, warnings, counts, signature, reused: false };
 }
 
 export function renderSelection(selection, { paths = false } = {}) {
     const { skills, sources, warnings } = selection;
     const lines = warnings.slice(0, 2);
+    if (selection.reused) lines.push("Önceki seçimin kaynakları yeniden doğrulandı.");
+    for (const d of selection.decisions || []) {
+        if (skills.some(s => s.name === d.ref) || sources.some(s => s.id === d.ref)) lines.push(`${d.ref} — ${d.status === "applied" ? "önceki uygulama beyanı" : "önceki seçimde elendi"}`);
+    }
     if (skills.length || sources.length) {
         lines.push("İlgili yöntemi uygula. Teslimde kaynak → değişiklik ve kanıtı veya eleme nedenini kısaca belirt.");
         for (const s of skills) lines.push(`- ${s.name}${paths ? ` (${s.path})` : ""} — ${s.instruction}`);

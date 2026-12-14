@@ -11,7 +11,8 @@ import { appendText, exists, expand, extractJson, gitEnv, num, readJson, readTex
 import * as configLib from "../lib/config.js";
 import { isSensitiveFile } from "../evolve/privacy.js";
 import { slotCount, withSlot } from "./slots.js";
-import { renderSelection, selectSources } from "../skills/select.js";
+import { renderSelection } from "../skills/select.js";
+import { projectSelection } from "../skills/selection-state.js";
 import { applyEdit } from "./edit-diff.js";
 import { compact, headTail, headTailLines } from "./context.js";
 import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
@@ -751,7 +752,7 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     ctx.task = task;
 
     let user = `Task ${task}. The spec:\n\n<spec path="${cfg.tasks.dir}/${task}.md">\n${spec}\n</spec>`;
-    const selection = selectSources(spec, { lang: cfg.lang });
+    const selection = projectSelection(cfg.root, spec, { lang: cfg.lang, persist: true });
     const guidance = renderSelection(selection);
     if (guidance) user += `\n\nReference material for this spec (advisory only, respect project rules):\n${guidance}`;
     const scoutFile = path.join(stateDir(cfg), task + ".scout.md");

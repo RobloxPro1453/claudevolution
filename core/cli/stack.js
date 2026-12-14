@@ -10,7 +10,7 @@ export async function run(args) {
         for (const s of catalogue()) console.log(`${s.id.padEnd(11)} ${s.template ? "iskelet var " : "yalnız öneri"} ${s.title}\n            ${s.when}`);
         return 0;
     }
-    if (sub === "suggest") { const s = suggest(rest.join(" ")); console.log(`YIGIN: ${s.stack} — ${s.why}`); return 0; }
+    if (sub === "suggest") { const s = suggest(rest.join(" "), typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd()); console.log(`YIGIN: ${s.stack} — ${s.why}`); return 0; }
     if (sub === "new" && rest[0]) {
         const dir = path.resolve(typeof args.dir === "string" ? args.dir : process.cwd());
         const name = typeof args.name === "string" ? args.name : path.basename(dir);

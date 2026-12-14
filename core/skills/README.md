@@ -21,7 +21,17 @@ Bozuk frontmatter **sessizce atılmaz**: eksik `name`/`description`, eşleşmeye
 
 ## Göreve göre kaynak seçimi
 
-`cv kip "<iş>"` kurulumsuz çalışmada da kaynak seçer. `cv select "<iş>" --json` aynı seçiciyi tek başına çalıştırır. `cv intent` metni ve `--apply` ile yazılan niyet kartı önerileri içerir. Önceki JSON sözleşmesini korumak için `cv intent "<iş>" --json --sources` kullanılır. Tarife aktarılan kısa bölüm, kodu yazan modelin ilk mesajına da girer.
+`cv kip "<iş>"` kurulumsuz çalışmada da kaynak seçer. `cv select "<iş>" --json` aynı seçiciyi tek başına çalıştırır. `cv intent` metni ve `--apply` ile yazılan niyet kartı önerileri içerir. JSON'da kaynaklar için `cv intent "<iş>" --json --sources` kullanılır. Tarife aktarılan kısa bölüm, kodu yazan modelin ilk mesajına da girer.
+
+`kip --apply`, `intent --apply`, görev ajanı ve kurulu projedeki varsayılan `select`, seçimi Git dışında `.evrim/state/selections/` altına atomik yazar. Anahtar, görev metninin dış boşlukları ve satır sonları düzeltildikten sonraki SHA-256 özetidir. Uzun tarif kendi seçimini alır. `reused` önceki sıralamanın kullanıldığını gösterir. Beceri metni ve araştırma kaydı güncel katalogdan alınır. Değişiklikte eski kararlar `.previous` kopyasına ayrılır. `--limit` ile özel sorgu mevcut kaydı değiştirmez.
+
+```sh
+cv select "SQLite migrasyon planı"
+cv select "SQLite migrasyon planı" --used dogrulanabilir-plan-tr --file tests/migration.js --evidence "Taşıma sonrası örnek kayıt sayısı korundu"
+cv select "SQLite migrasyon planı" --reject R15-002 --reason "Salt okunur prova"
+```
+
+`--used` seçilmiş bir beceri adı veya hasat kimliği alır. Commit öncesi Git değişikliği ve dosya özeti denetlenir. Beceri için ayrıca okuma makbuzu doğrulanır. `decisions` içindeki gözlem bir beyandır. Ürün kabulü için davranış ayrıca sınanır. `--reject` gerekçe ister. Son karar aynı kaynak için öncekinin yerini alır.
 
 `select.js` paketli çekirdeği, `skills/library` ve varsa `CV_SKILLS_DIR` veya `yetenekler/` dizinini tarar. Aynı ad için paket önceliklidir. `refs/notlar/HASAT.jsonl` kayıtlarının her biri kaynak kimliği ile aranabilir. R35-002'deki sıra birleştirme fikri, çevrimdışı metin ve görev türü listelerine uygulanır. Varsayılan başlangıç bütçesi üç beceri ve iki yöntemdir. `cv select` ayrıca üçüncü kaydı gösterebilir. Kayıt bir yöntem önerisidir. Lisans ve uyumluluk kullanılacak sürümde ayrıca kontrol edilir.
 

@@ -11,6 +11,8 @@ Paket: `{{pkg}}`; sistemin tamamı `{{pkg}}/README.md`. Claude Code, Codex ve An
 
 Yeni klasörde aşağıdaki `kip` çıktısı kaynakları da içerir. Kurulu projede aynı görev için `kip` veya `intent` çıktısı yoksa `"{{pkg}}/bin/cv.cmd" select "<istek>"` çalıştır (Windows dışında `bin/cv`). Tek seçim yeter. `duz` da dahil tüm yollarda paket köküne göre verilen en ilgili beceri bölümünü ve araştırma notunu incele. Yöntemi ilk çalışan dilime uygula. Hazır bileşen veya proje uyuyorsa lisansına göre uyarla. Hasat kaydı tek başına hazır bileşen değildir. Teslimde hangi kaynak hangi değişikliğe yol açtı, nerede sınandı veya neden elendi kısaca belirt. Eşleşme yoksa doğrudan devam et.
 
+Kurulu projede işin sonucunu etkileyen öneriyi commit öncesi aynı görevle kaydet. `cv select "<istek>" --used <kaynak> --file <dosya> --evidence "<gözlem>"` veya `--reject <kaynak> --reason "<neden>"` kullan. Süre verildiyse ilk mesajdan hesapla, önce ana akışı çalıştır ve süre dolunca dur. Teslimde gözlediğin sonucu söyle.
+
 ## Başlangıç
 
 1. **`.evrim/config.json` var ve `"kurulum": "bekliyor"`:** ilk mesajda (merhaba bile) proje becerilerinden `cv-init` becerisini uygula (`.claude/skills/cv-init/SKILL.md`, `.codex/skills/cv-init/SKILL.md` veya `.agent/skills/cv-init/SKILL.md`). Önce isteği oku: somut iş ("X yap") hemen yapılır, çalışan ilk dilim teslim edilir; belirsiz fikir ya da selam keşif görüşmesini açar.

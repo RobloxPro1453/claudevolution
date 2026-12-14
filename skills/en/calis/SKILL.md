@@ -5,7 +5,7 @@ description: When the owner says "work" or "continue" while present ("başla" an
 
 One round = **one package**: 8-30 short specs, parallel lanes. You make the decisions; do not ask the owner questions mid-round. Goal: `docs.vision` > finish line; visible progress every round.
 
-For new tasks, reuse the selection if present or run `cv select "<task>"`. Read the relevant skill section and research note. Include useful techniques in the spec. Report the change and evidence or the reason for discarding a suggestion.
+For new tasks, reuse the selection if present or run `cv select "<task>"`. Read the relevant skill section and research note. Include useful techniques in the spec. For a saved selection, record the consequential decision before committing with `cv select "<task>" --used <ref> --file <path> --evidence "<observation>"` or `--reject <ref> --reason "<reason>"`. Report the observation and independent check separately.
 
 `cv` = `.evrim\cv.cmd` (Windows) or `.evrim/cv`. Paths, commands, lane count and budget live in `.evrim/config.json` (`docs.*`, `tasks.*`, `delegate.*`, `build`, `test`, `baseBranch`).
 

@@ -11,14 +11,39 @@ export const STACKS_FILE = path.join(PKG_ROOT, "templates", "stacks.json");
 export const STACKS_DIR = path.join(PKG_ROOT, "templates", "stacks");
 export const catalogue = () => readJson(STACKS_FILE, { stacks: [] }).stacks;
 
-// The stack for a request, with the reason in plain words. Words that need a browser engine (web pages
-// inside the app, HTML/CSS editing, embedded web content) pick Tauri; everything else egui. The owner's
-// explicit word always wins ("tauri ile", "egui ile"): a default is never an order (craft-anything pitfall).
-export function suggest(request) {
+function existingStack(root) {
+    if (!root) return null;
+    let pkg;
+    try { pkg = JSON.parse(readText(path.join(root, "package.json"))); } catch { /* optional */ }
+    const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+    const cargo = readText(path.join(root, "Cargo.toml"), "");
+    if (exists(path.join(root, "src-tauri/tauri.conf.json")) || /^\s*tauri\s*=/m.test(cargo)) return ["rust-tauri", "Tauri"];
+    if (deps.electron) return ["electron", "package.json / Electron"];
+    if (deps["@tauri-apps/api"]) return ["rust-tauri", "package.json / Tauri"];
+    if (/^\s*(?:eframe|egui)\s*=/m.test(cargo)) return ["rust-egui", "Cargo.toml / egui"];
+    for (const name of ["next", "nuxt", "@angular/core", "svelte", "vue", "react", "vite"]) {
+        if (deps[name]) return [name, `package.json / ${name}`];
+    }
+    if (exists(path.join(root, "pyproject.toml"))) return ["python", "pyproject.toml"];
+    if (exists(path.join(root, "go.mod"))) return ["go", "go.mod"];
+    if (cargo) return ["rust", "Cargo.toml"];
+    if (pkg?.main || pkg?.scripts?.start || pkg?.scripts?.dev) return ["node", "package.json"];
+    return null;
+}
+
+// Recommendations for existing projects need not have a bundled scaffold.
+export function suggest(request, root) {
     const t = String(request || "").toLocaleLowerCase("tr");
     const list = catalogue();
-    const named = list.find((s) => new RegExp(`\\b${s.id.split("-").pop()}\\b`).test(t));
-    if (named) return { stack: named.id, why: `sahibi "${named.id.split("-").pop()}" dedi (söz varsayılandan üstündür)` };
+    const existing = existingStack(root);
+    const mentions = [...t.matchAll(/\b(?:tauri|egui|electron|react|vue|svelte)\b(?!\s+(?:istemiyorum|olmasın|kullanma|gibi|yerine))/g)];
+    const explicit = mentions.find(m => /(?:use|using|to|with)\s+$/.test(t.slice(0, m.index)) || /^(?:\s+(?:ile|kullan|olsun)|['’]?[ey]+a?\s+geç)/.test(t.slice(m.index + m[0].length)));
+    const named = (explicit || (!existing && mentions[0]))?.[0];
+    if (named) {
+        const stack = list.find(s => s.id.endsWith(`-${named}`))?.id || named;
+        return { stack, why: `İstekte ${named} belirtildi.` };
+    }
+    if (existing) return { stack: existing[0], existing: true, why: `${existing[1]} mevcut. Önce projenin kendi bileşenlerini ve derleme komutlarını kullan.` };
     const tauri = list.find((s) => s.id === "rust-tauri");
     const hit = tauri && (tauri.signals || []).find((w) => t.includes(w));
     if (hit) return { stack: "rust-tauri", why: `"${hit}" zengin web içeriği ya da görsel ağırlıklı arayüz istiyor: Rust + Tauri (Windows'un WebView2'si; yoksa tek onayla kurulur). Öneri başlangıçtır; Electron gibi tam-web yığınları da serbesttir (K40: kalıp yok, kalite var; K42: hazır bileşen/projeyi araştır, lisansı uygunsa al/fork'la)` };
