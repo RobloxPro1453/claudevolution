@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { exists, isWindows, readJson, readText, walkFiles, writeJson, writeText } from "../lib/util.js";
 import { CONFIG_REL, PKG_ROOT } from "../lib/config.js";
+import { targetFor } from "../intent/target.js";
 
 export const STACKS_FILE = path.join(PKG_ROOT, "templates", "stacks.json");
 export const STACKS_DIR = path.join(PKG_ROOT, "templates", "stacks");
@@ -13,6 +14,7 @@ export const catalogue = () => readJson(STACKS_FILE, { stacks: [] }).stacks;
 
 function existingStack(root) {
     if (!root) return null;
+    if (exists(path.join(root, "CMakeLists.txt"))) return ["cmake", "CMakeLists.txt"];
     let pkg;
     try { pkg = JSON.parse(readText(path.join(root, "package.json"))); } catch { /* optional */ }
     const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
@@ -32,18 +34,20 @@ function existingStack(root) {
 }
 
 // Recommendations for existing projects need not have a bundled scaffold.
-export function suggest(request, root) {
+export function suggest(request, root, target = targetFor(request, root)) {
     const t = String(request || "").toLocaleLowerCase("tr");
     const list = catalogue();
     const existing = existingStack(root);
-    const mentions = [...t.matchAll(/\b(?:tauri|egui|electron|react|vue|svelte)\b(?!\s+(?:istemiyorum|olmasın|kullanma|gibi|yerine))/g)];
+    const mentions = [...t.matchAll(/\b(?:tauri|egui|electron|react|vue|svelte|python|rust|golang|node\.js|typescript|kotlin|swift|zig|java|vitasdk|cmake)\b(?!\s+(?:istemiyorum|olmasın|kullanma|gibi|yerine))/g)];
     const explicit = mentions.find(m => /(?:use|using|to|with)\s+$/.test(t.slice(0, m.index)) || /^(?:\s+(?:ile|kullan|olsun)|['’]?[ey]+a?\s+geç)/.test(t.slice(m.index + m[0].length)));
     const named = (explicit || (!existing && mentions[0]))?.[0];
     if (named) {
         const stack = list.find(s => s.id.endsWith(`-${named}`))?.id || named;
         return { stack, why: `İstekte ${named} belirtildi.` };
     }
+    if (target.platform === "PS Vita") return { stack: "vitasdk", why: "PS Vita için projenin port araçlarını ve VitaSDK uyumunu incele. Paketi ve cihazdaki çalışmayı ayrı doğrula." };
     if (existing) return { stack: existing[0], existing: true, why: `${existing[1]} mevcut. Önce projenin kendi bileşenlerini ve derleme komutlarını kullan.` };
+    if (target.check !== "window") return { stack: "open", why: "Hedefin araç zinciri, mevcut kaynaklar ve örnek çıktıyla uyumlu teknolojiyi seç." };
     const tauri = list.find((s) => s.id === "rust-tauri");
     const hit = tauri && (tauri.signals || []).find((w) => t.includes(w));
     if (hit) return { stack: "rust-tauri", why: `"${hit}" zengin web içeriği ya da görsel ağırlıklı arayüz istiyor: Rust + Tauri (Windows'un WebView2'si; yoksa tek onayla kurulur). Öneri başlangıçtır; Electron gibi tam-web yığınları da serbesttir (K40: kalıp yok, kalite var; K42: hazır bileşen/projeyi araştır, lisansı uygunsa al/fork'la)` };

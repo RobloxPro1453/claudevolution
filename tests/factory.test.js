@@ -63,7 +63,7 @@ test("intent: kısa istekten tür, söylenmeyen beklentiler, yalnız gerekli sor
     const md = renderIntent(c, { panes: 1 });
     ok(md.includes("[E:no-data-loss]") && md.includes("Anladığım şu") && md.includes("Obsidian gibi çok panel ve sekme") && md.includes("(istekte söylendi, sorulmadı)"), md.slice(0, 400));
     eq(card("küçük bir dönüştürücü", { kind: "media" }).kind, "media", "sahibin seçtiği tür");
-    eq(card("tamamen bilinmeyen bir şey").kind, "tool", "eşleşme yoksa araç");
+    eq(card("tamamen bilinmeyen bir şey").kind, "custom", "eşleşme yoksa proje belirler");
 });
 
 test("intent: --apply INTENT.md + self-test adımları yazar (var olanı ezmez); kapsam [E:] maddelerini planda arar", async () => {

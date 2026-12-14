@@ -16,6 +16,7 @@ import { fold } from "../skills/registry.js";
 import { renderSelection } from "../skills/select.js";
 import { projectSelection, saveSelection } from "../skills/selection-state.js";
 import { suggest } from "../stack/stack.js";
+import { targetFor } from "../intent/target.js";
 import { deliveryGuidance, deliveryTime } from "../intent/delivery.js";
 import { detectPlatforms } from "./init.js";
 
@@ -75,16 +76,17 @@ export function advise(request, { root = process.cwd(), env = process.env, lang 
         else if (n > 50) { score += 1; reasons.push(`mevcut proje orta büyüklükte: ${n} dosya +1`); }
     }
     const mode = score >= 5 ? "tam" : score >= 2 ? "hafif" : "duz";
+    const target = targetFor(request, root);
     return {
         mode, score, reasons,
         // The stack measured with the mode (K43 modern bar): the agent sees the current-stack
         // recommendation at the same decision point, instead of free-choosing a legacy toolkit.
-        stack: suggest(request, root),
+        target, stack: suggest(request, root, target),
         ...deliveryTime(request),
-        selection: projectSelection(root, request, { localRoot: env.CV_SKILLS_DIR || undefined, lang }),
+        selection: projectSelection(root, request, { target, localRoot: env.CV_SKILLS_DIR || undefined, lang }),
         overhead: MODE_OVERHEAD[mode],
         alternatives: Object.keys(MODE_OVERHEAD).filter((m) => m !== mode).map((m) => ({ mode: m, files: MODE_OVERHEAD[m].files })),
-        evidence: "ölçüm: düz koşu 13-14 dk/19-23 dosya, tam iskelet ~30 dk/120 dosya (OTOPSI §1/§11)",
+        evidence: target.check === "window" ? "Tek grafik uygulamasındaki geçmiş deneme (OTOPSI §1/§11). Bu iş için süre tahmini yok." : null,
     };
 }
 
@@ -132,7 +134,7 @@ export async function run(args = {}) {
     const guidance = renderSelection(a.selection, { paths: true });
     if (guidance) console.log(guidance);
     for (const r of a.reasons) console.log(`  ${r}`);
-    console.log(`  ${a.evidence}`);
+    if (a.evidence) console.log(`  ${a.evidence}`);
     if (!args.apply) {
         if (a.mode !== "duz") console.log(`  kurmak için: cv kip "${request}" --apply   (ya da cv init --platform ...)`);
         else console.log("  kurulum önerilmez: düz oturumda yap; gerekirse sonra tek komutla hafif kurarsın.");

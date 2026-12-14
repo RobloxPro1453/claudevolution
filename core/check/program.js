@@ -7,7 +7,8 @@
 // crates/engine/src/outputs.rs (MIT OR Apache-2.0).
 import fs from "node:fs";
 import path from "node:path";
-import { exists, isWindows, readJson, readText } from "../lib/util.js";
+import { exists, isWindows, readJson, readText, walkFiles } from "../lib/util.js";
+import crypto from "node:crypto";
 
 export const WINDOW_CRATES = ["eframe", "egui", "winit", "macroquad", "bevy", "iced", "slint", "ggez", "fltk", "gtk", "gtk4", "tauri", "sdl2", "minifb", "pixels", "glium", "raylib", "notan", "fyrox", "nannou", "druid", "xilem", "dioxus", "floem", "piston_window", "tetra", "comfy", "miniquad", "softbuffer"];
 
@@ -112,11 +113,56 @@ export function builtProgram(app) {
     return null;
 }
 
-// { program, args, why } for a configured project, or null with a reason.
+export function projectMode(cfg) {
+    const c = cfg.check || {}, file = cfg.finalForm?.deliverable || "";
+    if (c.kind && c.kind !== "auto") return ["project", "target"].includes(c.kind) ? c.kind : null;
+    if (c.program) return null;
+    if (c.targetCmd || /\.(vpk|apk|aab|ipa|uf2|hex|nro|3dsx)$/i.test(file)) return "target";
+    if (/\.(wasm|zip|tar|gz|whl|jar|a|lib|dll|so|dylib|bin|elf|dat|json|html|pdf)$/i.test(file)) return "project";
+    return null;
+}
+
+const ignored = new Set([".git", ".evrim", "node_modules", ".venv", "__pycache__", "target", "build", "dist", "out", ".cache", "coverage"]);
+
+function hashFile(hash, file, name, buf) {
+    const fd = fs.openSync(file, "r");
+    try {
+        hash.update(JSON.stringify([name, fs.fstatSync(fd).size]));
+        let n;
+        while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
+    } finally { fs.closeSync(fd); }
+}
+
+// Bind a passing round to source and output contents. Keep generated state out of the digest.
+export function projectEvidence(cfg) {
+    const mode = projectMode(cfg), file = cfg.finalForm?.deliverable;
+    const h = crypto.createHash("sha256").update(JSON.stringify([mode, cfg.build, cfg.test, cfg.check, cfg.finalForm]));
+    const buf = Buffer.alloc(65536);
+    const p = file && path.resolve(cfg.root, file);
+    try {
+        if (p) {
+            const st = fs.statSync(p);
+            if (st.isFile() && st.size > 0) hashFile(h, p, file, buf);
+            else if (mode === "project" && st.isDirectory()) {
+                const files = walkFiles(p, { onlyFiles: true, skipLinks: true, skip: (_, e) => [".git", ".evrim"].includes(e.name) });
+                if (!files.length) return null;
+                for (const rel of files.sort()) hashFile(h, path.join(p, rel), rel, buf);
+            } else return null;
+        } else if (mode === "target") return null;
+        const skip = (rel, entry, full) => full === p || (entry.isDirectory() && (ignored.has(entry.name) || rel === "docs"));
+        for (const rel of walkFiles(cfg.root, { onlyFiles: true, skipLinks: true, skip }).sort()) {
+            hashFile(h, path.join(cfg.root, rel), rel, buf);
+        }
+        return h.digest("hex");
+    } catch { return null; }
+}
+
 export function programFor(cfg) {
+    if (projectMode(cfg)) return null;
     const c = cfg.check || {};
     if (Array.isArray(c.program) && c.program.length) return { program: path.resolve(cfg.root, c.program[0]), args: c.program.slice(1), why: "check.program" };
     const deliverable = cfg.finalForm && cfg.finalForm.deliverable;
+    if (c.kind === "web" || /\.(vpk|apk|aab|ipa|uf2|hex|nro|3dsx)$/i.test(deliverable || "")) return null;
     if (deliverable && exists(path.resolve(cfg.root, deliverable))) return { program: path.resolve(cfg.root, deliverable), args: [], why: "finalForm.deliverable" };
     const rust = builtProgram(cfg.root);
     if (rust) {

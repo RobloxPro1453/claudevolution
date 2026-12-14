@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { exists, readJson, readText } from "../lib/util.js";
 import { PKG_ROOT } from "../lib/config.js";
+import { projectCard, targetFor } from "./target.js";
 
 export const EXPECT_DIR = path.join(PKG_ROOT, "templates", "expectations");
 export const MAX_QUESTIONS = 7;
@@ -44,12 +45,13 @@ export function likeWhat(request) {
 }
 
 // The card for a request: kind, unsaid expectations, the few questions worth asking, the self-test steps.
-export function card(request, { kind = null } = {}) {
+export function card(request, { kind = null, root } = {}) {
+    const target = targetFor(request, root, kind);
     const all = kinds();
-    const ranked = classify(request);
-    const chosen = all.find((k) => k.id === (kind || (ranked[0] && ranked[0].id))) || all.find((k) => k.id === "tool");
+    const ranked = target.check === "window" ? classify(request) : [];
+    const chosen = target.check === "window" ? all.find(k => k.id === (kind || ranked[0]?.id)) || all.find(k => k.id === "tool") : projectCard(target);
     const t = lower(request);
-    const like = likeWhat(request);
+    const like = target.check === "window" ? likeWhat(request) : null;
     const likeWord = like ? lower(like) : null;
     const questions = [];
     for (const q of chosen.questions || []) {
@@ -63,6 +65,7 @@ export function card(request, { kind = null } = {}) {
     const steps = [...new Set(chosen.expectations.map((e) => e.step).filter(Boolean))];
     return {
         request: String(request),
+        target,
         kind: chosen.id,
         title: chosen.title,
         alternatives: ranked.filter((r) => r.id !== chosen.id).slice(0, 2).map((r) => r.id),
@@ -78,6 +81,14 @@ export function card(request, { kind = null } = {}) {
 // docs/INTENT.md. The «...» lines are for the main model to fill from the conversation (one pass); the
 // rest is the catalogue, so nothing the kind needs can be forgotten.
 export function renderIntent(c, answers = {}) {
+    if (c.target && c.target.check !== "window") return [
+        "# Niyet kartı", "", `İstek: ${c.request}`, `Tür: ${c.title} (${c.kind})`,
+        `Hedef: ${c.target.platform || answers.platform || "projenin ortamı"}`, "", "## Anladığım şu", "",
+        `- Ana akış ve beklenen sonuç: ${answers.goal || "«örnek girdi ve beklenen sonuç»"}`,
+        "- Kapsam dışı: «bu teslimin sınırı»", "", "## Kabul ölçütleri", "",
+        ...c.acceptance.map(a => `- ${a}`), "", "## Ölçüm", "",
+        `Denetim: ${c.target.check}. Projenin derleme, test ve doğrulama komutlarını ve varsa çıktı yolunu kaydet.`, ""
+    ].join("\n");
     const ans = (q) => {
         const i = answers[q.id] ?? q.answered;
         return i === null || i === undefined ? `${q.options[q.default]} (aksi söylenmedikçe)` : typeof i === "number" ? q.options[i] : String(i);

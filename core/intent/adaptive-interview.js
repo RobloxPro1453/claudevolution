@@ -8,6 +8,7 @@
 // Akış: assessComplexity -> nextQuestion* -> extractImplicitNeeds ->
 //       lockSpec -> buildSpecLock/verifySpecLock -> verifyCoverage.
 import { createHash } from "node:crypto";
+import { targetFor } from "./target.js";
 
 export const MAX_QUESTIONS = 7;
 export const MAX_OPTIONS = 7;
@@ -223,7 +224,14 @@ const BANK = [
     }
 ];
 
-export const BANK_IDS = new Set(BANK.map((q) => q.id));
+const openQuestion = (id, text, safeDefault, alternative) => ({ id, text, safeDefault, options: [safeDefault, alternative], allowFreeText: true });
+const PROJECT = [
+    openQuestion("goal", "Hangi örnek girdiden hangi sonucu bekliyorsun?", "İstekteki ana akış", "Başka bir örnek"),
+    openQuestion("platform", "Çıktı hangi ortamda kullanılacak?", "Projenin hedef ortamı", "Farklı bir ortam"),
+    openQuestion("evidence", "Başarıyı hangi örnekle sınayalım?", "Projenin kendi doğrulaması", "Özel kabul örneği")
+];
+const bankFor = (request, target = targetFor(request)) => !request || target.check === "window" ? BANK : PROJECT;
+export const BANK_IDS = new Set([...BANK, ...PROJECT].map((q) => q.id));
 const UNSURE_RE = /^(emin değilim|bilmiyorum|henüz bilmiyorum|karar veremedim|net değil|orası belirsiz)(?:\s*(?:[,;:\-—]\s*)?(sen seç|sen karar ver|fark etmez))?$/iu;
 
 // "Bilmiyorum / emin değilim" cevabı: açık soru değil, soruya uygun güvenli
@@ -233,9 +241,9 @@ export function isUnsureAnswer(value) {
 }
 
 // Banka sorusunun (ya da like sorusunun) güvenli varsayılanı; soru yoksa null.
-export function safeDefaultFor(id) {
+export function safeDefaultFor(id, request, target) {
     if (id === "like") return "Çalışma şekli (dosyalar, kısayollar)";
-    const q = BANK.find((b) => b.id === id);
+    const q = bankFor(request, target).find(b => b.id === id) || BANK.find(b => b.id === id);
     return q && q.safeDefault ? q.safeDefault : null;
 }
 
@@ -299,9 +307,12 @@ export function nextQuestion(state = {}, request = "") {
     if (askedCount >= budget) return { ...base, done: true };
 
     const like = likeWhat(request);
-    const list = like ? [likeQuestion(like), ...BANK] : [...BANK];
+    const target = s.target || targetFor(request);
+    const bank = bankFor(request, target);
+    const list = like && bank === BANK ? [likeQuestion(like), ...bank] : bank;
 
     for (const q of list) {
+        if (q.id === "platform" && (target.platform || /\b(?:windows|linux|macos|android|ios)\b/i.test(request))) continue;
         if (excluded.has(q.id)) continue;
         if (asked.includes(q.id)) continue;
         if (hasAnswer(answers, q.id)) continue;
@@ -382,10 +393,9 @@ const NEED_CATALOGUE = [
         }
     },
     {
-        text: "Windows'ta tek .exe/taşınabilir çalışır; kurulum sihirbazı ve yönetici izni istemez",
+        text: "Teslim tek .exe dosyasıdır",
         detect(ctx) {
-            const desktop = firstHit(ctx, ["windows", "masaüstü", "masaustu", "desktop", "exe", "tauri", "electron"]);
-            return desktop ? { confidence: 0.85, why: `istek "${desktop}" diyor: masaüstü teslimi tek dosya olmalı` } : null;
+            return /\b(?:tek|single)\s+\.?exe\b(?!\s+(?:olmasın|istemiyorum|gerekmiyor|şart değil))/.test(ctx) ? { confidence: 1, why: "istek tek dosya belirtiyor" } : null;
         }
     },
     {
@@ -420,6 +430,7 @@ const NEED_CATALOGUE = [
 // İstekten (ve cevaplardan) çıkarılabilen, söylenmeyen ihtiyaçlar. Uydurma
 // özellik eklenmez: her maddenin `why` alanı istekteki izi gösterir.
 export function extractImplicitNeeds(request, answers = {}) {
+    if (targetFor(request).check !== "window") return [];
     const ans = answers && typeof answers === "object" ? answers : {};
     const ctx = lower(`${flat(request)} ${Object.values(ans).map((v) => flat(v)).join(" ")}`);
     const out = [];
@@ -443,9 +454,9 @@ export function extractImplicitNeeds(request, answers = {}) {
 
 const sha256Hex = (text) => createHash("sha256").update(String(text), "utf8").digest("hex");
 
-function answerLabel(id, value) {
+function answerLabel(id, value, request) {
     if (typeof value === "number") {
-        const q = id === "like" ? null : BANK.find((b) => b.id === id);
+        const q = id === "like" ? null : bankFor(request).find((b) => b.id === id);
         if (q && q.options[value] !== undefined) return q.options[value];
     }
     return flat(value);
@@ -477,14 +488,14 @@ function collectOpenQuestions(answers, scope, unsureAsDefault = false) {
 
 // Güvenli varsayılanla geçilen sorular: "bilmiyorum" açık soru değildir,
 // soruya uygun güvenli varsayılan yazılır ve kilidi bloklamaz.
-function collectDefaultedQuestions(answers, unsureAsDefault = false) {
+function collectDefaultedQuestions(answers, unsureAsDefault = false, request) {
     if (!unsureAsDefault) return [];
     const out = [];
     for (const [id, value] of Object.entries(answers)) {
         if (id === "openQuestions") continue;
         if (!isUnsureAnswer(value)) continue;
         const label = questionText(id);
-        const safe = safeDefaultFor(id) || "güvenli varsayılan";
+        const safe = safeDefaultFor(id, request) || "güvenli varsayılan";
         out.push(`${label} — ${value.trim()} → varsayılan: ${safe} (varsayılanla geçildi)`);
     }
     return uniq(out);
@@ -494,7 +505,7 @@ function renderSpec({ request, answers, needs, v1, v2, openQuestions, defaultedQ
     const answerRows = Object.keys(answers)
         .filter((id) => id !== "openQuestions")
         .sort()
-        .map((id) => `- ${questionText(id)} → ${answerLabel(id, answers[id])}`);
+        .map((id) => `- ${questionText(id)} → ${answerLabel(id, answers[id], request)}`);
     const needRows = needs.map((n) => `- [E:${n.id}] ${n.text}`);
     return [
         `# ${locked ? "Kilitli SPEC" : "SPEC (kilit bekliyor)"}`,
@@ -545,13 +556,13 @@ export function lockSpec({ request = "", answers = {}, needs = [], scope = {}, u
     const v2 = uniq([...toList(s.v2), ...toList(s.park), ...toList(s.ceiling && s.ceiling.v2)]);
     const planText = flat(s.plan ?? s.planText ?? s.text ?? "");
     const openQuestions = collectOpenQuestions(ans, s, useDefault);
-    const defaultedQuestions = collectDefaultedQuestions(ans, useDefault);
+    const defaultedQuestions = collectDefaultedQuestions(ans, useDefault, req);
     const locked = openQuestions.length === 0;
     const displayAnswers = { ...ans };
     if (useDefault) {
         for (const [id, value] of Object.entries(ans)) {
             if (isUnsureAnswer(value)) {
-                const safe = safeDefaultFor(id);
+                const safe = safeDefaultFor(id, req);
                 if (safe) displayAnswers[id] = safe;
             }
         }

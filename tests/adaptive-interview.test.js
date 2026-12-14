@@ -164,7 +164,7 @@ test("needs: veri bulutta derse çevrimdışı ihtiyacı düşer", () => {
     const request = "Windows için not defteri; veriler bulutta dursun";
     const needs = extractImplicitNeeds(request, { data: "Bulutta (hesap açar)" });
     ok(!needs.some((n) => /İnternet kesilince/i.test(n.text)), "bulut cevabı çevrimdışı ihtiyacını kaldırır");
-    ok(needs.some((n) => /tek \.exe/i.test(n.text)), "Windows isteği tek .exe ihtiyacını ekler");
+    ok(!needs.some((n) => /tek \.exe/i.test(n.text)), "Windows tek başına tek dosya şartı koymaz");
     const offline = extractImplicitNeeds("Windows için not defteri", { data: "Sadece bu bilgisayarda (dosya/SQLite)" });
     ok(offline.some((n) => /İnternet kesilince/i.test(n.text)), "yerel veride çevrimdışı ihtiyacı kalır");
 });

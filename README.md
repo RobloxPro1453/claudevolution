@@ -41,7 +41,16 @@ Bu istekte ilk kontrol, bir belgeyi açıp uygulamayı kapattıktan sonra aynı 
 
 **Süreyi sen belirlersin.** Süre belirtmezsen çalışma açık uçludur. “Bir saatte olsa iyi olur” esnek hedef, “10 dakikayı geçme” kesin sınır olarak yorumlanır. Bu bilgi ajana yön verir. Komutlar kendiliğinden çalışan bir süreci durdurmaz.
 
-**Teslim ölçütünü ürüne göre yaz.** Derleyicide geçerli ve hatalı kaynak örneklerini karşılaştır. Bir konsol portunda paket üretimini ve cihazdaki oynanışı ayrı kaydet. Arayüzde ana işlemi gerçek verilerle dene. [Denetim rehberi](core/check/README.md) otomatik kontrollerin kapsamını açıklar.
+**Teslim ölçütünü ürüne göre yaz.** `.evrim/config.json` içinde `check.kind` alanını projenin ihtiyacına göre seçebilirsin.
+
+| Ürün | Denetim | Örnek kabul ölçütü |
+| --- | --- | --- |
+| Derleyici, kütüphane veya özel araç | `project` | Projenin `test` veya `finalForm.verifyCmd` komutu geçerli ve hatalı girdileri sınar. |
+| Konsol portu veya cihaz paketi | `target` | `finalForm.verifyCmd` paketi, `check.targetCmd` hedefteki davranışı sınar. Cihaz testi eksikse teslim açık kalır. |
+| Web uygulaması | `web` | Sunucu ve içerik kontrolleri geçer. |
+| Masaüstü uygulaması | `window` | Pencere çizilir ve tanımlı etkileşim adımları geçer. |
+
+Yeni bir proje türü için kendi komutlarını kullanabilirsin. [Denetim rehberinde](core/check/README.md) örnek yapılandırma ve kanıt kuralları var.
 
 ### Verimi nasıl ölçüyoruz?
 

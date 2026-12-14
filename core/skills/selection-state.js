@@ -7,6 +7,7 @@ import { git, slash, writeJson } from "../lib/util.js";
 import { createReceipt, hashText, markApplied, verifyReceipt } from "./verify-receipt.js";
 import { selectSources } from "./select.js";
 import { componentsFor } from "../reference/components.js";
+import { targetFor } from "../intent/target.js";
 
 const taskKey = task => hashText(task.trim().replace(/\r\n/g, "\n"));
 const stateFile = (root, task) => path.join(root, ".evrim/state/selections", taskKey(task) + ".json");
@@ -45,8 +46,10 @@ export function projectSelection(root, task, options = {}) {
     if (!lang && installed(root)) {
         try { lang = JSON.parse(fs.readFileSync(path.join(root, CONFIG_REL), "utf8")).lang; } catch { /* default */ }
     }
-    const result = selectSources(task, { ...options, lang, saved });
-    result.components = componentsFor(options.dir || root || process.cwd(), task);
+    const dir = options.dir || root || process.cwd();
+    const target = options.target || targetFor(task, dir);
+    const result = selectSources(task, { ...options, target, lang, saved });
+    result.components = componentsFor(dir, task, target);
     if (result.reused) result.decisions = saved.decisions;
     if (options.persist) saveSelection(root, task, result);
     return result;
