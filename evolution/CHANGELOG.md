@@ -56,3 +56,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-14 · urun-denemesi (v3.0.7) · Esnek zaman hedefini kesin sinirdan ayir. Yerel bilesen ve lisans adaylarini sec, ilk calisan turu olc ve gorsel inceleme kanitini dogrula. · test 560 → 565 · kabul
 - 2026-12-14 · shikai-readme (v3.0.8) · claudevolution shikai edition icin kurulum, kullanim ve olcum rehberini yenile. Surumu guncel yayin baglantisindan goster. · ölçüler eşit · kabul
 - 2026-12-14 · hedefe-gore-teslim (v3.0.9) · Hedefe uygun kaynak ve teknoloji oner. Ozel proje komutlarini calistir, paket ve cihaz kanitini ayri dogrula. · test 565 → 576 · kabul
+- 2026-12-15 · shikai-verim (v3.0.10) · Yinelenen testleri ve dosya okuma maliyetini azalt, cihaz doğrulamasını ve eşleştirilmiş süre ölçümünü güçlendir · test 576 → 585 · kabul
