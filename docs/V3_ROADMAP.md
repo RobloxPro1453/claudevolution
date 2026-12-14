@@ -1,5 +1,21 @@
 # V3 Yol Haritası — sorunlar adım adım, tek execute ajanı
 
+## Güncel hedef ve sıra (14 Aralık 2026)
+
+**Hedef** kullanıcının istediği işi, verdiği süre içinde ve günlük kullanıma hazır halde teslim etmek. Küçük işte tek yürütücü doğrudan çalışır. Birden fazla oturuma yayılan işte kararlar, seçilen yöntemler ve kabul kanıtları sonraki oturuma taşınır. Paket testleri ile ürün kabulü ayrı izlenir. Önceki v3 kapanışı aşağıda tarihsel kayıt olarak duruyor.
+
+| Sıra | Yapılacak iş | Kabul ve doğrulama |
+|---|---|---|
+| 1 · Kaynak kullanımı | `kip`, `intent`, görev tarifi ve kod yazan model aynı seçiciden yararlanır. Önce uygun bileşeni veya yöntemi değerlendir, işi çözen kısmı uyarla. | `node tests/run.js --child skills-registry` ile grafik, fotoğraf, Markdown, veresiye, taşıma ve boş eşleşmeyi dene. `factory` ile kurulum gerektirmeyen yolu, `delegate` ile modelin ilk mesajını kontrol et. |
+| 2 · Uygulama kanıtı | Seçilen beceri, okunan sürüm, uygulanan değişiklik ve elenen öneriyi ayır. Sonraki oturumda iş değişmedikçe aynı araştırmayı tekrarlama. | `verify-receipt` ile eski içerik ve boş makbuzu ayır. Örnek görevde bir kaynak için değişen dosya ve davranış göster. Yalnız iletilmiş öneriyi kullanıldı sayma. |
+| 3 · İstek ve sınırlar | Tek cümlelik ana akış, kapsam dışı işler, kesin süre ve teslim biçimini ilk karara bağla. Var olan projede kullanılan teknolojiyi, yeni projede hazır bileşen, lisans ve ilk derleme maliyetini tart. | Aynı isteği boş ve kurulu dizinde dene. “Küçük bir nalbur” örneğinde işletme büyüklüğünün iş kapsamını düşürmediğini kontrol et. Kullanıcı özellikle istemediyse tek exe dayatma. |
+| 4 · İlk çalışan ürün | Önce uçtan uca çalışan en küçük ana akış. Süreyi ilk istekten başlat, ilk çalıştırma ve son teslimi ayrı kaydet. Ölçülmüş derleme süresi kalan bütçeyi aşıyorsa erkenden yöntem değiştir. | 10 dakika verilen örnekte 600 saniye sonunda çalışan güncel çıktı ve ana akış kanıtı aranır. Süre dolunca eksik teslimi kaydet ve dur. Görsel kaliteyi süre uğruna düşürme. |
+| 5 · Arayüz ve kullanım | Referansı amaç, hiyerarşi, yazı, renk, ayarlar ve etkileşim açısından karşılaştır. Gerçek verili geniş ve dar pencereyi incele. Ana akışı bozan kusuru teslimden önce düzelt. | Fotoğrafta gezinme ve zoom sırasında kare geçişi, Markdown'da dosya açma, uzun belge, liste ve tema, grafikte sürükleme, zoom ve etiket okunurluğu gözlenir. Görüntü yoksa görsel sonuç doğrulanmadı yaz. |
+| 6 · Geliştirme maliyeti | Değişen alanı hedefle. Tam ölçümü yayın aşamasında bir kez çalıştır. Başarısız testin adını ve kısa tanısını geçici çalışma dizini silinmeden sakla. | Bilerek başarısız olan küçük örnekte hata adı görünmeli. Aynı girdilerle tekrar tam test başlatma. Fastsh dalındaki genel `vendor/` istisnasını daraltıp kalan test hatasını ayrı incele. |
+| 7 · Ölçüm ve öğrenme | Aynı görev, model, başlangıç klasörü, derleme önbelleği ve bütçeyle düz ve destekli çalışmayı karşılaştır. Kabul edilen iş başına süre, maliyet, düzeltme sayısı ve ek yükü raporla. | Başarısız ve yarım denemeleri de paydada tut. Kullanıcı kabulü, görsel inceleme ve süreç sağlığı ayrı gösterilir. Ölçülmeyen maliyet boş kalır. VKE revizyonunda 0, 1.000 ve 5.000 test sınırlarını ve bozuk teslimi sına. |
+
+İlk aşamanın kanıtı seçilen kaynağın gerçek içeriğinin görev bağlamına ulaşmasıdır. Sonraki ürün denemesinde aynı isteği tekrar ederek hangi kaynağın hangi kullanıcı sorununu çözdüğünü ayrıca işaretle. Sık elenen kayıtları inceleyip yönlendirmeyi düzelt. Yararı ölçülmeden ek kayıt veya yeni bir ajan katmanı ekleme.
+
 Tarih: 2026-12-11. Kaynak: `docs/OTOPSI_2026-12-11.md` (§0-10) + sahibi emirleri
 (K40 tek-exe kalktı, K41 iki kip + hız). Kural: her adım küçük, kanıtı segment
 testiyle; uzun tam takım yalnız sonda bir kez. Sapma olursa adım atlanır,

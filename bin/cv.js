@@ -39,6 +39,7 @@ const COMMANDS = {
     lesson: "ders yaz: \"<ders>\" [--evrensel: hemen pakete, ölç, commit, push] [--hata]",
     statement: "sahip beyanları defteri: add \"<metin>\" [--kind karar|kural|tercih|red] [--supersedes id,...] | list [--all] | supersede <id> \"<yeni metin>\"",
     skills: "beceri kaydı: find \"<sorgu>\" | list | lint [--root klasör] [--limit N] [--json]",
+    select: "işe uygun becerileri ve hasat kaynaklarını seç: cv select \"<görev>\" [--json]",
     bench: "paket ölçümü: A testler + B kaos (bedava); --live ile C (ücretli, tavanlı); --baseline"
 };
 

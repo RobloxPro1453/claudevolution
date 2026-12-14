@@ -39,6 +39,8 @@ Komutun çıktısındaki `KARAR` satırına uy:
 
 ## 2. Çevrim, Yazılım Ofisi ve Açık Çerçeveli Öz-Gelişim (KARAR = GO)
 
+Yeni işte tarifteki kaynak seçimini kullan. Seçim yoksa `cv select "<iş>"` ile ilgili yöntemi bul ve uygula. Aynı işin devamında tekrarlama. Kapanışta kaynakla değişiklik arasındaki bağı veya eleme nedenini kaydet.
+
 Sıra:
 1. **Kurtarma bulgusu varsa önce o** (§6). Kırık derleme ya da yarım birleştirme üstüne iş yapılmaz.
 2. **Sahibinin notları.** `ÖNCE:` ile başlayan not sıradaki işin önüne geçer. İtiraz ("beğenmedim", "yapma") gelmişse önce onu düzelt ya da geri al. Her notu işleyince `NOTLAR.md`'de başına `[okundu <tarih>]` yaz. Cevaplanmış soruyu uygula, `SORULAR.md`'de "Kapananlar"a taşı.

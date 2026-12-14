@@ -118,6 +118,21 @@ test("kip(V3 öz-farkındalık): isteği ölçer düz/hafif/tam seçer; tek sefe
     ok(!fs.existsSync(path.join(empty, ".evrim")), "düz kipte --apply bile hiçbir şey kurmaz");
 });
 
+test("kaynaklar: kurulum gerektirmeyen istek ve kayıtlı niyet aynı tekniği taşır", async () => {
+    const dir = tmpDir("kaynak-istek"), task = "Fotoğraf görüntüleyicisi yap";
+    for (const cmd of ["select", "kip", "intent"]) {
+        const r = await quiet([cmd, task, "--dir", dir, "--json", ...(cmd === "intent" ? ["--sources"] : [])]);
+        eq(r.code, 0, r.out);
+        const data = JSON.parse(r.out);
+        eq((data.selection || data).sources[0].id, "R17-002", cmd);
+    }
+    eq(fs.readdirSync(dir), [], "kurulumsuz işte ek dosya yok");
+    init(dir, { name: "kaynak" });
+    const r = await quiet(["intent", task, "--apply", "--dir", dir]);
+    eq(r.code, 0, r.out);
+    ok(readText(path.join(dir, "docs/INTENT.md")).includes("R17-002"), "öneri kayıtlı niyette");
+});
+
 test("stack: öneri sahibin sözüne uyar; iskelet yer tutucuları doldurur, var olan dosyaya dokunmaz", () => {
     eq(suggest("basit zamanlayıcı").stack, "rust-egui");
     eq(suggest("içinde web sayfası gösteren html editörü").stack, "rust-tauri");

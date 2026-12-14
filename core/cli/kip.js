@@ -13,11 +13,12 @@ import path from "node:path";
 import { exists, readJson } from "../lib/util.js";
 import { CONFIG_REL } from "../lib/config.js";
 import { fold } from "../skills/registry.js";
+import { renderSelection, selectSources } from "../skills/select.js";
 import { suggest } from "../stack/stack.js";
 import { detectPlatforms } from "./init.js";
 
 export const MODE_OVERHEAD = Object.freeze({
-    duz: { files: 0, note: "kurulum yok; sabit bağlam vergisi 0" },
+    duz: { files: 0, note: "kurulum yok, kaynak önerileri doğrudan oturumda" },
     hafif: { files: 43, note: "tek platform iskeleti (ölçüldü 2026-12-11: 98 yerine 43 dosya)" },
     tam: { files: 98, note: "tam iskelet, 4 platform beceri kopyası (ölçüldü 2026-12-11)" },
 });
@@ -77,6 +78,7 @@ export function advise(request, { root = process.cwd(), env = process.env } = {}
         // The stack measured with the mode (K43 modern bar): the agent sees the current-stack
         // recommendation at the same decision point, instead of free-choosing a legacy toolkit.
         stack: suggest(request),
+        selection: selectSources(request, { localRoot: env.CV_SKILLS_DIR || undefined }),
         overhead: MODE_OVERHEAD[mode],
         alternatives: Object.keys(MODE_OVERHEAD).filter((m) => m !== mode).map((m) => ({ mode: m, files: MODE_OVERHEAD[m].files })),
         evidence: "ölçüm: düz koşu 13-14 dk/19-23 dosya, tam iskelet ~30 dk/120 dosya (OTOPSI §1/§11)",
@@ -122,6 +124,8 @@ export async function run(args = {}) {
     }
     console.log(`KIP: ${a.mode} (puan ${a.score}) — ${a.overhead.note}`);
     if (a.stack) console.log(`STACK: ${a.stack.stack} — ${a.stack.why}`);
+    const guidance = renderSelection(a.selection, { paths: true });
+    if (guidance) console.log(guidance);
     for (const r of a.reasons) console.log(`  ${r}`);
     console.log(`  ${a.evidence}`);
     if (!args.apply) {

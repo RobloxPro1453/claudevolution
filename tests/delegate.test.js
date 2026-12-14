@@ -9,6 +9,7 @@ import { git, readJson, readText, writeJson, writeText } from "../core/lib/util.
 import { loadConfig, defaults, validate } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
 import * as agent from "../core/delegate/agent.js";
+import { brief } from "../core/delegate/choose.js";
 import { split, statusText } from "../core/delegate/lanes.js";
 import crlf from "../core/delegate/plugins/crlf.js";
 
@@ -37,16 +38,24 @@ const silent = () => {};
 
 test("ajan: görev baştan sona (dal, commit, rapor, durum kaydı)", async () => {
     const cfg = project();
+    fs.appendFileSync(path.join(cfg.root, "docs/tasks/T-001.md"), "\nFotoğraf görüntüleyicisinde titreme kontrolü.\n");
+    ok(brief(cfg, "T-001").includes("R17-002"), "tarifte ilgili hasat");
     const ctx = await agent.newCtx(cfg, 1, silent);
     await agent.ensureLane(ctx);
     eq(await agent.syncForTask(ctx, "T-001"), false, "yeni iş: devam değil");
-    const r = await agent.runTask(ctx, "T-001", null, { key: "test", chat: scripted([
+    const reply = scripted([
         ["read_file", { path: "src/a.js" }],
         ["write_file", { path: "src/b.js", content: "export const b = 2;\n" }],
         ["run", { command: "build" }],
         ["run", { command: "test" }],
         ["finish", { status: "done", report: "Added src/b.js.\nChecked with build and test." }]
-    ]) });
+    ]);
+    let prompt;
+    const r = await agent.runTask(ctx, "T-001", null, { key: "test", chat: (_, messages) => {
+        prompt ??= messages[1].content;
+        return reply();
+    } });
+    ok(prompt.includes("R17-002") && prompt.includes("ardışık kare") && !prompt.includes(cfg.root), "model uygulanabilir kısa notu alır");
     eq([r.status, r.stopReason], ["done", "finish"]);
     const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], ctx.wt).out;
     eq(branch, "cv/T-001");

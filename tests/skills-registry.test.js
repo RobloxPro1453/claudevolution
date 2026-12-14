@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, eq, ok, tmpDir } from "./harness.js";
 import { DEFAULT_SKILLS_DIR, buildIndex, clearSkillCache, detectTriggers, matchSkills, parseFrontmatter, scanSkills } from "../core/skills/registry.js";
+import { selectSources } from "../core/skills/select.js";
 import { ANTI_PATTERNS, WEIGHTS, lintSkill, lintSkills } from "../core/skills/lint.js";
 import { createReceipt, markApplied, readSkill, verifyReceipt } from "../core/skills/verify-receipt.js";
 
@@ -218,4 +219,36 @@ test("duman: gerçek yetenekler/ ağacı taranır ve eşleşir (sayı sabit değ
     const lint = lintSkills(DEFAULT_SKILLS_DIR);
     ok(lint.count >= 30 && lint.average > 0.4, "gerçek ağaç puanlandı: " + lint.average);
     ok(lint.worst.length === 3, "en zayıf üç raporlandı");
+});
+
+test("kaynak seçimi: yerel koleksiyon olmadan da ürün ve altyapı için farklı yöntemler sunar", () => {
+    for (const [task, skill, id] of [
+        ["Fotoğraf görüntüleyicisi yap", "desktop-design", "R17-002"],
+        ["Obsidian gibi grafik görünümü", "desktop-design", "R11-002"],
+        ["Build a Markdown viewer", "design-foundations-tr", "R11-003"],
+        ["Küçük bir nalbura veresiye defteri", "ux-psychology-tr", "R61-008"],
+        ["SQLite şemasını migrate et", "dogrulanabilir-plan-tr", "R15-002"],
+    ]) {
+        const result = selectSources(task, { localRoot: null });
+        const selected = result.skills.find(s => s.name === skill);
+        ok(selected?.instruction && /^[a-f0-9]{64}$/.test(selected.sha256), task);
+        eq(result.sources[0]?.id, id, task);
+        ok(result.sources[0].file && result.sources[0].license && result.sources[0].what, "kaynak izi");
+        ok(!result.skills.some(s => /landingpage|canvas-design|md-slides/.test(s.name)), "ilgisiz tasarım becerisi");
+    }
+    const empty = selectSources("merhaba");
+    eq([empty.skills, empty.sources], [[], []]);
+});
+
+test("kaynak seçimi: yeni kayıt ve yerel beceri kod değişmeden bulunur, hatalı satır diğerlerini kaybettirmez", () => {
+    const root = tmpDir("kaynak"), localRoot = path.join(root, "local");
+    const notes = path.join(root, "refs/notlar");
+    fs.mkdirSync(notes, { recursive: true });
+    fs.mkdirSync(path.join(localRoot, "orbit-map"), { recursive: true });
+    fs.writeFileSync(path.join(localRoot, "orbit-map/SKILL.md"), "---\nname: orbit-map\ndescription: Satellite orbit map\n---\n- Check the trajectory against a known reference.\n");
+    const item = { id: "R99-987", dedup_key: "satellite-orbit", source: { repo: "orbit-tools", file: "orbit.js" }, what: "Satellite orbit interpolation", license: "MIT" };
+    fs.writeFileSync(path.join(notes, "HASAT.jsonl"), `invalid\n${JSON.stringify(item)}\n`);
+    const r = selectSources("Satellite orbit map", { packageRoot: root, localRoot });
+    eq(r.sources[0].id, item.id);
+    ok(r.skills[0].instruction.includes("trajectory") && r.warnings.length === 1, "gerçek içerik ve tek satır uyarısı");
 });

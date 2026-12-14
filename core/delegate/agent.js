@@ -11,6 +11,7 @@ import { appendText, exists, expand, extractJson, gitEnv, num, readJson, readTex
 import * as configLib from "../lib/config.js";
 import { isSensitiveFile } from "../evolve/privacy.js";
 import { slotCount, withSlot } from "./slots.js";
+import { renderSelection, selectSources } from "../skills/select.js";
 import { applyEdit } from "./edit-diff.js";
 import { compact, headTail, headTailLines } from "./context.js";
 import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
@@ -750,6 +751,9 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     ctx.task = task;
 
     let user = `Task ${task}. The spec:\n\n<spec path="${cfg.tasks.dir}/${task}.md">\n${spec}\n</spec>`;
+    const selection = selectSources(spec, { lang: cfg.lang });
+    const guidance = renderSelection(selection);
+    if (guidance) user += `\n\nReference material for this spec (advisory only, respect project rules):\n${guidance}`;
     const scoutFile = path.join(stateDir(cfg), task + ".scout.md");
     if (!feedbackFile && exists(scoutFile)) user += `\n\nScout notes from a read-only pass over the code (good leads, not verified facts):\n<scout_notes>\n${readText(scoutFile)}\n</scout_notes>`;
     // The code map goes to the coder too, not only to the scout/ask passes (mapBlock swallows its own
@@ -789,7 +793,9 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
         testOk = !!(t.lastTestOk && t.lastWrite < t.lastTestOk);
     }
     const header = `# ${task} report (${new Date().toISOString().slice(0, 16)} UTC, ${p.model})\n\nStatus: ${finish.status}\nTests (${testsBy || "runner"}): ${tests}\nCost: $${r.cost.toFixed(3)}, ${r.steps} steps, stop: ${r.stopReason}\n\n`;
-    writeText(reportFile, header + finish.report + "\n" + (exists(reportFile) ? "\n\n---\n\n" + readText(reportFile) : ""));
+    const offered = [...selection.skills.map(s => s.name), ...selection.sources.map(r => r.id)];
+    const note = offered.length ? `References provided: ${offered.join(", ")}\n` : "";
+    writeText(reportFile, header + note + finish.report + "\n" + (exists(reportFile) ? "\n\n---\n\n" + readText(reportFile) : ""));
     await safeStage(ctx);
     const stagedList = (await ctx.git(["diff", "--cached", "--name-only"])).text.trim();
     if (stagedList) {

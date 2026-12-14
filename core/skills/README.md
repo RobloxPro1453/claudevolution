@@ -19,6 +19,14 @@ Hasat edilen becerilerde frontmatter'ın önünde `<!-- source: ... -->` yorumu 
 
 Bozuk frontmatter **sessizce atılmaz**: eksik `name`/`description`, eşleşmeyen ad, okunamayan dosya `problems` listesinde `E_*` koduyla döner; beceri yine indekste kalır ki denetçi görebilsin.
 
+## Göreve göre kaynak seçimi
+
+`cv kip "<iş>"` kurulumsuz çalışmada da kaynak seçer. `cv select "<iş>" --json` aynı seçiciyi tek başına çalıştırır. `cv intent` metni ve `--apply` ile yazılan niyet kartı önerileri içerir. Önceki JSON sözleşmesini korumak için `cv intent "<iş>" --json --sources` kullanılır. Tarife aktarılan kısa bölüm, kodu yazan modelin ilk mesajına da girer.
+
+`select.js` paketli çekirdeği, `skills/library` ve varsa `CV_SKILLS_DIR` veya `yetenekler/` dizinini tarar. Aynı ad için paket önceliklidir. `refs/notlar/HASAT.jsonl` kayıtlarının her biri kaynak kimliği ile aranabilir. R35-002'deki sıra birleştirme fikri, çevrimdışı metin ve görev türü listelerine uygulanır. Varsayılan başlangıç bütçesi üç beceri ve iki yöntemdir. `cv select` ayrıca üçüncü kaydı gösterebilir. Kayıt bir yöntem önerisidir. Lisans ve uyumluluk kullanılacak sürümde ayrıca kontrol edilir.
+
+Dosya yolları paket köküne göredir. `sha256` seçicinin okuduğu sürümü gösterir. Görev raporundaki `References provided` modele iletilen kaynakları listeler. Uygulama iddiası için değişiklik ve davranış kanıtı gerekir. Kayıt veya uygun beceri yoksa iş devam eder.
+
 ## lint.js — `agents` R40-003 uyarlaması
 
 `lintSkill(text, { dir, name, known })` tek beceriyi, `lintSkills(root)` tüm ağacı puanlar. Yedi alt-puan ağırlıklarıyla toplanır:

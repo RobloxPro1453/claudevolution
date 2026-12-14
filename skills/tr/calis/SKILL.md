@@ -5,6 +5,8 @@ description: Sahibi "çalış" ya da "devam et" dediğinde (başındayken; "baş
 
 Bir tur = **bir paket**: 8-30 kısa tarif, paralel şeritler. Kararları sen verirsin; sahibine ara soru sorma. Hedef `docs.vision` > Bitiş çizgisi; tur başına görünür ilerleme.
 
+Yeni görevde varsa önceki kaynak seçimini kullan, yoksa `cv select "<görev>"` çalıştır. İlgili beceri bölümünü ve kaynak notunu oku. Uygun yöntemi tarife aktar. Raporda değişikliği ve kanıtı veya eleme nedenini belirt.
+
 `cv` = `.evrim\cv.cmd` (Windows) ya da `.evrim/cv`. Yollar, komutlar, şerit sayısı, bütçe `.evrim/config.json` içindedir (`docs.*`, `tasks.*`, `delegate.*`, `build`, `test`, `baseBranch`).
 
 1. **Durum.** Bu oturumda `durum` çalışmadıysa onun 1. adımını uygula. Tur açık değilse aç: `cv round start --quota <haftalık %> --type <tür>`.

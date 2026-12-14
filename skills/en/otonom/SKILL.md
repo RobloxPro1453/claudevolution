@@ -39,6 +39,8 @@ The output also gives you: `TEMPO` (`HIZLAN` / `YAVAS` / `NORMAL`), `KARARNAME`,
 
 ## 2. Cycle, Software Office & Open-Ended Self-Governance (KARAR = GO)
 
+For a new task use the references in its spec. If absent, run `cv select "<task>"` and apply the relevant technique. Reuse that selection on continuation. At closeout record what the reference changed or why it was discarded.
+
 Order:
 1. **Recovery findings first** (§6). No work on top of a broken build or a half merge.
 2. **The owner's notes.** A note starting with `ÖNCE:` goes before the next job. If an objection came ("don't like it", "don't do that"), fix or revert that first. After handling each note, prefix it in `NOTLAR.md` with `[okundu <date>]`. Apply answered questions and move them to "Closed" in `SORULAR.md`.

@@ -25,7 +25,7 @@ Bu sayfa paketin **bitmiş** hâlini tanımlar. v1.0'da konan donma kuralı hâl
 | Evrim | `cv distill`, `damit` becerisi, `cv evolve`, `cv lesson`, `cv statement` | Yerel ders projede kalır; genel ders `evrim/<ad>` dalından ölçülerek pakete girer ve GitHub'a push edilir; sahip beyanları defteri |
 | Bildirim | `cv telegram`, `cv watch` | Bitince tek haber ve uzaktan kumanda; durum izleme |
 | Yardımcı | `cv probe`, `cv ref` | Uygulamayı yoklama, referansla yan yana karşılaştırma |
-| Beceriler | `durum`, `calis`, `otonom`, `damit`, `cv-init` (tr + en), `cv skills` | Claude'un oturumda izlediği yol; beceri kaydı ara/listelenir ve yapısı denetlenir |
+| Beceriler | `durum`, `calis`, `otonom`, `damit`, `cv-init` (tr + en), `cv skills`, `cv select` | Oturum akışı, beceri denetimi ve göreve uygun araştırma kayıtlarının seçimi |
 
 ## Değişiklik kuralı
 
