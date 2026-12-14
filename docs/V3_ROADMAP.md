@@ -1,6 +1,6 @@
 # V3 Yol Haritası — sorunlar adım adım, tek execute ajanı
 
-## Güncel hedef ve sıra (14 Aralık 2026)
+## Güncel hedef ve sıra (15 Aralık 2026)
 
 **Bankai eşiği** en zor senaryoların her birinde kanıtlı verimin %90'ı aşmasıdır. Genel ortalama tek bir zayıf senaryoyu örtemez. Karşılaştırılabilir gerçek ürün denemeleri ve bağımsız kabul kanıtı elde edilene kadar sürüm Shikai olarak kalır.
 
@@ -9,6 +9,8 @@
 - [x] `bench efficiency` eksik, yarım ve kesin süreyi aşan denemeleri, iki tarafın durumunu ve en zayıf sonucu gösterir. Tam %90 geçmez. [Ölçüm biçimi](../core/bench/README.md#teslim-süresini-karşılaştırma).
 - [x] Dosya okumaları 16'lı gruplarda yürür. Altışar turda 1.200 kaynaklı örnekte ortalama denetim 265 → 190,2 ms, test dışı süre 127,5 → 66,2 ms. Küçük örnekte 128,5 → 125,7 ms, 32 MiB pakette 263,3 → 255 ms. Üçünde SHA-256 aynı kaldı. Bu süreler yalnız denetim maliyetini ölçer.
 - [x] Kat A hatasının adı ve kısa tanısı yerel raporda saklanır. `tests/bench.test.js` başarısız örneği sınar.
+- [x] VitaSDK ile ARM çıktısı ve VPK üretildi. Doğrulayıcı bozuk kopyayı reddetti. Dört karşılıklı turda `eboot.bin` ve `param.sfo` içerikleri eşleşti. v3.0.10 ile derleme ve paket kontrolü düz çalışmada ortalama 750,75 ms, Shikai ile 1.015,25 ms sürdü. 264,5 ms ek sürenin 152,5 ms'si `check` zamanlayıcısının dışında kaldı. Bu yalnız paket deneyi. Gerçek cihazda çizim ve tuş tepkisi henüz sınanmadı.
+- [x] Önceki fastsh dalında kalan test gerçek kullanıcı klasöründen etkileniyordu. Yalıtılmış kullanıcı klasöründe OpenCode V2 kurulumu iki kez uygulandı, ayarlar ikinci turda değişmedi. MCP üzerinden `run` dizin listesini döndürdü.
 - [ ] Gerçek derleyici, cihaz ve arayüz görevlerinde aynı koşulları tekrarla. Geçerli ve hatalı girdiyi, cihazdaki çalışmayı ve gerçek etkileşimi bağımsız kabul kayıtlarına bağla. Tüm zor denemeler tamamlanınca ortalamayı ve en zayıf sonucu yayımla.
 
 **Hedef** günlük kullanıma hazır bir ürün teslim etmek. Varsayılan olarak süre sınırı yok. “Bi saatte yapsan iyi olur” esnek bir hedeftir. Aşılırsa ana akışı ve görsel kaliteyi koruyarak devam et. Yalnız açıkça kesin bir sınır konduğunda o sınırda dur. Küçük işte tek yürütücü doğrudan çalışır. Birden fazla oturuma yayılan işte kararlar, seçilen yöntemler ve kabul kanıtları sonraki oturuma taşınır. Paket testleri ile ürün kabulü ayrı izlenir. Önceki v3 kapanışı aşağıda tarihsel kayıt olarak duruyor.
@@ -29,7 +31,7 @@
 | 3b · Bileşen seçimi | Markdown, grafik, fotoğraf ve yerel veri işlerinde JS adayları ve kurulu sürümlerin lisansları görünür. | `factory` kurulu ve eksik bileşeni ayırır. Sırada diğer ekosistemler, proje uyumu ve ölçülmüş entegrasyon maliyeti var. |
 | 4 · İlk çalışan ürün | `check --task` kayıtlı seçimden başarılı ilk çalıştırma kontrolüne geçen süreyi ve derleme süresini tutar. Kayıt yoksa ölçüm ilk denetimde başlar. | `checkdrift` başarısız derlemeyi, önbelleği ve görev ayrımını sınar. Sırada gerçek ana akış kanıtı, ilk istek ve teslim zamanını ayrı kaydetmek var. |
 | 5 · Arayüz ve kullanım | Geniş ve 800×560 görüntüler, kararlılık ve en yakın referans denetlenir. `ready-for-review` aşamasında hiyerarşi, yazı, renk, ayarlar ve etkileşim elle karşılaştırılır. | `checkdrift` aynı görüntünün tekrarını ve eksik referansı ayırır. Gerçek üründe fotoğrafta gezinme ve zoom, Markdown'da uzun belge, aynı adlı dosyaların ayırt edilebilmesi ve tema, grafikte sürükleme ve etiket okunurluğu sınanacak. |
-| 6 · Geliştirme maliyeti | Değişen alanı hedefle. Tam ölçümü yayın aşamasında bir kez çalıştır. Başarısız testin adını ve kısa tanısını geçici çalışma dizini silinmeden sakla. | Bilerek başarısız olan küçük örnekte hata adı görünmeli. Aynı girdilerle tekrar tam test başlatma. Fastsh dalındaki genel `vendor/` istisnasını daraltıp kalan test hatasını ayrı incele. |
+| 6 · Geliştirme maliyeti | Değişen alanı hedefle. Tam ölçümü yayın aşamasında bir kez çalıştır. Başarısız testin adını ve kısa tanısını geçici çalışma dizini silinmeden sakla. | Kurulu fastsh ile bağlantı isteğe bağlıdır. Gizlilik taraması tüm izlenen dosyaları kapsar. Sıradaki ölçümde komut başlangıcını, araç aramasını ve derleme maliyetini ayrı izle. |
 | 7 · Ölçüm ve öğrenme | Aynı görev, model, başlangıç klasörü, derleme önbelleği ve bütçeyle düz ve destekli çalışmayı karşılaştır. Kabul edilen iş başına süre, maliyet, düzeltme sayısı ve ek yükü raporla. | Başarısız ve yarım denemeleri de paydada tut. Kullanıcı kabulü, görsel inceleme ve süreç sağlığı ayrı gösterilir. Ölçülmeyen maliyet boş kalır. VKE revizyonunda 0, 1.000 ve 5.000 test sınırlarını ve bozuk teslimi sına. |
 
 İlk aşamanın kanıtı seçilen kaynağın gerçek içeriğinin görev bağlamına ulaşmasıdır. Sonraki ürün denemesinde aynı isteği tekrar ederek hangi kaynağın hangi kullanıcı sorununu çözdüğünü ayrıca işaretle. Sık elenen kayıtları inceleyip yönlendirmeyi düzelt. Yararı ölçülmeden ek kayıt veya yeni bir ajan katmanı ekleme.

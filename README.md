@@ -23,6 +23,8 @@ claudevolution, geliştirme kararlarını, kullanılan kaynakları ve test sonu�
 
 Ajanında aynı klasörü aç ve yapmak istediğin işi yaz. Fikrin henüz netleşmediyse `merhaba` ile başla. `.evrim/config.json` içindeki `"kurulum": "bekliyor"` değerini gören ajan `cv-init` becerisiyle hedefi ve ilk teslimi netleştirir.
 
+**İsteğe bağlı fastsh bağlantısı** yerel aramaları ve bağımsız komutları tek çağrıda çalıştırmaya yarar. `claudevrim doctor` kurulu [fastsh](https://github.com/QwinkleTee/fastsh) dosyasının yolunu gösterir. Gerekirse `FASTSH` ortam değişkenine tam yolunu yaz. OpenCode için `claudevrim setup fastsh --only opencode` ile değişecek dosyaları gör. Uygulamak için aynı komuta `--apply` ekle. fastsh kendi kurucusuyla MCP bağlantısını ve kullanım kurallarını yazar. `--only` virgülle ayrılmış `claude-code`, `codex`, `opencode` ve `antigravity` adlarını kabul eder. Belirtmezsen bu dört ortamdan bulunanlar seçilir.
+
 ## 2. İlk işten teslim kontrolüne
 
 > Markdown görüntüleyicide son açtığım belgeyi hatırla. Dosya taşınmışsa uygulama yine açılsın. Diğer ayarlarımı koru.
@@ -105,6 +107,7 @@ Aşağıdaki `cv` yerine kurulu başlatıcıda `claudevrim`, projede Windows iç
 
 ```text
 cv setup                       Kullanıcı becerilerini kur
+cv setup fastsh                Kurulu fastsh bağlantısını önizle veya --apply ile uygula
 cv init | adopt | update       Proje kur, devral veya güncelle
 cv kip "<istek>"               Çalışma biçimi öner
 cv intent "<istek>" | stack    Kabul ölçütlerini ve teknoloji seçeneklerini incele

@@ -10,7 +10,7 @@ import { VERSION } from "../core/lib/config.js";
 import { UsageError } from "../core/cli/_usage.js";
 
 const COMMANDS = {
-    setup: "makineye bir kez: kullanıcı becerisi (cv init de yapar) | done: kurulumu kapat (INTENT «...» alanları doluysa kurulum:tamam)",
+    setup: "makineye kullanıcı becerisi kur | done ile kurulumu kapat | fastsh [--only opencode] [--apply]",
     init: "iskeleti kur (var olanı ezmez, yanına .new bırakır; paket proje içindeyse .gitignore'a ekler)",
     kip: "kip danışmanı: isteği+klasörü ölçüp düz/hafif/tam önerir (zorlama yok, --apply o seviyede kurar)",
     adopt: "var olan düzen için eşleme planı üret (--apply ile uygula)",
