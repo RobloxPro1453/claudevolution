@@ -19,7 +19,7 @@ const COMMANDS = {
     distill: "damıtma için yeni dersler, adaylar, ölçüler (--mark: damıtıldı işaretle)",
     intent: "alt-metin motoru: \"<istek>\" [--adaptive] → niyet kartı (söylenmeyen beklentiler, az soru, self-test adımları); coverage | kinds",
     stack: "masaüstü yığını: suggest \"<istek>\" | new <yığın> [--name A] [--dir K] | list",
-    check: "masaüstü uygulama denetimi: derle, --screenshot (boş mu), --self-test adımları; tur check.json'a yazılır",
+    check: "proje, cihaz, web, konsol veya pencere denetimi ve aşama süreleri: [--task <istek>] [--json] | last",
     telegram: "bitince tek haber + yetkili uzaktan kumanda: setup --chat <id> | test | poll [--every sn] | done",
     watch: "şeritleri ve son denetimi izle; STATUS.md yazar (--every sn, --once)",
     tune: "öz-ayar (hipotez): sinyal → tek sınırlı deneme → K koşu sonra tut ya da geri al + ders (--apply, --evaluate)",
@@ -40,7 +40,7 @@ const COMMANDS = {
     statement: "sahip beyanları defteri: add \"<metin>\" [--kind karar|kural|tercih|red] [--supersedes id,...] | list [--all] | supersede <id> \"<yeni metin>\"",
     skills: "beceri kaydı: find \"<sorgu>\" | list | lint [--root klasör] [--limit N] [--json]",
     select: "işe uygun becerileri ve hasat kaynaklarını seç: cv select \"<görev>\" [--json]",
-    bench: "paket ölçümü: A testler + B kaos (bedava); --live ile C (ücretli, tavanlı); --baseline"
+    bench: "paket testleri ve kaos denemeleri, --live ücretli | efficiency <denemeler.json> ile eşleştirilmiş teslim ölçümü"
 };
 
 // Usage-error contract (single type for every command): a command validates its own arguments

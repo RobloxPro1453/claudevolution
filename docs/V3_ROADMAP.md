@@ -2,6 +2,15 @@
 
 ## Güncel hedef ve sıra (14 Aralık 2026)
 
+**Bankai eşiği** en zor senaryoların her birinde kanıtlı verimin %90'ı aşmasıdır. Genel ortalama tek bir zayıf senaryoyu örtemez. Karşılaştırılabilir gerçek ürün denemeleri ve bağımsız kabul kanıtı elde edilene kadar sürüm Shikai olarak kalır.
+
+- [x] Aynı turdaki özdeş test ve doğrulama komutları tek çağrıya indi. Farklı argümanlar ayrı çalışır. Beş turda 10 çağrı 5'e, ortalama 267,2 ms'den 123,6 ms'ye indi.
+- [x] Paket ve cihaz için aynı komut ve çalıştırıcı takma adları reddedilir. Eski cihaz onayı yenilenir. Aşama süreleri ve eksik kanıt görünür.
+- [x] `bench efficiency` eksik, yarım ve kesin süreyi aşan denemeleri, iki tarafın durumunu ve en zayıf sonucu gösterir. Tam %90 geçmez. [Ölçüm biçimi](../core/bench/README.md#teslim-süresini-karşılaştırma).
+- [x] Dosya okumaları 16'lı gruplarda yürür. Altışar turda 1.200 kaynaklı örnekte ortalama denetim 265 → 190,2 ms, test dışı süre 127,5 → 66,2 ms. Küçük örnekte 128,5 → 125,7 ms, 32 MiB pakette 263,3 → 255 ms. Üçünde SHA-256 aynı kaldı. Bu süreler yalnız denetim maliyetini ölçer.
+- [x] Kat A hatasının adı ve kısa tanısı yerel raporda saklanır. `tests/bench.test.js` başarısız örneği sınar.
+- [ ] Gerçek derleyici, cihaz ve arayüz görevlerinde aynı koşulları tekrarla. Geçerli ve hatalı girdiyi, cihazdaki çalışmayı ve gerçek etkileşimi bağımsız kabul kayıtlarına bağla. Tüm zor denemeler tamamlanınca ortalamayı ve en zayıf sonucu yayımla.
+
 **Hedef** günlük kullanıma hazır bir ürün teslim etmek. Varsayılan olarak süre sınırı yok. “Bi saatte yapsan iyi olur” esnek bir hedeftir. Aşılırsa ana akışı ve görsel kaliteyi koruyarak devam et. Yalnız açıkça kesin bir sınır konduğunda o sınırda dur. Küçük işte tek yürütücü doğrudan çalışır. Birden fazla oturuma yayılan işte kararlar, seçilen yöntemler ve kabul kanıtları sonraki oturuma taşınır. Paket testleri ile ürün kabulü ayrı izlenir. Önceki v3 kapanışı aşağıda tarihsel kayıt olarak duruyor.
 
 **Hedefe göre teslim** için açık istek ve proje ayarları önceliklidir. Tür tahmini yalnız öneri sağlar. Yeni bir hedef, kendi komutları ve çıktı yoluyla doğrulanabilir. Ortak sözleşme sayesinde her platform için ayrı bir eklenti gerekmiyor.

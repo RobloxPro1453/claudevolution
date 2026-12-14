@@ -1,10 +1,62 @@
 // Tier B chaos scenarios and the bench comparison. Zero model tokens; tier A is not re-run here (recursion).
 import fs from "node:fs";
 import path from "node:path";
-import { test, tmpDir, eq, ok } from "./harness.js";
+import { test, tmpDir, eq, ok, throws } from "./harness.js";
 import * as chaos from "../core/bench/chaos.js";
 import * as bench from "../core/bench/bench.js";
 import { PKG_ROOT } from "../core/lib/config.js";
+
+function pair(id, ms = 100) {
+    const run = { model: "same", start: "base", cache: "cold", environment: "device", elapsedMs: 90, status: "accepted", evidence: `${id}-plain` };
+    return { id, scenario: "compiler", plain: run, shikai: { ...run, elapsedMs: ms, evidence: `${id}-shikai` } };
+}
+
+test("verim: ortalama yüksekken bile tam yüzde 90 olan zor örnek sınırı aşmaz", () => {
+    const report = bench.efficiency([pair("a", 80), { ...pair("b"), scenario: "port" }]);
+    eq([report.meanPercent, report.worstPercent, report.aboveThreshold], [95, 90, false]);
+    eq(report.weakest, ["b"]);
+    eq(bench.efficiency([pair("a", 99)]).aboveThreshold, true);
+});
+
+test("verim: red, yarım iş ve geciken teslim sıfır, esnek hedef açık kalır", () => {
+    const rows = [pair("a", 80), pair("b", 40), pair("c", 20), pair("d", 110)];
+    rows[0].targetMs = rows[0].plain.targetMs = rows[0].shikai.targetMs = 60;
+    rows[1].shikai.status = "rejected";
+    rows[2].shikai.status = "unfinished";
+    rows[3].deadlineMs = rows[3].plain.deadlineMs = rows[3].shikai.deadlineMs = 100;
+    const result = bench.efficiency(rows);
+    eq([result.count, result.accepted, result.meanPercent, result.worstPercent], [4, 1, 25, 0]);
+    eq(result.pairs.map(p => p.reason), [null, "rejected", "unfinished", "late"]);
+});
+
+test("verim: eksik veya karşılaştırılamayan örnek ortalamadan sessizce atılmaz", () => {
+    const cases = [pair("a"), pair("b"), pair("c"), pair("d"), pair("e"), pair("f")];
+    cases[1].shikai.cache = "warm";
+    cases[2].plain.status = "unfinished";
+    delete cases[3].shikai.evidence;
+    delete cases[4].shikai;
+    cases[5].shikai.evidence = cases[0].shikai.evidence;
+    const r = bench.efficiency(cases);
+    eq([r.count, r.incomplete, r.meanPercent, r.aboveThreshold], [6, 5, null, false]);
+    throws(() => bench.efficiency([]), /boş/);
+    throws(() => bench.efficiency([pair("a"), pair("a")]), /tekrar/);
+    throws(() => bench.efficiency([pair("a", 0)]), /elapsedMs/);
+});
+
+test("verim: süre koşulları iki kayıtta da görünür, geçersiz referans Shikai kabulünü silmez", () => {
+    const row = pair("timed", 95);
+    row.deadlineMs = 95;
+    row.plain.deadlineMs = 100;
+    row.shikai.deadlineMs = 95;
+    eq(bench.efficiency([row]).pairs[0].reason, "deadlineMs");
+    row.plain.deadlineMs = 95;
+    eq(bench.efficiency([row]).aboveThreshold, true);
+    row.plain.elapsedMs = 110;
+    const r = bench.efficiency([row]);
+    eq([r.accepted, r.acceptancePercent, r.meanPercent, r.pairs[0].plainLate], [1, 100, null, true]);
+    delete row.deadlineMs;
+    eq(bench.efficiency([row]).pairs[0].reason, "deadlineMs", "listeden silinen sınır");
+});
 
 // A real reference line is built at run time so fixture text never looks like a registration in this file.
 const regLine = (name) => "test(" + JSON.stringify(name) + ", () => {});";
@@ -107,6 +159,13 @@ test("Tier A: sahte özet satırı basan koşucu çapraz denetime takılır", ()
     ok(!fake.ok && fake.audit && !fake.audit.ok, "sahte 99/99 reddedilir: " + JSON.stringify(fake.audit));
     const honest = bench.tierA(fixture(files("2/2 test geçti")));
     ok(honest.ok && honest.audit.verified, "dosyalarla eşit özet geçer: " + JSON.stringify(honest.audit));
+});
+test("bench: başarısız test ve kısa tanı geçici dizin temizlense de raporda kalır", () => {
+    const root = fixture({ "a.test.js": regLine("paket sınaması"),
+        "run.js": `console.log("  ✗ paket sınaması\\n      eksik çıktı\\n\\n0/1 test geçti"); process.exit(1);` });
+    const result = bench.tierA(root);
+    eq(result.ok, false);
+    eq(result.failures, [{ name: "paket sınaması", detail: "eksik çıktı" }]);
 });
 test("bench: çapraz denetim FAIL kapısı compare'e işler, denetim alanı yoksa eski biçim geçer", () => {
     const base = { A: { ok: true, passed: 10, total: 10 }, B: { passed: 20, total: 20, failed: [] }, sizes: { codeLines: 1000, skillLines: 100, templateLines: 100 } };

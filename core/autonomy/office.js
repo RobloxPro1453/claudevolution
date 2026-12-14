@@ -10,7 +10,7 @@ import { appendText, exists, lines, nowIso, readJson, readText, run, stamp, writ
 import { CONFIG_REL, autonomyDir } from "../lib/config.js";
 import { paceReview, sameWindow } from "./gates.js";
 import { find } from "./recover.js";
-import { projectEvidence, projectMode } from "../check/program.js";
+import { projectEvidence, projectMode, TARGET_EVIDENCE_VERSION } from "../check/program.js";
 
 // The last counted `cv check` round (core/check/check.js layout), read without loading the checker.
 function defaultLastRound(cfg) {
@@ -342,7 +342,7 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
     const mode = projectMode(cfg);
     if (mode && !opts.skipCheck) {
         const last = (opts.lastRound || defaultLastRound)(cfg);
-        if (!last?.passed || !last.evidence || last.evidence !== projectEvidence(cfg))
+        if (!last?.passed || !last.evidence || (mode === "target" && last.evidenceVersion !== TARGET_EVIDENCE_VERSION) || last.evidence !== projectEvidence(cfg))
             return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, verifyOk: false, criteria, reason: "Güncel çıktı için başarılı cv check kanıtı yok" };
     }
     if (ck.kind === "web" && ck.enabled !== false && !opts.skipCheck) {

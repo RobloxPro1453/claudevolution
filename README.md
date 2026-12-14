@@ -54,7 +54,9 @@ Yeni bir proje türü için kendi komutlarını kullanabilirsin. [Denetim rehber
 
 ### Verimi nasıl ölçüyoruz?
 
-`check --task` kayıtlı görev seçimi varsa o andan, yoksa ilk kontrolden itibaren geçen süreyi ölçer. Raporda derleme süresini ve ilk başarılı çalıştırma kontrolüne ulaşma süresini ayrı görebilirsin.
+`check --task` kayıtlı görev seçimi varsa o andan, yoksa ilk kontrolden itibaren geçen süreyi ölçer. Derleme, test, dosya denetimi, doğrulama ve hedefte çalıştırma sürelerini ayrı gösterir. Proje ve cihaz denetiminde test ile doğrulama komutu birebir aynıysa o turda bir kez çalışır. Cihaz testi için ayrı bir komut gerekir.
+
+`claudevrim bench efficiency denemeler.json` aynı işi düz çalışmayla ve Shikai ile yaptığında kabul oranını, süre verimini ve en düşük sonucu gösterir. [Örnek kayıtlar ve hesap](core/bench/README.md#teslim-süresini-karşılaştırma) ile kendi denemelerini değerlendirebilirsin. Bankai için en zor gerçek işlerin **her birinde %90 üzeri** sonuç ve bağımsız kabul kanıtı gerekiyor.
 
 Farklı proje türleri için güvenilir bir ortalama hız kazancı henüz ölçülmedi. [Önceki denemeler](docs/OTOPSI_2026-12-11.md) tek bir grafik uygulamasına ait. [Ölçüm planında](docs/V3_ROADMAP.md) aynı koşullarda tamamlanan ve yarım kalan denemeler birlikte değerlendiriliyor.
 
@@ -118,6 +120,7 @@ cv council | delegate          Teknik görüş al veya görev dağıt
 cv watch | telegram            İlerlemeyi ve bildirimleri izle
 cv tune | distill              Ayarları değerlendir ve dersleri ayıkla
 cv bench | evolve              Paketi ölç veya sürüm adayını değerlendir
+cv bench efficiency <liste>    Düz ve Shikai teslimlerini karşılaştır
 ```
 
 </details>

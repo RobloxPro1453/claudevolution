@@ -64,6 +64,25 @@ function usageEnv() {
 const noTelegramEnv = { CV_TELEGRAM_TOKEN: null, CV_TELEGRAM_CHAT: null };
 
 // ---------- bench ----------
+test("cli bench efficiency: kayıtları dosyadan okur, eksik kanıt başarı sayılmaz", async () => {
+    const root = tmpDir("paired"), file = path.join(root, "suite.json");
+    const pair = { id: "p1", scenario: "port", plain: "plain.json", shikai: "shikai.json" };
+    const run = { id: pair.id, scenario: pair.scenario, model: "same", environment: "same", start: "base", cache: "cold", status: "accepted", observation: "audio sample played", reviewer: "tester", elapsedMs: 100 };
+    writeJson(file, [pair]);
+    writeJson(path.join(root, pair.plain), { ...run, side: "plain" });
+    const report = () => capture(() => benchRun({ _: ["efficiency", file], json: true }));
+    const missing = await report();
+    eq([missing.code, JSON.parse(missing.out).meanPercent], [1, null]);
+    writeJson(path.join(root, pair.shikai), { ...run, side: "shikai" });
+    const good = await report();
+    eq([good.code, JSON.parse(good.out).meanPercent], [0, 100]);
+    writeJson(path.join(root, pair.shikai), { ...run, side: "plain" });
+    eq((await report()).code, 1);
+    writeJson(path.join(root, pair.plain), { ...run, side: "plain", status: "rejected" });
+    writeJson(path.join(root, pair.shikai), { ...run, side: "shikai", status: "unfinished" });
+    const bad = JSON.parse((await report()).out).pairs[0];
+    eq([bad.plainStatus, bad.shikaiStatus, bad.percent], ["rejected", "unfinished", null]);
+});
 
 test("cli bench: compare ref eksikse kullanım hatası (hiçbiri / biri)", async () => {
     await rejects(() => benchRun({ _: ["compare"] }), /kullanım: cv bench compare <eski-ref> <yeni-ref>/, "iki ref de yok");
@@ -103,7 +122,7 @@ function fakePkgRoot() {
 
 test("cli bench: sahte kökte --json ölçümü basar, kırmızı kapıda çıkış 1", async () => {
     const root = fakePkgRoot();
-    const { code, out } = await capture(() => benchRun({ _: [], root, json: true }));
+    const { code, out } = await capture(() => benchRun({ _: [], root, json: true, "no-save": true }));
     eq(code, 1, "kırmızı kapıda --json çıkışı 1");
     const j = JSON.parse(out.trim());
     eq(j.version, VERSION, "ölçüm sürümü paket sürümü");

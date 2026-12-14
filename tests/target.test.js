@@ -8,11 +8,36 @@ import { advise } from "../core/cli/kip.js";
 import { run as intent } from "../core/cli/intent.js";
 import { buildConfig } from "../core/cli/init.js";
 import { runChecks } from "../core/check/check.js";
-import { programFor } from "../core/check/program.js";
+import { programFor, projectEvidence } from "../core/check/program.js";
 import { checkFinalForm } from "../core/autonomy/office.js";
 
 const vita = "PS Vitaya oyun protu yaz";
 const compiler = "Bir programlama dili için derleyici yaz";
+test("verim: aynı test ve doğrulama tur başına bir kez çalışır, argüman değişirse ayrılır", async () => {
+    const root = tmpDir("once"), log = path.join(root, ".evrim/calls");
+    writeText(path.join(root, "verify.cjs"), `require('fs').appendFileSync('.evrim/calls',process.argv[2]);`);
+    const cfg = { root, check: { kind: "project" }, test: ["node", "verify.cjs", "a"], finalForm: { verifyCmd: 'node verify.cjs "a"' } };
+    const first = await runChecks(cfg);
+    eq(readText(log), "a");
+    eq(first.results.find(r => r.id === "verify").reusedFrom, "test");
+    ok(first.passed && first.timing.testMs >= 0 && first.timing.verifyMs === null);
+    cfg.finalForm.verifyCmd = ["node", "verify.cjs", "b"];
+    const second = await runChecks(cfg);
+    eq(readText(log), "aab");
+    ok(second.timing.verifyMs > 0);
+});
+
+test("verim: paket doğrulayıcısı tek başına cihaz testi yerine geçmez", async () => {
+    const root = tmpDir("device-distinct");
+    writeText(path.join(root, "game.vpk"), "sample");
+    const cfg = { root, check: { kind: "target", targetCmd: ["node", "-v"] }, finalForm: { deliverable: "game.vpk", verifyCmd: "node -v" } };
+    const out = await runChecks(cfg);
+    eq([out.passed, out.setupNeeded, out.timing.firstWorkingMs], [false, ["target"], null]);
+    eq(out.timing.targetMs, null);
+    cfg.check.targetCmd = [process.platform === "win32" ? "node.exe" : process.execPath, "-v"];
+    const alias = await runChecks(cfg);
+    eq(alias.setupNeeded, ["target"], "aynı çalıştırıcının diğer adı");
+});
 test("teslim: kaynak değişince eski proje testi geçersizdir", async () => {
     const root = tmpDir("project-fresh"), cfg = { root, kurulum: "tamam", check: { kind: "project" }, test: ["node", "src/sample.js"] };
     writeText(path.join(root, "docs/ROADMAP.md"), "- [x] Teslim\n");
@@ -21,6 +46,22 @@ test("teslim: kaynak değişince eski proje testi geçersizdir", async () => {
     eq(checkFinalForm(cfg).done, true);
     writeText(path.join(root, "src/sample.js"), "process.exit(1)");
     eq(checkFinalForm(cfg).done, false);
+});
+
+test("verim: toplu okuma büyük dosyanın sonunu, boş dosyayı ve farklı dizinleri kapsar", async () => {
+    const root = tmpDir("evidence-batch");
+    const cfg = { root, check: { kind: "project" }, test: ["node", "-v"], finalForm: { deliverable: "dist" } };
+    for (let i = 0; i < 35; i++) writeText(path.join(root, `src/${i}.js`), "a".repeat(i));
+    const file = path.join(root, "dist/large.dat"), prefix = "b".repeat(1024 * 1024);
+    writeText(file, prefix + "x");
+    const checked = await runChecks(cfg);
+    ok(checked.passed && Number.isFinite(checked.timing.evidenceMs), "kanıtın süresi ayrı görünmeli");
+    eq(checked.evidence, projectEvidence(cfg));
+    writeText(file, prefix + "y");
+    ok(checked.evidence !== projectEvidence(cfg));
+    writeText(file, prefix + "x");
+    writeText(path.join(root, "src/0.js"), "z");
+    ok(checked.evidence !== projectEvidence(cfg));
 });
 
 test("teslim: web denetimi kalınca bitmez", async () => {
@@ -138,12 +179,15 @@ test("check: paket ve cihaz ayrı, hedef dosyası asla yerel program olmaz", asy
 });
 
 test("teslim: yol haritası bitse bile hedef kontrolü ve güncel paket gerekir", async () => {
-    const root = tmpDir("target-done"), cfg = { root, kurulum: "tamam", check: { kind: "target", targetCmd: ["node", "-v"] }, finalForm: { deliverable: "sample.dat", verifyCmd: ["node", "-v"] } };
+    const root = tmpDir("target-done"), cfg = { root, kurulum: "tamam", check: { kind: "target", targetCmd: ["node", "-e", "process.exit(0)"] }, finalForm: { deliverable: "sample.dat", verifyCmd: ["node", "-v"] } };
     writeText(path.join(root, "docs/ROADMAP.md"), "- [x] Teslim\n");
     writeText(path.join(root, "sample.dat"), "one");
     eq(checkFinalForm(cfg).done, false);
-    await runChecks(cfg);
+    const verified = await runChecks(cfg);
     eq(checkFinalForm(cfg).done, true);
+    const previous = { ...verified };
+    delete previous.evidenceVersion;
+    eq(checkFinalForm(cfg, null, { lastRound: () => previous }).done, false, "önceki kuralla onaylanmış cihaz turu");
     writeText(path.join(root, "sample.dat"), "two");
     eq(checkFinalForm(cfg).done, false);
 });

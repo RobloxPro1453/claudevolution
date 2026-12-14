@@ -4,9 +4,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { redact } from "../lib/process.js";
 import { readJson, run, today, walkFiles, writeJson } from "../lib/util.js";
 import { PKG_ROOT, VERSION } from "../lib/config.js";
 import * as chaos from "./chaos.js";
+export { efficiency, readEfficiency } from "./efficiency.js";
 
 // Tier A cross-audit (MOTOR v2 B2): the reported count comes from the candidate's own tests/run.js
 // output, so it is never trusted alone. Registrations are recounted from the tests/*.test.js files
@@ -143,7 +145,17 @@ export function tierA(root = PKG_ROOT) {
     const m = /(\d+)\/(\d+) test geçti/.exec(r.text);
     const passed = m ? +m[1] : 0, total = m ? +m[2] : 0;
     const audit = auditTierACount(root, m ? { passed, total } : null);
-    return { passed, total, ok: r.ok && !!m && passed === total && audit.ok, audit, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    const result = { passed, total, ok: r.ok && !!m && passed === total && audit.ok, audit, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    if (!result.ok) {
+        // Keep a bounded diagnostic for the local report, outside the committed rejection reason.
+        const brief = s => redact(s).replace(/[\x00-\x1f]/g, " ").trim().slice(0, 200);
+        result.failures = [];
+        for (const match of r.text.matchAll(/^  ✗ (.+)\r?\n      (.*)/gm)) {
+            result.failures.push({ name: brief(match[1]), detail: brief(match[2]) });
+            if (result.failures.length === 5) break;
+        }
+    }
+    return result;
 }
 
 // Free size measures: smaller is better when the gates hold (a change that adds text must earn it).
