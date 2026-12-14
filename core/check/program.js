@@ -123,35 +123,83 @@ export function projectMode(cfg) {
 }
 
 const ignored = new Set([".git", ".evrim", "node_modules", ".venv", "__pycache__", "target", "build", "dist", "out", ".cache", "coverage"]);
+export const TARGET_EVIDENCE_VERSION = 2;
 
-function hashFile(hash, file, name, buf) {
+function hashFile(hash, { file, name }, buf) {
     const fd = fs.openSync(file, "r");
     try {
-        hash.update(JSON.stringify([name, fs.fstatSync(fd).size]));
-        let n;
-        while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
+        const size = fs.fstatSync(fd).size;
+        hash.update(JSON.stringify([name, size]));
+        let n, total = 0;
+        while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+            hash.update(buf.subarray(0, n));
+            total += n;
+        }
+        if (total !== size) throw new Error("File changed during verification");
     } finally { fs.closeSync(fd); }
 }
 
 // Bind a passing round to source and output contents. Keep generated state out of the digest.
-export function projectEvidence(cfg) {
+function evidenceInputs(cfg) {
     const mode = projectMode(cfg), file = cfg.finalForm?.deliverable;
     const h = crypto.createHash("sha256").update(JSON.stringify([mode, cfg.build, cfg.test, cfg.check, cfg.finalForm]));
-    const buf = Buffer.alloc(65536);
+    const inputs = [];
     const p = file && path.resolve(cfg.root, file);
+    if (p) {
+        const st = fs.statSync(p);
+        if (st.isFile() && st.size > 0) inputs.push({ file: p, name: file });
+        else if (mode === "project" && st.isDirectory()) {
+            const files = walkFiles(p, { onlyFiles: true, skipLinks: true, skip: (_, e) => [".git", ".evrim"].includes(e.name) });
+            if (!files.length) return null;
+            for (const name of files.sort()) inputs.push({ file: path.join(p, name), name });
+        } else return null;
+    } else if (mode === "target") return null;
+    const skip = (rel, entry, full) => full === p || (entry.isDirectory() && (ignored.has(entry.name) || rel === "docs"));
+    for (const name of walkFiles(cfg.root, { onlyFiles: true, skipLinks: true, skip }).sort()) {
+        inputs.push({ file: path.join(cfg.root, name), name });
+    }
+    return { h, inputs };
+}
+
+// Keep the synchronous completion check and the async check round byte-for-byte compatible.
+function hashInputs(data) {
+    if (!data) return null;
+    const { h, inputs } = data;
+    const buf = Buffer.allocUnsafe(256 * 1024);
+    for (const input of inputs) hashFile(h, input, buf);
+    return h.digest("hex");
+}
+
+export function projectEvidence(cfg) {
+    try { return hashInputs(evidenceInputs(cfg)); } catch { return null; }
+}
+
+async function readSmall({ file }, buffer) {
+    const fd = await fs.promises.open(file, "r");
     try {
-        if (p) {
-            const st = fs.statSync(p);
-            if (st.isFile() && st.size > 0) hashFile(h, p, file, buf);
-            else if (mode === "project" && st.isDirectory()) {
-                const files = walkFiles(p, { onlyFiles: true, skipLinks: true, skip: (_, e) => [".git", ".evrim"].includes(e.name) });
-                if (!files.length) return null;
-                for (const rel of files.sort()) hashFile(h, path.join(p, rel), rel, buf);
-            } else return null;
-        } else if (mode === "target") return null;
-        const skip = (rel, entry, full) => full === p || (entry.isDirectory() && (ignored.has(entry.name) || rel === "docs"));
-        for (const rel of walkFiles(cfg.root, { onlyFiles: true, skipLinks: true, skip }).sort()) {
-            hashFile(h, path.join(cfg.root, rel), rel, buf);
+        const { size } = await fd.stat();
+        if (size >= buffer.length) return null;
+        const { bytesRead } = await fd.read(buffer, 0, size + 1, 0);
+        return bytesRead === size ? buffer.subarray(0, size) : null;
+    } finally { await fd.close(); }
+}
+
+export async function checkEvidence(cfg) {
+    try {
+        const data = evidenceInputs(cfg);
+        if (!data) return null;
+        const { h, inputs } = data, width = 16;
+        if (inputs.length < width) return hashInputs(data);
+        // Bound concurrent reads to 1 MiB. Stream larger files in order using one extra buffer.
+        const buffers = Array.from({ length: width }, () => Buffer.allocUnsafe(65536));
+        let large;
+        for (let i = 0; i < inputs.length; i += width) {
+            const batch = inputs.slice(i, i + width);
+            const chunks = await Promise.all(batch.map((entry, j) => readSmall(entry, buffers[j])));
+            for (const [j, bytes] of chunks.entries()) {
+                if (bytes === null) hashFile(h, batch[j], large ??= Buffer.allocUnsafe(256 * 1024));
+                else h.update(JSON.stringify([batch[j].name, bytes.length])).update(bytes);
+            }
         }
         return h.digest("hex");
     } catch { return null; }

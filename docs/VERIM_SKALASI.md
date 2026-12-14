@@ -1,9 +1,8 @@
-# VERİM KALİTE SKALASI (VKE-100) — Endüstri Standardı Tasarısı v1.0
+# Verim Kalite Skalası (VKE-100) — Tarihsel taslak v1.0
 
-> Amaç: claudevolution (ve onunla üretilen her ürünün) **verimini** tek bir sayıda, sonsuza dek
-> geçerli bir cetvelle ölçmek. `%0 = rezalet` (hiçbir şey yapılmamış / bozuk teslim edilmiş),
-> `%100 = tanrı seviyesi` (teorik sınır). Bu belge **standarttır**: formüller, çapalar ve bantlar
-> burada sabittir; sürümlerden bağımsız ölçüm bu sabitliğe dayanır. Kod bu belgeye uyar, belge koda değil.
+> Bu taslağın ağırlıkları ve puan bantları bağımsız ürün denemeleriyle doğrulanmadı.
+> Aşağıdaki hesaplar eski ölçümleri açıklamak için saklanıyor. Bankai değerlendirmesinde
+> [eşleştirilmiş teslim süreleri](../core/bench/README.md#teslim-süresini-karşılaştırma) ve bağımsız ürün kabulü kullanılır.
 
 ## 1. Kuramsal temel
 
@@ -16,12 +15,9 @@ bileşen 0'a yaklaşırsa skor 0'a çöker** (zayıf halka ilkesi). Ağırlıkla
 kuramında (AHP türevi ikili karşılaştırma tutarlılığıyla) bir kez sabitlenmiş tablo değerleridir
 (§4); sahada değişmez.
 
-### 1.2 Carnot asimptotu (%100 neden pratikte erişilemez)
-%100 bir "pazarlama notu" değil, fizikteki Carnot verimi gibi **teorik üst sınırdır**: sıfır süre,
-sıfır hata, sonsuz kapsama, sıfır angarya aynı anda gerekir ve sonlu kaynakla erişilemez.
-Formüllerdeki hiperbolik/logaritmik dönüşümler skorun 100'e **asimptotik** yaklaşmasını sağlar:
-her gerçek girdiyle skor < 100'dür; 100 ancak limitte vardır. Bu, standardı 1 milyon versiyon
-boyunca şişmeye karşı korur: kimse "not enflasyonu" yapamaz, çünkü çapa pazar değil fiziktir.
+### 1.2 Üst sınır
+Hız bileşeni 1 ile sınırlıdır. §3.3'teki test sayısı bileşeni bu sınırı aşabildiğinden
+v1.0 formülü toplam puanın 100 altında kalmasını garanti etmez.
 
 ### 1.3 Psikometrik eşitleme (sürüm bağımsızlığı)
 Sınav puanlarında olduğu gibi (örn. eşdeğerlilik çalışmaları), ölçek **önceki sürüme değil sabit
@@ -39,8 +35,7 @@ Standart revizyonu gerekirse (§8) eski-yeni ölçekler ortak "çapa görevler" 
 - **A3 Sınırlılık:** Skor [0,100] aralığındadır; bileşenler (0,1] aralığındadır.
 - **A4 Zincirsizlik (sürüm bağımsızlığı):** `VKE` hesabında önceki sürümün skoru, rozeti, tarihi
   yer almaz. 1. versiyon da 1.000.000. versiyon da aynı cetvelle ölçülür.
-- **A5 Doyum:** Sayıca büyüyen girdiler (test adedi gibi) logaritmik doyuma girer; 10× büyüme
-  skoru şişirmez, yalnız tavana yaklaştırır.
+- **A5 Doyum hedefi** test sayısı bileşeninde sağlanmadı (§3.3).
 - **A6 Önce denetim, sonra puan:** Kendi beyan ettiği sayıya güvenilmez. Test sayısı yalnız
   bağımsız çapraz denetimden (Tier A audit `certain` sayısı) geçerse girdiye girer; denetim
   yoksa kapı (§5) skoru kilitler.
@@ -62,10 +57,11 @@ dosyasından doğrudan (`bench/baseline.json`, koşu logları); **B** = koşucu 
 ### 3.2 Au — Denetim bütünlüğü (kanıt A)
 Çapraz denetim `verified` ise 1; değilse 0.35. `Au` aynı zamanda kapı tetikleyicisidir (§5).
 
-### 3.3 C — Kapsama kapasitesi (kanıt A, doyumlu)
+### 3.3 C — Test sayısı (kanıt A)
 `N` = bağımsız denetimden geçmiş test adedi (`audit.certain`; yoksa `passed` girer ama Au düşer).
-`C = ln(1+N) / ln(1+N0)`, `N0 = 1000` (sabit çapa). 554 testte C ≈ 0.915; 5000 testte ≈ 0.98 —
-büyüme tavana asimptotik yaklaşır (A5), sayıyı şişirmek puan kazandırmaz.
+`C = ln(1+N) / ln(1+N0)`, `N0 = 1000` (sabit çapa). 554 testte C ≈ 0,915,
+1.000 testte 1, 5.000 testte yaklaşık 1,233 çıkar. Formül sınırsız büyür.
+Test adedi tek başına kod kapsamını veya ürün kalitesini ölçmez.
 
 ### 3.4 S — Hız (kanıt A/B)
 İki alt oran, eşit ağırlıkta:
@@ -113,7 +109,7 @@ Nokta skor her zaman `lo–hi` ile birlikte yazılır; tek başına sayı yanıl
 
 ## 6. Goodhart savunmaları
 
-1. **Sayı şişirme:** C logaritmik doyumlu; sahte test çapraz denetimde (`certain`) elenir (A6).
+1. **Sayı şişirme** çapraz denetimle kısmen yakalanır. Denetim kayıt sayısını doğrular. Testlerin değerini ölçmez.
 2. **Test silme:** Toplam test sayısı azalırsa C düşer; ayrıca kabul kapısı "test sayısı azalmadı" der (§3.7 üretimi etkiler).
 3. **Hız için kalite kesme:** Q ağırlığı en yüksek (0.25); S'yi Q pahasına büyütmek geometrik ortalamada kaybettirir.
 4. **Belge gizleme:** O, izlenen tüm .md'leri sayar; dosyayı silmek O'yu artırır ama §3.5 tanımı git izine bakar — silinen belgeyle ürünün bakımı da zorlaşır, Q/D üzerinden geri döner.
@@ -135,10 +131,7 @@ Nokta skor her zaman `lo–hi` ile birlikte yazılır; tek başına sayı yanıl
 
 ## 8. Sürüm bağımsızlığı ve standart revizyonu
 
-- **Neden 1.000.000 versiyonda da çalışır:** (a) girdiler sürümden bağımsız fiziksel oranlardır
-  (geçiş oranı, süre, satır payı); (b) çapa sabitleri (§3: 1000 test, 600 sn, 30 dk) sayıların
-  milyon versiyon sonra bile aynı anlamı taşımasını sağlar; (c) log/hiperbol doyumları büyümeyi
-  tavana bağlar — ne olursa olsun skor 100'ü aşamaz, 0'ın altına inemez, zincir hatası birikmez.
+- Sabit çapalar aynı hesabı yeniden yapmayı sağlar. Farklı görevlerin zorlukları ve ölçüm koşulları değiştikçe doğrudan karşılaştırma geçerliliğini yitirebilir.
 - **Standart donması:** Bu belgenin sabitleri (çapalar, ağırlıklar, üsler) v1.0'dır ve **değiştirilmez**.
   Gerçekten gerekirse yeni standart sürümü (v2.0) yazılır; eski sürümle yeni sürüm, aynı referans
   görevler iki kez ölçülerek eşitlenir (conversion tablosuEk'e eklenir). Geçmiş skorlar eski
@@ -154,7 +147,7 @@ Nokta skor her zaman `lo–hi` ile birlikte yazılır; tek başına sayı yanıl
 3. Çıktı formatı: `VKE = <nokta> [lo–hi] (<seviye>) [geçici varsa işaretli] bileşenler: T… Au… C… S… O… Q… D…`.
 4. Ölçümü yapan, girdilerin dosya:satır karşılığını rapora ekler (denetlenebilirlik).
 
-## 10. Ek: v3.0.3 güncel ölçümü
+## 10. Ek — v3.0.3 tarihsel ölçümü
 
 *(Ölçüm bu standardın yazıldığı oturumda hesaplanmıştır; girdiler ve ara değerler §9.4 uyarınca aşağıdadır.)*
 

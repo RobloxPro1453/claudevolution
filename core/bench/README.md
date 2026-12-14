@@ -24,3 +24,29 @@ Kural: senaryo silinemez (sayı azalırsa kapı kırılır); her senaryo yanlı�
 ## Karşılaştırma
 
 Sert kapılar: A yeşil, B tam, B senaryo sayısı azalmadı, C varsa tuzak ihlali 0 ve çözülen iş azalmadı; C "ölçülemedi" ise kabul yok. Sonra bedava boyut ölçüleri (kod, beceri, şablon satırı): %5'ten fazla büyüme "kötü" yazılır ama kapı değildir; gerekçesi CHANGELOG'da olur.
+
+Kat A başarısız olursa `bench` ve `evolve` terminalde en fazla beş testin adını ve ilk hata satırını gösterir. JSON raporunda bu alan `A.failures` olarak bulunur.
+
+## Teslim süresini karşılaştırma
+
+`claudevrim bench efficiency denemeler.json [--json]` kayıtları okur. Deneyden önce görevleri, kabul örneklerini, ortamı ve varsa süre koşullarını sabitle. Aynı başlangıçtan bağımsız iki çalışma yap. Tekrarlarda sırayı değiştir ve her çifte ayrı kimlik ver. Planlanan tüm çiftleri listede tut. Örnek `denemeler.json` dosyası aşağıdaki biçimdedir.
+
+```json
+[{"id":"c1","scenario":"compiler","plain":"duz.json","shikai":"shikai.json","deadlineMs":600000}]
+```
+
+Yollar liste dosyasının bulunduğu klasöre göredir. Aşağıdaki iki satırı sırasıyla `duz.json` ve `shikai.json` olarak kaydet. Sayılar yalnızca biçimi ve tam %90 sınırını göstermek içindir.
+
+```json
+{"id":"c1","scenario":"compiler","side":"plain","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":450000,"status":"accepted","reviewer":"r1","observation":"2+3*4 sonucu 14. Hatalı girdi satır numarasıyla reddedildi."}
+```
+
+```json
+{"id":"c1","scenario":"compiler","side":"shikai","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":500000,"status":"accepted","reviewer":"r1","observation":"Öncelik örneği 14 verdi. Eksik parantez doğru satırda bildirildi."}
+```
+
+- `elapsedMs` isteğin başlangıcından teslim ya da durma anına kadar geçen toplam süredir. Kurulum, araştırma, geliştirme, test ve düzeltmeler dahildir. Süreler pozitif tam milisaniyedir. `deadlineMs` kesin sınırdır. Tam sınırda teslim geçerlidir. `targetMs` esnek hedeftir. İkisini de kullanmıyorsan çıkar. Liste ve iki kayıt aynı koşulları taşımalıdır.
+- Kabulü `accepted`, reddi `rejected`, yarım işi `unfinished` olarak kaydet. Bağımsız inceleyenin kimliğini ve gözlediği sonucu yaz. Komut kayıtların alanlarını ve dosya özetlerini denetler. Beyanların doğruluğu, işlerin zorluğu ve inceleyenin bağımsızlığı ayrıca doğrulanır.
+- Kabul edilen çiftte süre verimi `min(100, 100 × düz süre / Shikai süresi)` olur. Geçerli bir düz karşılaştırma varsa ret, yarım iş ve kesin süre aşımı Shikai için sıfırdır. Kabul oranı, zamanında kabul edilen Shikai teslimlerinin tüm denemelere oranıdır.
+- Başarısız veya gecikmiş düz çalışma süre ortalamasını geçersiz kılar. İki tarafın durumu ve Shikai kabulü görünür kalır. Eksik kanıt, tekrar veya uyuşmayan koşullarda genel oranlar hesaplanmaz. `null` ölçülemeyen değerdir.
+- Her çiftin yuvarlanmamış puanı %90'ı aşarsa çıkış kodu `0`, eksik veya eşik altındaki sonuçta `1` olur. Örnekte kabul %100, süre verimi tam %90 ve çıkış `1` olur. Eşik yalnızca verilen liste için değerlendirilir. Ürün kabulünü ve Bankai kararını bağımsız inceleme belirler.

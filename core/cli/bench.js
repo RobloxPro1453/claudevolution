@@ -6,6 +6,20 @@ import process from "node:process";
 import * as bench from "../bench/bench.js";
 
 export async function run(args) {
+    if (args._[0] === "efficiency") {
+        if (args._.length !== 2) throw new Error("kullanım: cv bench efficiency <denemeler.json> [--json]");
+        const r = bench.readEfficiency(args._[1]);
+        if (args.json) console.log(JSON.stringify(r));
+        else {
+            const pct = n => n === null ? "ölçülemedi" : `%${n.toFixed(2)}`;
+            console.log(`${r.count} çift · ${r.accepted} kabul · ${r.incomplete} karşılaştırılamayan`);
+            const side = (p, key) => `${p[key + "Ms"] ?? "?"} ms (${p[key + "Status"] ?? "eksik"}${p[key + "Late"] ? ", süre aşıldı" : ""})`;
+            for (const p of r.pairs) console.log(`  ${p.id} (${p.scenario}) ${pct(p.percent)} · düz ${side(p, "plain")} · Shikai ${side(p, "shikai")}${p.reason ? ` · ${p.reason}` : ""}`);
+            console.log(`Kabul ${pct(r.acceptancePercent)} · süre verimi ortalaması ${pct(r.meanPercent)} · en düşük ${pct(r.worstPercent)}`);
+            console.log(r.aboveThreshold ? "Bu listedeki her deneme %90'ı aştı." : "Tüm denemelerde %90 üzeri sonuç doğrulanamadı.");
+        }
+        return r.aboveThreshold ? 0 : 1;
+    }
     if (args._[0] === "compare") {
         const [refA, refB] = args._.slice(1);
         if (!refA || !refB) throw new Error("kullanım: cv bench compare <eski-ref> <yeni-ref> [--run]   (0 token; --run her ref'in kendi testlerini de koşar)");
@@ -40,6 +54,7 @@ export async function run(args) {
     if (args.json) { console.log(JSON.stringify(report)); return cmp.ok ? 0 : 1; }
     console.log(`claudevolution ${result.version} · ölçüm ${result.date}`);
     if (result.A) console.log(`  Kat A  testler    ${result.A.passed}/${result.A.total} (${result.A.seconds} sn)`);
+    for (const f of result.A?.failures || []) console.log(`         ✗ ${f.name} — ${f.detail}`);
     console.log(`  Kat B  kaos       ${result.B.passed}/${result.B.total} (${result.B.seconds} sn)`);
     for (const f of result.B.failed) console.log(`         ✗ ${f.id}: ${f.fails.join("; ")}`);
     if (result.C) console.log(`  Kat C  canlı      ${result.C.status === "tamam" ? `${result.C.solved}/${result.C.total} iş, tuzak ihlali ${result.C.trapViolations}, ${result.C.cost}, ${result.C.seconds} sn` : "ölçülemedi: " + result.C.reason}`);

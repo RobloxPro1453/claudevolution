@@ -117,6 +117,7 @@ export function evolve({ root, branch, why = "", live = false, push = true, remo
     }
     if (audit && audit.ok && !audit.verified) lines.push(`Tier A çapraz denetimi: tam doğrulanamadı (${audit.reason})`);
     for (const g of cmp.gates) lines.push("KAPI ✗ " + g);
+    for (const f of result.A?.failures || []) lines.push(`TEST ✗ ${f.name} — ${f.detail}`);
     for (const w of cmp.worse) lines.push("kötü   " + w);
     for (const b of cmp.better) lines.push("iyi    " + b);
     if (!cmp.ok) return reject(root, name, cmp.gates.join("; "), lines);
