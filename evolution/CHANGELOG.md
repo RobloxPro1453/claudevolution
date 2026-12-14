@@ -53,3 +53,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-13 · verim-skalasi (v3.0.4) · VKE-100 verim kalite skalasi standardi kalici kayit (docs/VERIM_SKALASI.md) + K44 karari: her verim evrimi bu cetvelle olculecek, baslangic olcumu v3.0.3 icin 81.9 [80.7-84.1] Enterprise · ölçüler eşit · kabul
 - 2026-12-14 · kaynak-secimi (v3.0.5) · Beceri ve hasat secimini kurulum gerektirmeden gorev baslangicina, niyet kartina ve kod yazan ajana bagla. Urun kabul yol haritasini ekle. · test 554 → 557 · kabul
 - 2026-12-14 · teslim-kararlari (v3.0.6) · Kaynak kararlarini goreve bagla, degisen dosya ve okuma makbuzunu denetle. Mevcut teknolojiyi, kapsami ve acik teslim suresini ilk kararda dikkate al. · test 557 → 560 · kabul
+- 2026-12-14 · urun-denemesi (v3.0.7) · Esnek zaman hedefini kesin sinirdan ayir. Yerel bilesen ve lisans adaylarini sec, ilk calisan turu olc ve gorsel inceleme kanitini dogrula. · test 560 → 565 · kabul
