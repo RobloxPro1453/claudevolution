@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { exists, git, isWindows, readJson, readText, slash, writeJson } from "../lib/util.js";
 import { decodePng, parseIco, pngToIco, pngsToIco } from "./png.js";
 import { closestReference, diffShare, isBlank } from "./image.js";
-import { programFor } from "./program.js";
+import { programFor, projectEvidence, projectMode } from "./program.js";
 import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
 import { readSelection } from "../skills/selection-state.js";
@@ -486,20 +486,45 @@ async function webCheck(cfg, prog, dir, deps) {
     }
 }
 
+async function verifyProject(cfg, mode, results, deps) {
+    const missing = (id, note) => result(id, false, note, { mode: "setup-needed", confidence: "unverified" });
+    const file = cfg.finalForm?.deliverable;
+    const evidence = projectEvidence(cfg);
+    if (file) results.push(result("artifact", !!evidence, evidence ? `Output: ${file}` : `Missing, empty or invalid output: ${file}`));
+    else if (mode === "target") results.push(missing("artifact", "Set finalForm.deliverable to the target package."));
+    else if (!evidence) results.push(result("evidence", false, "Project files could not be read."));
+    const verify = webVerifyParts(cfg.finalForm?.verifyCmd);
+    const run = async (id, cmd) => {
+        const r = await (deps.runProgram || runProgram)(cmd[0], cmd.slice(1), { cwd: cfg.root, seconds: cfg.check?.runSeconds || (cfg.testMinutes || 15) * 60 });
+        return result(id, r.code === 0, `Exit ${r.code}. ${r.text.trim().slice(-500)}`);
+    };
+    if (!verify && (mode === "target" || !results.some(r => r.id === "test")))
+        results.push(missing("verify", mode === "target" ? "Set finalForm.verifyCmd to validate the package." : "Set test or finalForm.verifyCmd to check the expected behavior."));
+    else if (verify && results.every(r => r.passed)) results.push(await run("verify", verify));
+    if (mode === "target") {
+        const target = webVerifyParts(cfg.check?.targetCmd);
+        if (!target) results.push(missing("target", "Target runtime unverified. Set check.targetCmd to the project's device test."));
+        else if (results.every(r => r.passed)) results.push(await run("target", target));
+        else results.push(result("target", false, "Target runtime unverified: prerequisite failed.", { confidence: "unverified" }));
+    }
+    return evidence;
+}
+
 // Runs one round. self = round 0 (the builder's own look, not counted). deps: injectable runner/build.
 export async function runChecks(cfg, { task = null, self = false, deps = {}, now = new Date() } = {}) {
     const start = performance.now();
     const c = cfg.check || {};
-    let prog = deps.program !== undefined ? deps.program : programFor(cfg);
+    const mode = projectMode(cfg);
+    let prog = mode ? null : deps.program !== undefined ? deps.program : programFor(cfg);
     const selection = task && readSelection(cfg.root, task);
     const taskHash = selection?.taskHash || (task ? crypto.createHash("sha256").update(task).digest("hex") : null);
     const timingFile = path.join(checksDir(cfg), taskHash ? `timing-${taskHash}.json` : "timing.json");
-    const fp = fingerprint(cfg, prog) + (taskHash ? `:${taskHash}` : "");
+    const fp = mode ? null : fingerprint(cfg, prog) + (taskHash ? `:${taskHash}` : "");
     const last = lastRound(cfg);
     const n = self ? 0 : (rounds(cfg).filter((x) => x > 0).pop() || 0) + 1;
     const dir = path.join(checksDir(cfg), `round-${n}`);
     const shots = last?.results?.find(r => r.id === "screenshot");
-    if (last && last.passed && last.fingerprint === fp && !deps.force && (!shots || (shots.artifacts.length === 3 &&
+    if (!mode && last && last.passed && last.fingerprint === fp && !deps.force && (!shots || (shots.artifacts.length === 3 &&
         shots.artifacts.every((file, i) => shots.hashes?.[i] && captureHash(path.resolve(cfg.root, file)) === shots.hashes[i])))) {
         const kept = { ...last, round: n, at: now.toISOString(), kept: last.keptFrom || last.round, keptFrom: last.keptFrom || last.round,
             timing: { ...last.timing, buildMs: null, checkMs: null } };
@@ -531,14 +556,16 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
         const tail = t.text.trim().split(/\r?\n/).slice(-6).join(" | ");
         results.push(result("test", t.code === 0, t.code === 0 ? `\`${cfg.test.join(" ")}\` passed.` : `Tests failed (exit ${t.code}): ${tail}`));
     }
-    const layers = layersCheck(cfg.root);
+    const layers = !mode && layersCheck(cfg.root);
     if (layers) results.push(layers);
-    if (c.icon) results.push(iconCheck(cfg));
+    if (!mode && c.icon) results.push(iconCheck(cfg));
     const built = buildOk;
     // The program is looked for again after the build: a fresh project has no .exe before its first build
     // (found by the real template build test: "No program to start" right after "build passed").
     if (built && deps.program === undefined) prog = programFor(cfg);
-    if (built && c.enabled !== false) {
+    let evidence;
+    if (built && mode) evidence = await verifyProject(cfg, mode, results, deps);
+    else if (built && c.enabled !== false) {
         const kind = c.kind && c.kind !== "auto" ? c.kind : prog && isConsoleProgram(prog.program) ? "console" : "window";
         // kind:"web" (D3 web region above): server life cycle + verify, never screenshot/self-test/single-exe.
         if (kind === "web") results.push(await webCheck(cfg, prog, dir, deps));
@@ -557,7 +584,8 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     for (const r of results) { if (r.claims.length > left) { r.note += ` (${r.claims.length - left} more claims not listed)`; r.claims = r.claims.slice(0, left); } left -= r.claims.length; }
     const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), setupNeeded: results.filter((r) => r.mode === "setup-needed").map((r) => r.id), results };
     timing.checkMs = Math.round(performance.now() - start);
-    if (!timing.firstWorkingAt && out.passed && results.some(r => ["screenshot", "runs", "web"].includes(r.id))) {
+    if (mode) out.evidence = evidence || null;
+    if (!timing.firstWorkingAt && out.passed && results.some(r => ["screenshot", "runs", "web", "target"].includes(r.id))) {
         const observed = now.getTime() + timing.checkMs;
         timing.firstWorkingAt = new Date(observed).toISOString();
         timing.firstWorkingMs = Math.max(0, observed - Date.parse(timing.startedAt));

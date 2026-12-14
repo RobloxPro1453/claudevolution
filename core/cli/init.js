@@ -8,6 +8,7 @@ import { exists, git, isWindows, readJson, readText, slash, today, walkFiles, wr
 import { CONFIG_REL, PKG_ROOT, TEMPLATE_DIR, VERSION, defaults, detect } from "../lib/config.js";
 import { writeProject } from "../evolve/merge.js";
 import { planSettings } from "../lib/hooks.js";
+import { targetFor } from "../intent/target.js";
 
 // Line endings and the fill-in date do not make a file "different" (a second init on another day stays a no-op).
 const norm = (s) => s.replace(/\r\n/g, "\n").replace(/\d{4}-\d{2}-\d{2}/g, "<tarih>");
@@ -173,6 +174,7 @@ export function buildConfig(root, name, lang, { adoptMode = false } = {}) {
     cfg.baseBranch = d.baseBranch;
     cfg.build = d.build;
     cfg.test = d.test;
+    if (targetFor("", root).check === "target") cfg.check.kind = "target";
     if (d.codePaths.length) cfg.codePaths = d.codePaths;
     return { cfg, detected: d };
 }

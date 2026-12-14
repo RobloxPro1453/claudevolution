@@ -6,7 +6,7 @@ Referans görüntülerinin nasıl yakalandığı (hangi uygulama, hangi menü li
 
 ## Komutlar
 
-`components.js` görev için en çok iki JS bileşeni önerir. Projede tanımlı paketler önce gelir. Sürüm ve lisans, yerel `node_modules` içindeki paketten okunur. `unverified` durumunda lisans ve sürümü kullanmadan önce kontrol et. Adaylar `kip`, `select`, kaynaklı `intent` ve görev tarifinde görünür. `cv ref license` ile bir kaynak klasörünü ayrıca inceleyebilirsin.
+`components.js` en çok iki aday gösterir. İstekte adı geçen bağımlılıkları `Cargo.toml`, `requirements.txt`, `CMakeLists.txt` ve `package.json` içinde arar. Yaygın JS görevleri için ayrıca hazır adaylar sunar. JS sürümü ve lisansı yerel `node_modules` içinden okunur. Bildirim tek başına kurulum veya lisans kanıtı sağlamaz. `unverified` adayları kullanmadan önce denetle. Bir kaynak klasörünü `cv ref license` ile inceleyebilirsin.
 
 ```
 cv ref name "Görüntü/Ayarlar/Düzeyler..."   → goruntu__ayarlar__duzeyler   (dosya adı kuralı)

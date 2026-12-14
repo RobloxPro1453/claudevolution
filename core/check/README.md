@@ -1,4 +1,31 @@
-# core/check — masaüstü uygulama denetimi (`cv check`)
+# core/check — hedefe göre doğrulama (`cv check`)
+
+`check.kind` ile denetimi seç. `build` ve `test` tanımlıysa önce onlar çalışır. `project` ve `target` her turda kendi komutlarını yeniden çalıştırır. Başarı kodu sıfırdır. Hangi davranışın sınandığını bu komutları yazan proje belirler.
+
+| Tür | Beklenen kanıt |
+|---|---|
+| `project` | Projenin `test` veya `finalForm.verifyCmd` komutu geçmeli. İkisi varsa ikisi de geçmeli. Tanımlı `finalForm.deliverable` boş olmamalı. |
+| `target` | `finalForm.deliverable` dosyası, `finalForm.verifyCmd` ile paket denetimi ve ayrı `check.targetCmd` ile hedefte çalışma gerekir. Eksik cihaz testi `setup-needed` olarak görünür. |
+| `web` | Sunucu veya web doğrulayıcısı ile sağlık kontrolü. |
+| `console` | Yerel programın çıkışı ve yardım seçenekleri. Özel argümanlı araçlar için `project` kullan. |
+| `window` | Ekran görüntüleri ve tanımlı etkileşim adımları. |
+
+Örneğin `.evrim/config.json` içinde kendi araç zincirinin komutlarını ver. Burada örnek dosya adları kullanılıyor.
+
+```json
+{
+  "build": ["cmake", "--build", "build"],
+  "finalForm": {
+    "deliverable": "build/game.vpk",
+    "verifyCmd": ["python", "tests/package_check.py", "build/game.vpk"]
+  },
+  "check": { "kind": "target", "targetCmd": ["python", "tests/device_test.py", "build/game.vpk"] }
+}
+```
+
+Hedef testi gerçek cihazda mı, emülatörde mi koştuğunu çıktısında belirtmeli. `cv check` bu ortamı bağımsız olarak tanımaz. Çıktı veya komutlar değiştiğinde denetimi yenile.
+
+## Masaüstü uygulamaları
 
 Yazılan masaüstü programının **gerçekten açıldığını, bir şey çizdiğini ve asıl işini yaptığını** model jetonu harcamadan, sayıyla gösterir. Ölçüt ve uyarlama kaynağı: Craft Anything `crates/ai/src/rebuild/` (MIT OR Apache-2.0; `THIRD_PARTY_NOTICES.md`).
 

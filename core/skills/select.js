@@ -92,7 +92,12 @@ function excerpt(text, query) {
 export function selectSources(task, options = {}) {
     const { packageRoot = PKG_ROOT, localRoot = process.env.CV_SKILLS_DIR || path.join(packageRoot, "yetenekler"), limit = 3, sourceLimit = 2, lang = "tr", saved } = options;
     const text = fold(task).replace(/\s+/g, " "), query = words(text);
-    const matched = routes.filter(([re]) => re.test(text));
+    const target = options.target;
+    const technical = target && (target.check === "target" || ["compiler", "library", "cli", "service", "game"].includes(target.type));
+    const matched = routes.filter(([re, , id]) => re.test(text) && !(technical && /^R(11|17|61)-/.test(id)));
+    if (technical) matched.unshift([null, ["kanitli-tamamlama-tr", "dogrulanabilir-plan-tr"], "R46-002", target.check === "target"
+        ? "Derleme, paket doğrulaması ve hedefte çalışmayı ayrı kaydet. Cihaz deneyi yoksa açık bırak."
+        : "Örnek girdi ve beklenen çıktıyı karşılaştır. Hata örneğini çalıştır ve sonucu kaydet."]);
     const catalog = harvest(packageRoot), records = catalog.records, warnings = [...catalog.warnings];
     const index = { skills: [] }, byName = new Map();
     const roots = [path.join(packageRoot, "skills", lang === "en" ? "en" : "tr"), path.join(packageRoot, "skills/library"), localRoot];
@@ -103,7 +108,7 @@ export function selectSources(task, options = {}) {
     }
     index.skills = [...byName.values()];
     const counts = { skills: byName.size, harvestedRecords: records.length };
-    const signature = hashText(JSON.stringify([VERSION, lang, limit, sourceLimit, catalog.digest, index.skills]));
+    const signature = hashText(JSON.stringify([VERSION, lang, limit, sourceLimit, catalog.digest, index.skills, target]));
     const byId = new Map(records.map(({ r }) => [r.id, r]));
     const actions = new Map();
     for (const [, , id, action] of matched) if (!actions.has(id)) actions.set(id, action);
@@ -169,7 +174,7 @@ export function renderSelection(selection, { paths = false } = {}) {
     for (const c of selection.components || []) {
         const label = c.version ? `${c.name}@${c.version}` : c.name;
         const mode = { adapt: "uyarlama adayı", "ideas-only": "yalnız fikir", "clean-room": "yalnız davranış", unverified: "sürüm ve lisansı kontrol et" }[c.mode];
-        lines.push(`- ${c.purpose} (JS) · ${label} · ${c.license || "lisans doğrulanmadı"} · ${mode}`);
+        lines.push(`- ${c.purpose} (${c.ecosystem || "JS"}) · ${label} · ${c.license || "lisans doğrulanmadı"} · ${mode}`);
     }
     if (selection.reused) lines.push("Önceki seçimin kaynakları yeniden doğrulandı.");
     for (const d of selection.decisions || []) {

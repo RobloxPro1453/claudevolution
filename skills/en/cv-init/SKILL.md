@@ -61,7 +61,11 @@ Treat the owner's words as a desired **outcome**, not a rigid low-level spec, an
   - `api-yoksa-subagent`: If no cheap API is available, a smaller subagent (`delegate.subagentModel`) or available secondary CLI writes code.
 - **Unattended work:** If it will run while they are away, explain in one sentence that the loop watches quota automatically, and run `cv doctor`; for each `✗`, give plain step-by-step instructions (never edit system settings yourself; never let them paste API keys into chat).
 
-## 2b. When a desktop program is wanted: subtext, first slice, done contract
+## 2b. Match delivery to the project
+
+Compare the `cv intent "<request>"` suggestion with the explicit request, repository documentation, configuration and working examples. You can change the suggested type and stack. A custom target needs no new template. Start with a real input and expected result. Use the project's `build` and `test` commands. For libraries, compilers and custom work select `project` for `check.kind`. Add `finalForm.deliverable` and `finalForm.verifyCmd` as needed. For packages running on another device use `target`, with a package verifier and an independent target test in `check.targetCmd`. Report untested behavior as such after `cv check`. Require a single file only if requested.
+
+### When a desktop program is wanted
 
 The owner says the idea briefly; the purpose, feeling and expectations left unsaid are where revisions come from. Work them out yourself before asking:
 
@@ -69,7 +73,7 @@ The owner says the idea briefly; the purpose, feeling and expectations left unsa
 2. **Few, smart questions:** only where the choice is the owner's and a wrong guess is expensive; with options, in batches of 1-3, at most 7 in all. Budget: ask 1-2 questions for a simple request, at most 7 for a complex one; if the owner says "I don't know", do not press — move on with the safe default that fits the question (data only on this computer, no login, standalone, and the like). Already said in the request? Don't ask (the card says "said in the request"). The owner's word beats every default.
 3. **First slice:** on the `cv stack new <stack> --name "<name>"` skeleton build the real work at once (for a concrete job); take its picture with `cv check --self` and score it item by item against the `desktop-design` checklist. A **mock-up** (empty screens filled with made-up data) only when the request is vague and the owner will choose a look; a mock-up is never offered as a delivery.
 4. **"What I understood":** show the card's 5-8 line summary, the picture and the `cv intent coverage --delivered` table (✓ tried / ✗ failed / ~ not tried) **together**; the owner corrects once. Never hide a missing item.
-5. **Done contract:** `finalForm` = one `.exe` (`deliverable`), `cv check` passes (the window draws, every `--self-test` step passes), the card's acceptance lines. No endless additions: a new wish goes to the next version. Reviews stop a delivery only for a real usage bug; taste and small polish notes do not (metaswarm delivery-scope principle).
+5. **Delivery** requires the actual output path and acceptance criteria in `finalForm`. Run the configured checks with `cv check` and try the primary workflow.
 6. **Coverage:** write the roadmap, tag each item with the `[E:...]` ids it covers; do not present the plan before `cv intent coverage` says "KAPSAM TAMAM".
 
 ## 3. Defaults and when to deviate — you define the framework

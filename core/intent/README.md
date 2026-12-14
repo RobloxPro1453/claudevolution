@@ -13,6 +13,8 @@ Sahibin şartı (2026-11-20): teknik olmayan sahip fikrini kısa söyler; söyle
 
 ## Komutlar
 
+`target.js` istek ve proje ipuçlarından iş türü, biliniyorsa hedef platform ve uygun denetimi önerir. `custom` alanı tanınmayan işleri projenin kendi örneğiyle tanımlar. `intent --apply` boş ayarları doldurur. `check.kind`, `build`, `test` ve `finalForm` üzerinden projenin kendi teslimini tarif edebilirsin. [Denetim türleri](../check/README.md).
+
 `kip`, `select` ve `intent` istekten zaman tercihini çıkarır. `targetSeconds` yaklaşık hedeftir, aşıldığında çalışma devam eder. `deadlineSeconds` kesin sınırdır. Süre belirtilmediyse ikisi de boştur. `intent` JSON'unda yalnız tespit edilen alan eklenir. Bu alanlar ajana yön verir, çalışan bir süreci sonlandırmaz.
 
 ```

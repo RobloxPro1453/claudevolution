@@ -1,4 +1,6 @@
-# core/stack — masaüstü yığını ve çalışan iskelet (`cv stack`)
+# core/stack — teknoloji önerisi ve masaüstü iskeletleri (`cv stack`)
+
+`open` önerisi teknoloji seçimini projenin araç zincirine bırakır. `CMakeLists.txt` ve VitaSDK izleri de tanınır. Hedef cihaz için mevcut derleme düzenini incele, uygun komutları proje ayarlarına yaz.
 
 Önce açık teknoloji tercihi, sonra mevcut proje dosyaları dikkate alınır. `cv stack suggest "<iş>" --dir <dizin>` Electron, Tauri, egui, yaygın web çatıları, Python, Go ve Rust izlerini arar. Önerilen mevcut teknoloji için paketli iskelet gerekmiyor. Yeni masaüstü işinde iki hazır başlangıç egui ve Tauri'dir. İlk derleme süresi yerinde ölçülür.
 

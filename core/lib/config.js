@@ -296,7 +296,8 @@ export function validate(cfg) {
     if (ck !== undefined && ck !== null) {
         if (!isPlainObj(ck)) err("check: nesne olmalı");
         else {
-            if (ck.kind !== undefined && !["auto", "window", "console", "web"].includes(ck.kind)) err("check.kind: auto | window | console | web");
+            if (ck.kind !== undefined && !["auto", "window", "console", "web", "project", "target"].includes(ck.kind)) err("check.kind: auto | window | console | web | project | target");
+            if (ck.targetCmd != null && !isCmd(ck.targetCmd)) err("check.targetCmd: [program, ...] olmalı");
             if (ck.program !== undefined && ck.program !== null && !isCmd(ck.program)) err("check.program: null ya da [\"yol\", \"argüman\", ...]");
             if (ck.selfTest !== undefined && ck.selfTest !== true && !(isPlainObj(ck.selfTest) && (ck.selfTest.steps === undefined || (Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.every((s) => typeof s === "string" && s.trim()))))) err("check.selfTest: { \"steps\": [\"create\", \"save\", ...] }");
             if (ck.referenceGate !== undefined && ck.referenceGate !== null && (!isNum(ck.referenceGate) || ck.referenceGate < 0 || ck.referenceGate > 100)) err("check.referenceGate: null ya da 0-100");
@@ -331,6 +332,11 @@ export function detect(root) {
     if (has("build.ps1")) { d.build = ps("build.ps1"); d.notes.push("build.ps1"); }
     if (has("tests/run.ps1")) { d.test = ps("tests\\run.ps1"); d.notes.push("tests/run.ps1"); }
     if (!d.build && has("Makefile")) { d.build = ["make"]; d.notes.push("Makefile"); }
+    if (!d.build && has("CMakeLists.txt")) {
+        d.notes.push("CMakeLists.txt");
+        if (has("build/CMakeCache.txt")) d.build = ["cmake", "--build", "build"];
+        if (!d.test && has("build/CTestTestfile.cmake")) d.test = ["ctest", "--test-dir", "build", "--no-tests=error"];
+    }
     for (const dir of ["src", "lib", "app", "crates", "tests", "test", "scripts"]) {
         try { if (fs.statSync(path.join(root, dir)).isDirectory()) d.codePaths.push(dir + "/"); } catch (_) { /* absent */ }
     }

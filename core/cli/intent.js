@@ -49,7 +49,7 @@ function resolveAnswers(raw, c) {
             const cardQ = (c.questions || []).find((q) => q.id === id);
             const cardDefault = cardQ && Array.isArray(cardQ.options) && cardQ.default !== undefined && cardQ.options[cardQ.default] !== undefined
                 ? cardQ.options[cardQ.default] : null;
-            out[id] = cardDefault ?? safeDefaultFor(id) ?? value;
+            out[id] = cardDefault ?? safeDefaultFor(id, c.request, c.target) ?? value;
         } else out[id] = value;
     }
     return out;
@@ -59,6 +59,7 @@ function resolveAnswers(raw, c) {
 function collectNext(state, request, limit, budgetOverride) {
     if (!(limit > 0)) return [];
     const sim = {
+        target: state.target,
         answers: { ...(state.answers || {}) },
         asked: [...(state.asked || [])],
         questionBudget: budgetOverride !== undefined ? budgetOverride : state.questionBudget,
@@ -166,14 +167,14 @@ export async function run(args) {
     const request = [sub, ...rest].filter(Boolean).join(" ");
     if (!request) throw new Error("kullanım: cv intent \"<istek>\" [--kind tür] [--apply] [--adaptive] [--lock] [--answers-file json] | coverage | kinds");
     if (args.lock && !args.adaptive) throw new Error("--lock yalnız --adaptive ile kullanılır: cv intent \"<istek>\" --adaptive --lock [--answers-file json]");
-    const c = card(request, { kind: typeof args.kind === "string" ? args.kind : null });
     const projectRoot = resolveProjectRoot(args);
     const dir = projectRoot || (typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
-    const selection = (!args.json || args.apply || args.sources) && projectSelection(projectRoot, request, { dir, lang: args.lang });
+    const c = card(request, { kind: typeof args.kind === "string" ? args.kind : null, root: dir });
+    const selection = (!args.json || args.apply || args.sources) && projectSelection(projectRoot, request, { dir, target: c.target, lang: args.lang });
     if (args.sources) c.selection = selection;
     const guidance = selection && renderSelection(selection);
     const sourceBlock = guidance ? `\n\n## Kaynak önerileri\n\n${guidance}\n` : "";
-    const s = suggest(request, dir);
+    const s = suggest(request, dir, c.target);
     const time = deliveryTime(request);
     if (time.deadlineSeconds) c.deadlineSeconds = time.deadlineSeconds;
     if (time.targetSeconds) c.targetSeconds = time.targetSeconds;
@@ -199,6 +200,7 @@ export async function run(args) {
         const cardHasLike = c.questions.some((q) => q.id === "like");
         const seededAsked = [...new Set([...fileAsked, ...Object.keys(answers).filter((id) => BANK_IDS.has(id) || id === "like")])];
         const state = {
+            target: c.target,
             answers: { ...answers },
             asked: seededAsked,
             questionBudget: budget,
@@ -210,7 +212,9 @@ export async function run(args) {
         unanswered = collectNext(state, request, MAX_QUESTIONS, MAX_QUESTIONS).length;
         effective = Math.min(unanswered, budget);
         nextBatch = collectNext(state, request, Math.min(3, effective));
-        implicit = implicitNeedsFor(request, answers);
+        implicit = c.target.check === "window" ? implicitNeedsFor(request, answers) : c.expectations.map((e, i) => ({
+            id: `i${i + 1}`, text: e.text, why: c.title
+        }));
         specLockInfo = handleSpecLock(args, request, answers, implicit, c.kind);
     }
     // --apply writes (extracted so --json --apply writes first, then prints JSON with `applied`;
@@ -221,22 +225,23 @@ export async function run(args) {
         const file = path.join(root, "docs", "INTENT.md");
         const target = exists(file) ? file + ".new" : file;
         const decisions = `\n\n## Teslim kararı\n\n${s.stack} — ${s.why}\n${delivery}\n`;
-        writeText(target, (args.adaptive ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers)) + decisions + sourceBlock);
+        writeText(target, (args.adaptive && c.target.check === "window" ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers)) + decisions + sourceBlock);
         if (selection) saveSelection(root, request, selection);
         const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
         let healthWritten = false;
         if (own) {
             own.check = own.check || {};
+            if ((!own.check.kind || own.check.kind === "auto") && !own.check.program && c.target.check !== "window") own.check.kind = c.target.check;
             own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
             if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
             own.finalForm = own.finalForm || {};
             // K40: no "Tek .exe" criterion is injected — single-file portability is not a quality bar
             // (the bar is enterprise-grade product quality; DLLs/files shipped with the product are free).
-            if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer (pencere çizer, --self-test adımlarının hepsi geçer)"];
+            if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer"];
             // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
             // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
             // comes with the project template. Only where empty, like the fields above: the owner's value stays.
-            if (s.stack === "rust-tauri") {
+            if (s.stack === "rust-tauri" && c.target.check === "window") {
                 if (!own.finalForm || typeof own.finalForm !== "object" || Array.isArray(own.finalForm)) own.finalForm = {};
                 const vc = own.finalForm.verifyCmd;
                 if (vc == null || vc === "" || (Array.isArray(vc) && vc.length === 0)) {
@@ -290,7 +295,7 @@ export async function run(args) {
     if (delivery) console.log(delivery);
     if (guidance) console.log(guidance);
     if (args.adaptive) {
-        console.log(renderWithImplicit(c, answers, implicit));
+        console.log(c.target.check === "window" ? renderWithImplicit(c, answers, implicit) : renderIntent(c, answers));
         console.log(`Yığın önerisi: ${s.stack} — ${s.why}`);
         console.log(`Karmaşıklık: ${complexity.level} (skor ${complexity.score}), soru bütçesi ${budget}, etkili soru ${effective} (cevapsız ${unanswered}).`);
         if (specLockInfo) console.log(`Kilitli spec: ${specLockInfo.file} (SHA-256 ${String(specLockInfo.sha256).slice(0, 16)}…) ${specLockInfo.written ? "yazıldı." : "doğrulandı; bu koşu kilitli spec ile aynı."}`);

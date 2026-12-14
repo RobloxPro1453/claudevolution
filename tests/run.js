@@ -18,6 +18,8 @@ import { SANDBOX, parseShard, runAll, shardSelection } from "./harness.js";
 
 const FILES = ["core", "evolution", "delegate", "metrics", "adopt", "ref", "docs", "bench", "live", "evolve", "lesson", "claudevrim", "upgrade", "migrate", "fixes", "token", "check", "factory", "night", "office_orchestrator", "m6", "architecture", "flex", "delivered", "checkdrift", "pe", "km1-metrics-guard", "km1-verify-check-council", "skills-registry", "skills-cli", "fleet-pure", "adapters", "efficiency-lab", "adaptive-interview", "intent-adaptive", "master-brain", "project-manager", "statement", "cli-delegate", "cli-misc", "agent-quality"];
 
+FILES.push("target");
+
 function cleanSandbox() { try { fs.rmSync(SANDBOX, { recursive: true, force: true }); } catch (_) { /* temp cleanup is best effort */ } }
 function usageError(msg) {
     console.error(msg + "\nkullanım: node tests/run.js [--shard i/n] [--list]");

@@ -155,7 +155,7 @@
   },
 
   "check": {
-    "_comment": "cv check: masaüstü uygulama denetimi (core/check/README.md). kind: auto | window | console. program: [yol, argüman...] ya da null (o zaman finalForm.deliverable, sonra Cargo.toml'un default-run / pencere paketi). selfTest.steps: uygulamanın --self-test ile ölçmesi gereken adımlar (ör. [\"create\", \"save\", \"reopen\", \"search\"]); boşsa self-test istenmez. referenceGate: referans görüntüye en az yüzde kaç benzemeli (yalnız 'şunu yeniden kur' işlerinde; yeni fikirde null = yalnız not). runSeconds: programın çizip kaydetmesi için süre.",
+    "_comment": "cv check (core/check/README.md). kind: auto | window | console | web | project | target. project uses test or finalForm.verifyCmd. target requires finalForm.deliverable, finalForm.verifyCmd and check.targetCmd as a separate runtime test. program: [path, ...args] for host programs. selfTest.steps and referenceGate apply to window checks.",
     "enabled": true,
     "kind": "auto",
     "program": null,

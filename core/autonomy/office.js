@@ -10,6 +10,7 @@ import { appendText, exists, lines, nowIso, readJson, readText, run, stamp, writ
 import { CONFIG_REL, autonomyDir } from "../lib/config.js";
 import { paceReview, sameWindow } from "./gates.js";
 import { find } from "./recover.js";
+import { projectEvidence, projectMode } from "../check/program.js";
 
 // The last counted `cv check` round (core/check/check.js layout), read without loading the checker.
 function defaultLastRound(cfg) {
@@ -338,13 +339,24 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
 
     // A desktop app with self-test steps is done only when its last `cv check` round passed (M4 done contract).
     const ck = cfg.check || {};
+    const mode = projectMode(cfg);
+    if (mode && !opts.skipCheck) {
+        const last = (opts.lastRound || defaultLastRound)(cfg);
+        if (!last?.passed || !last.evidence || last.evidence !== projectEvidence(cfg))
+            return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, verifyOk: false, criteria, reason: "Güncel çıktı için başarılı cv check kanıtı yok" };
+    }
+    if (ck.kind === "web" && ck.enabled !== false && !opts.skipCheck) {
+        const last = (opts.lastRound || defaultLastRound)(cfg);
+        if (!last?.passed || !last.results?.some(r => r.id === "web" && r.passed))
+            return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, verifyOk: false, criteria, reason: "Başarılı web denetimi yok" };
+    }
     if (ck.enabled !== false && ck.selfTest && Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.length && !opts.skipCheck) {
         const last = (opts.lastRound || defaultLastRound)(cfg);
         if (!last || !last.passed) return { ...base, openCount: 0, doneCount: road.doneCount, deliverable, deliverablePath, verifyOk: false, criteria, reason: last ? `son cv check turu (${last.round}) geçmedi` : "cv check henüz koşmadı (pencere + --self-test)" };
     }
 
-    let verifyOk = null;
-    const parts = splitCmd(ff.verifyCmd);
+    let verifyOk = mode && !opts.skipCheck && ff.verifyCmd ? true : null;
+    const parts = mode && !opts.skipCheck ? null : splitCmd(ff.verifyCmd);
     if (parts) {
         if (opts.skipVerify) {
             verifyOk = null;

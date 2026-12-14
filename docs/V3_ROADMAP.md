@@ -4,6 +4,13 @@
 
 **Hedef** günlük kullanıma hazır bir ürün teslim etmek. Varsayılan olarak süre sınırı yok. “Bi saatte yapsan iyi olur” esnek bir hedeftir. Aşılırsa ana akışı ve görsel kaliteyi koruyarak devam et. Yalnız açıkça kesin bir sınır konduğunda o sınırda dur. Küçük işte tek yürütücü doğrudan çalışır. Birden fazla oturuma yayılan işte kararlar, seçilen yöntemler ve kabul kanıtları sonraki oturuma taşınır. Paket testleri ile ürün kabulü ayrı izlenir. Önceki v3 kapanışı aşağıda tarihsel kayıt olarak duruyor.
 
+**Hedefe göre teslim** için açık istek ve proje ayarları önceliklidir. Tür tahmini yalnız öneri sağlar. Yeni bir hedef, kendi komutları ve çıktı yoluyla doğrulanabilir. Ortak sözleşme sayesinde her platform için ayrı bir eklenti gerekmiyor.
+
+- [x] `intent`, `kip` ve `stack` ortak hedef önerisi kullanıyor. `node tests/run.js --child target` derleyici, CLI, kitaplık, servis, oyun portu, masaüstü ve serbest hedefi karşılaştırır.
+- [x] Görüşme, kurulum ve kaynak seçimi hedefe uyar. Cargo, CMake ve Python bağımlılıklarının adı istekte geçiyorsa yerel aday olarak gösterilir.
+- [x] `check` derleme, test, çıktı, doğrulama ve gerektiğinde hedefte çalışmayı ayrı ölçer. Kaynak veya paket değişirse önceki onay düşer. `target` testleri komut sözleşmesini ve başarısızlıkları kapsar.
+- [ ] Gerçek bir çapraz derlemede paket doğrulayıcısını ve cihaz testini ayrı çalıştır. Denemenin ortamını, süreyi ve sonucu kaydet. Birden çok proje türünde eşleştirilmiş koşular tamamlandığında örnek sayısını ve ortalamayı README'ye ekle.
+
 | Sıra | Yapılacak iş | Kabul ve doğrulama |
 |---|---|---|
 | 1 · Kaynak kullanımı | `kip`, `intent`, görev tarifi ve kod yazan model aynı seçiciden yararlanır. Önce uygun bileşeni veya yöntemi değerlendir, işi çözen kısmı uyarla. | `node tests/run.js --child skills-registry` ile grafik, fotoğraf, Markdown, veresiye, taşıma ve boş eşleşmeyi dene. `factory` ile kurulum gerektirmeyen yolu, `delegate` ile modelin ilk mesajını kontrol et. |
