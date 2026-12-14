@@ -1,11 +1,17 @@
 ---
 name: claudevolution
-description: claudevolution (self-evolving work system for Claude Code, Codex, and Antigravity projects) is installed on this machine; package at {{pkg}}. Use it at the start of a session when the project has .evrim/config.json with "kurulum" "bekliyor" (a new project: read the first message, even "merhaba"; a concrete job is done at once, a vague idea starts the discovery conversation), when a claudevolution package folder sits in the project without .evrim/, when the owner asks to install or adopt claudevolution, or in an empty/new folder with ANY concrete job (first message "yap/build/make ..."): run the kip advisor first ({{pkg}}/bin/cv.cmd kip "<istek>") — it measures scope and picks duz/hafif/tam + a modern stack; following it is never optional to skip silently. Bu makinede claudevolution kurulu; boş klasörde somut işte bile önce kip ölçümü koşar.
+description: claudevolution is installed at {{pkg}}. Use for setup/adoption, projects containing a claudevolution package or .evrim/config.json (including "kurulum" "bekliyor" on first greeting), and ANY concrete coding task in a new/empty folder. Run {{pkg}}/bin/cv.cmd kip "<istek>" first in new folders. Apply its selected skills and research to the task, even in duz mode. Kurulu projede somut işte kaynak seçimini uygula. Boş klasörde önce kip ölçümü koşar.
 ---
 
 # claudevolution: bu makinede kurulu
 
 Paket: `{{pkg}}`; sistemin tamamı `{{pkg}}/README.md`. Claude Code, Codex ve Antigravity için hazırdır. Sahibiyle onun dilinde, sade konuş.
+
+## Somut işte kaynak kullanımı
+
+Yeni klasörde aşağıdaki `kip` çıktısı kaynakları da içerir. Kurulu projede aynı görev için `kip` veya `intent` çıktısı yoksa `"{{pkg}}/bin/cv.cmd" select "<istek>"` çalıştır (Windows dışında `bin/cv`). Tek seçim yeter. `duz` da dahil tüm yollarda paket köküne göre verilen en ilgili beceri bölümünü ve araştırma notunu incele. Yöntemi ilk çalışan dilime uygula. Hazır bileşen veya proje uyuyorsa lisansına göre uyarla. Hasat kaydı tek başına hazır bileşen değildir. Teslimde hangi kaynak hangi değişikliğe yol açtı, nerede sınandı veya neden elendi kısaca belirt. Eşleşme yoksa doğrudan devam et.
+
+## Başlangıç
 
 1. **`.evrim/config.json` var ve `"kurulum": "bekliyor"`:** ilk mesajda (merhaba bile) proje becerilerinden `cv-init` becerisini uygula (`.claude/skills/cv-init/SKILL.md`, `.codex/skills/cv-init/SKILL.md` veya `.agent/skills/cv-init/SKILL.md`). Önce isteği oku: somut iş ("X yap") hemen yapılır, çalışan ilk dilim teslim edilir; belirsiz fikir ya da selam keşif görüşmesini açar.
 2. **`.evrim/config.json` var, kurulum tamam:** projenin `AGENTS.md`'sine uy. Selamlaşmaya `durum` becerisiyle kısa durum ver. `.evrim/version` paketten eskiyse `claudevrim guncelle` öner.

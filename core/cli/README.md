@@ -1,6 +1,6 @@
 # core/cli: komut uygulamaları
 
-`bin/cv.js` tek yönlendiricidir: `COMMANDS` tablosundaki 30 komut adından `core/cli/<ad>.js` içindeki
+`bin/cv.js` tek yönlendiricidir: `COMMANDS` tablosundaki 31 komut adından `core/cli/<ad>.js` içindeki
 `run(args, ctx)` fonksiyonunu dinamik olarak çağırır. Yeni komut = tabloya bir satır + bu klasöre bir dosya;
 ikisi de `architecture.test.js` ile birebir denetlenir.
 
@@ -12,7 +12,7 @@ ikisi de `architecture.test.js` ile birebir denetlenir.
 | İş yürütme | `delegate`, `council`, `intent`, `stack`, `check`, `probe`, `ref` |
 | Evrim/ölçüm | `evolve`, `bench`, `distill`, `lesson`, `statement` |
 | Bildirim | `watch`, `telegram` |
-| Beceri | `skills` |
+| Beceri | `skills`, `select` |
 
 Komut olmayan üç dosya da burada yaşar ama `bin/cv.js` tablosunda yoktur:
 
