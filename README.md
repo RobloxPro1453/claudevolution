@@ -1,148 +1,120 @@
-# claudevolution
+# claudevolution shikai edition
 
-**Claude Code, Codex ve Antigravity'yi tek seferlik sohbet aracından çıkarıp; kalıcı hafızalı, kendi kota temposunu yöneten, plan/kota duyarlı meclis kuran ve ölçülü öz-evrim geçiren otonom bir yazılım ofisine dönüştüren katman.**
+**Kod ajanının bir sonraki oturumda kaldığı yerden devam etmesi için.**
 
-Sahip yalnızca ne istediğini söyler (`HEDEF`); ajan projeyi analiz eder, yaklaşım seçer, işi böler, alt ajanları veya paralel şeritleri orkestre eder, kota penceresini boşa harcamadan hızını ayarlar, işi bitirince (`KARAR: BITTI`) sonucu doğrular ve durur.
+claudevolution, geliştirme kararlarını, kullanılan kaynakları ve test sonuçlarını projenin yanında tutar. Küçük bir düzeltmede kurulum yapmadan öneri alabilir, uzun bir projede hangi işin neden yapıldığını ve hangi kabul ölçütlerinin hâlâ açık olduğunu takip edebilirsin.
 
----
+**Claude Code · Codex · OpenCode · Antigravity**
 
-## Öne Çıkan Yetenekler
+[Son sürümü indir](../../releases/latest) · [Başlangıç rehberi](docs/OWNER_GUIDE.md) · [Yol haritası](docs/V3_ROADMAP.md) · [Sürüm geçmişi](evolution/CHANGELOG.md)
 
-| Yetenek | Ne Sağlar |
-|---|---|
-| **Akıllı Kurulum ve Sürüm Denetimi** | `claudevrim.exe` çift tıklandığında mevcut kurulumu (`vX → vY`) denetler: yeni sürümse günceller, zaten güncel veya daha yeniyse üzerine yazıp bozmaz, eski geliştirici klonunu bile güvenle günceller. |
-| **Çoklu Platform Desteği** | Claude Code (`~/.claude/skills`), Codex CLI (`~/.agents/skills`, `AGENTS.md`) ve Antigravity Desktop/CLI (`.agents/skills`, `.agent/workflows`) tek `cv setup` / `claudevrim init` ile otomatik ayarlanır. |
-| **Otonom Yazılım Ofisi (`TEMPO`)** | Her çevrimde kota ve verimliliği ölçer (`HIZLAN` / `DENGELE` / `FRENLE`), tıkanan yöntemi değiştirir ve kalıcı ilkeleri `.evrim/otonom/KARARNAMELER.md` dosyasına işler. |
-| **Plan / Kota Duyarlı Meclis** | `cv council` karmaşık kararlarda çoklu bakış açısı çalıştırır, sıradan işlerde boşa üst model token'ı yakmaz; bütçeye göre model/ajan derinliğini uyarlar. |
-| **İzole İş Dağıtımı & Doğrulama** | `cv delegate` paralel çalışma şeritleri ve harici API/alt ajan delegasyonu kurar; üretilen çıktılar `cv delegate verify` ile bağımsız doğrulanır. |
-| **Ölçülü Öz-Evrim** | Yeni beceri veya çekirdek değişiklikleri `bench/` altındaki deterministik test + kaos senaryolarından (Kat A + Kat B) ve gizlilik taramasından geçmeden `main` dalına alınmaz. |
+## 1. Başlangıç
 
-### ProMax'te yeni (`v1.0.31` → `v1.0.33`)
+[Releases](../../releases/latest) sayfasından sistemine uygun başlatıcıyı indir ve çalıştır. Windows x64 için `claudevrim.exe`, Linux x64 için `claudevrim-linux`, Apple Silicon için `claudevrim-macos` dosyasını seç. Kurulumdan sonra proje klasöründe yeni bir terminal aç.
 
-- **Veri kaybetmeyen güncelleme:** `cv update --apply` önce yedekler, ayarlarını korur, `--rollback` ile tek komutta geri alır.
-- **Ucuz model motoru:** önbellek dostu bağlam, bulanık düzenleme, kilitli kabul testi; API yoksa ya da bakiye biterse ana modele kendiliğinden devir.
-- **Masaüstü denetimi:** `cv check` derler, pencereyi açar, boş ekranı yakalar, uygulamanın kendi `--self-test` adımlarını koşar; referans koda lisansına göre yaklaşır.
-- **Premium müşteri akışı:** kısa istekten söylenmeyen beklentileri çıkaran `cv intent`, çalışan Rust masaüstü iskeleti (`cv stack`), tek `.exe`, eksik araçlar için tek onaylı kurulum.
-- **Gece fabrikası:** süreçler arası kilit, bozan dalı bulan birleştirme treni, dürüst `STATUS.md`, iş bitince tek Telegram haberi.
-- **Kota bekçisi:** kotayı her adımda izler, planına göre kendini ayarlar, gözetimsiz döngüyü %100'e dayanmadan durdurur.
-- **Yaşayan evrim:** kalıcı bilgi deposu, ölçülü öz-ayar (işe yaramayanı geri alır, ders yazar), Codex/Antigravity kullanım ölçümü, tam İngilizce proje belgeleri.
-- **Esnek çekirdek (`v1.0.32`):** somut istekte maket yerine çalışan ilk dilimi teslim eder; tasarım kütüphanesi, `cv check` kayma/dar pencere/tek-exe denetimi ve karşılama tablosu.
-- **Yayın hazırlık (`v1.0.33`):** KM1+KM2 düzeltmeleri (8 hata), beceri motoru ve filo çekirdeği; kilit ve test düzeltmeleri.
+| Ne yapmak istiyorsun? | Komut |
+| --- | --- |
+| Yeni projeye başlamak | `claudevrim init` |
+| Mevcut projeyi devralmak | `claudevrim adopt` |
+| Önce kurulum gerekip gerekmediğini görmek | `claudevrim kip "CSV dışa aktarma hatasını düzelt"` |
+| Yalnız OpenCode için kurmak | `claudevrim init --platform opencode` |
+| Kurulu başlatıcı ve paket sürümlerini görmek | `claudevrim --version` |
+| Paketi ve bulunduğun projeyi güncellemek | `claudevrim guncelle` |
 
-Deneyip görüşünü yazarsan sistem ondan da öğrenir: GitHub'daki **Issues** sekmesine bir satır yeter (ne yaptın, ne bekledin, ne oldu).
+Ajanında aynı klasörü aç ve yapmak istediğin işi yaz. Fikrin henüz netleşmediyse `merhaba` ile başla. `.evrim/config.json` içindeki `"kurulum": "bekliyor"` değerini gören ajan `cv-init` becerisiyle hedefi ve ilk teslimi netleştirir.
 
----
+## 2. İlk işten teslim kontrolüne
 
-## 1. Hızlı Başlangıç (Son Kullanıcı — 30 Saniye)
+> Markdown görüntüleyicide son açtığım belgeyi hatırla. Dosya taşınmışsa uygulama yine açılsın. Diğer ayarlarımı koru.
 
-1. **[Releases](../../releases) sayfasından** `claudevrim.exe` (Windows; Linux/macOS için `claudevrim-linux` / `claudevrim-macos`) dosyasını indir ve çalıştır.
-   - Başlatıcı paketi `%USERPROFILE%\.claudevrim\bin` (Linux/macOS: `~/.claudevrim/bin`) içine yerleştirir, `PATH`'e ekler ve tüm platformların kullanıcı becerilerini kurar.
-   - Zaten kuruluysa mevcut sürümü karşılaştırır: yeni sürüm varsa günceller, **zaten en güncel sürümse bildirir ve korur**.
-2. Proje klasöründe terminali aç ve tek komut yaz:
-   - **Yeni proje:** `claudevrim init`
-   - **Var olan proje (kodu taşı/devral):** `claudevrim adopt`
-3. Kullanacağın ajanı aç (**Claude Code**, **Codex** veya **Antigravity Desktop/CLI**), proje klasörünü seç ve sohbete yalnızca **`merhaba`** yaz.
-   - `.evrim/DURUM.md` içindeki `"kurulum": "bekliyor"` işaretini gören ajan sohbet içinde kısa kurulum mülakatını başlatır (`cv-init`), hedefi ve yol haritasını kurar.
-   - Sürekli otonom çalıştırmak istediğinde **`/loop başla`** (veya zamanlanmış görevde `otonom becerisini yükle ve bir çevrim yap`) demen yeterlidir.
-4. Paketi sonradan güncellemek için her yerden **`claudevrim guncelle`** (veya yeni indirdiğin `claudevrim.exe`'yi yeniden çalıştır).
+Bu istekte ilk kontrol, bir belgeyi açıp uygulamayı kapattıktan sonra aynı belgeye geri dönebilmektir. İkinci kontrolde dosyayı taşı ve yeniden başlat. Her iki denemede de diğer ayarların korunduğunu doğrula.
 
----
+| Aşama | Ajanın yararlandığı bilgi | Kendin görmek için |
+| --- | --- | --- |
+| Kapsam | İstek, mevcut proje ve önerilen çalışma biçimi | `claudevrim kip "<istek>"` |
+| Kaynak seçimi | İlgili beceriler, araştırma notları ve varsa bileşen adayları | `claudevrim select "<istek>"` |
+| Kabul ölçütleri | Beklenen davranışlar ve açık sorular | `claudevrim intent "<istek>"` |
+| Teknik kontrol | Yapılandırılmış derleme, test ve çalıştırma sonuçları | `claudevrim check --task "<istek>"` |
+| Teslim | Son kontrolde geçen, kalan ve denenmeyen maddeler | `claudevrim intent coverage --delivered` |
 
-## 2. Geliştirici / Elle Kurulum (`git clone`)
+`<istek>` yerine her adımda aynı metni kullan. Ajan seçilen kaynağı nasıl uyguladığını veya neden elediğini kaydedebilir. `claudevrim check last --json` son raporu tekrar derlemeden gösterir.
 
-Önkoşul: **Node ≥ 18 ya da Deno** ve `git`.
+**Süreyi sen belirlersin.** Süre belirtmezsen çalışma açık uçludur. “Bir saatte olsa iyi olur” esnek hedef, “10 dakikayı geçme” kesin sınır olarak yorumlanır. Bu bilgi ajana yön verir. Komutlar kendiliğinden çalışan bir süreci durdurmaz.
 
-```bash
-git clone <paket-depo-url> ~/.claudevrim/paket
-cd ~/.claudevrim/paket
-bin/cv.cmd setup          # Windows (Linux/macOS: bin/cv setup) — makineye bir kez
+**Teslim ölçütünü ürüne göre yaz.** Derleyicide geçerli ve hatalı kaynak örneklerini karşılaştır. Bir konsol portunda paket üretimini ve cihazdaki oynanışı ayrı kaydet. Arayüzde ana işlemi gerçek verilerle dene. [Denetim rehberi](core/check/README.md) otomatik kontrollerin kapsamını açıklar.
+
+### Verimi nasıl ölçüyoruz?
+
+`check --task` kayıtlı görev seçimi varsa o andan, yoksa ilk kontrolden itibaren geçen süreyi ölçer. Raporda derleme süresini ve ilk başarılı çalıştırma kontrolüne ulaşma süresini ayrı görebilirsin.
+
+Farklı proje türleri için güvenilir bir ortalama hız kazancı henüz ölçülmedi. [Önceki denemeler](docs/OTOPSI_2026-12-11.md) tek bir grafik uygulamasına ait. [Ölçüm planında](docs/V3_ROADMAP.md) aynı koşullarda tamamlanan ve yarım kalan denemeler birlikte değerlendiriliyor.
+
+## 3. Kaldığın yerden devam et
+
+`claudevrim status` ile durumu gör. `docs/ROADMAP.md` iş sırasını, `docs/PROGRESS.md` yapılanları, `.evrim/config.json` derleme ve test komutlarını saklar. Ajan değişse bile kararları aynı klasörden okuyabilir.
+
+<details>
+<summary>Gözetimsiz çalışma ve kota</summary>
+
+Destekleyen oturumlarda `/loop başla` yaz veya zamanlanmış göreve “otonom becerisini yükle ve bir çevrim yap” talimatını ver. `cv cycle begin` son durumu ve dersleri okur. Ajan `KARAR` çıktısına göre çalışır, `cv cycle end` ile turu kapatır. Özet `.evrim/otonom/OZET.md` dosyasındadır. Durdurmak için `.evrim/otonom/NOTLAR.md` dosyasına `DUR` yaz.
+
+Varsayılan beş saatlik kota %85 düzeyine geldiğinde `KUCUK` yeni adımı sınırlar. %90 düzeyinde `CIK` çevrimi sonlandırır. Haftalık tavan `60 + 30·f` formülüyle hesaplanır. `f` haftanın geçen kesridir. `cv cycle sleep` bekleme adımını yürütür.
+
+</details>
+
+<details>
+<summary>Kaynak koddan kurulum</summary>
+
+Git ile Node ≥ 18 ya da Deno gerekir. Paketi klonla ve kullanıcı becerisini `cv setup` ile kur.
+
+```sh
+git clone <paket-depo-url> claudevolution
+cd claudevolution
+bin/cv.cmd setup
 ```
 
-Bir projeye uygulamak için proje klasöründe:
+Proje klasöründe Windows için `<paket>/bin/cv.cmd init`, Linux ve macOS için `<paket>/bin/cv init` çalıştır. Var olan kod için `cv adopt` kullan. Paketi `<proje>/claudevolution/` altına kopyaladıysan bu dizini `.gitignore` dosyasına ekle.
 
-```bash
-<paket>/bin/cv.cmd init   # yeni proje (`cv init`; Linux/macOS: bin/cv init)
-<paket>/bin/cv.cmd adopt  # var olan proje (`cv adopt`); --yes ile varsayılan ayarlarla hızlı geçiş
-```
+</details>
 
-- Varsayılan yerleşimde çekirdek kopyası `<proje>/claudevolution/` altında tutulabilir (`.gitignore` ayarlı) ya da makinedeki merkezi `~/.claudevrim/paket` kullanılır; mevcut projeye paket güncellemesi **`cv update --apply`** ile uygulanır (önce yedek alır, dersler/günlük/ayarlarınız silinmez; geri almak: `cv update --rollback`).
-- Kurulum sonrası ajana `"kurulum"` / `merhaba` dendiğinde `cv-init` becerisi proje profilini tamamlar.
+## 4. Dersler ve güncellemeler
 
----
+`cv lesson "<ders>"` proje bilgisini `.evrim/otonom/DERSLER.md` dosyasına ekler. Başka projelerde de geçerli bir ders için kişisel ayrıntıları çıkarıp `cv lesson "<ders>" --evrensel` kullan.
 
-## 3. Günlük kullanım
+Paket deposuna push yetkin yoksa ders `~/.claudevrim/evrensel/DERSLER.md` dosyasında kalır. Makinedeki dersler ile paketin dersleri `.evrim/evrensel.md` içinde birleştirilir. Güncellemede hiçbiri silinmez. `[evrensel→taşındı` işareti aktarımı, `[evrensel]` ise aktarım bekleyen dersi gösterir.
 
-| Sahibi ne der | Ne çalışır |
-|---|---|
-| "durum", "neredeyiz" | `durum` becerisi: değiştirmeden durum + sıradaki paket önerisi (`cv status`) |
-| "çalış", "devam et" | `calis` becerisi: bir tur = bir paket iş (8-30 tarif). Kodu kim yazar: `.evrim/config.json` > `delegate.policy` (aşağıda); `cv delegate which` söyler |
-| zamanlanmış görev "otonom becerisini yükle ve bir çevrim yap" ya da `/loop başla` (eşdeğeri `/loop otonom becerisini çalıştır`) | `otonom` becerisi: **tek çevrim** (aşağıda) |
-| "damıt" | `damit` becerisi: yerel dersleri sınıfla, genel olanı pakete taşı, eski evrim değişikliklerini ölç |
-| `.evrim/otonom/NOTLAR.md`'ye `DUR` / `ÖNCE: <iş>` | döngü durur / o iş öne geçer |
-
-**Otonom çevrim** (`otonom` becerisi): `get_usage` → `cv cycle begin --five <5s %> --week <haftalık %> …` (kilit alır, kota kapısını ve `TEMPO`/`OFIS_MUHAKEMESI` durumunu hesaplar, `get_usage` yoksa `local-blocks` oturum bloklarına düşer, DERSLER + GUNLUK sonu + sahibinin okunmamış notlarını basar) → çıktıdaki `KARAR`a uy: `GO` bir iş adımı, `KUCUK` / `KISITLI` yalnız yarım işi ya da dar adımı bitir, `CIK` → `cv cycle sleep`, `MESGUL` başka oturum çalışıyor, `DUR` sahibi durdurdu, `SIRA_DEGIL` makinede başka projenin sırası, `KARAR: BITTI` → `finalForm` ve yol haritası tamam: çıktıyı doğrula, `OZET.md`'ye sahibinin açacağı kesin yolu yaz ve döngüyü durdur → adım içinde ara sıra `cv gate` (`--auto` ile yerel blok yedeği) ve sıkışma sonrası `cv cycle prime` → iş/kota verimliliği için açık çerçeveli öz-gelişim (`.evrim/otonom/KARARNAMELER.md` veya ders §4) → `OZET.md` → `cv cycle end …` (GUNLUK'e yazar, pencere sonu öz-ayarını yapar, kilidi bırakır, `UYKU` ve `SONRAKI_KAPI` verir) → commit → çık ya da uyu.
-
-**Kodu kim yazar** (`delegate.policy`, kurulumda `cv-init` sorar): `kendisi` hiç dağıtma, ana model yazar (kritik projeler) · `yalniz-api` yalnız API modeli (`delegate.provider`, varsayılan DeepSeek; anahtar yalnız ortam değişkeninde), anahtar yoksa kod işi bekler · `api-yoksa-kendisi` API, yoksa ana model (varsayılan) · `api-yoksa-subagent` API, yoksa daha ucuz Claude alt ajanı (`delegate.subagentModel`) veya uygun yerel CLI (`codex`, `agy`, `gemini`). Çıktılar `cv delegate verify` ile bağımsız doğrulanır.
-
-**Meclis ve açık çerçeve (`cv council` & `.evrim/otonom/KARARNAMELER.md`):** Başmimar veya otonom döngü her zaman ağır alt ajan çağırmaz; plan/kota ve iş zorluğuna göre solo muhakeme veya `cv council --topic "<konu>"` (hafif/derin çoklu bakış) seçer. Örnekler duvar değildir: ajan işe yaramayan yaklaşımdan döner, kendi verimliliğini ölçer ve kalıcı ilkeleri `.evrim/otonom/KARARNAMELER.md`'ye yazar.
-
-**Kota kapıları** (`.evrim/config.json` > `autonomy.gates`, varsayılan): 5 saatlik pencere **%85**'te yeni adım yok (`KUCUK`), **%90**'da çık ve pencere yenilenince +2 dk uyan (`CIK`); haftalık tavan **60 + 30·f** (f = haftanın geçen kesri). Kota okunamazsa tek küçük adım (`local-blocks` yoksa), üç kez üst üste okunamazsa bekle. Kilit 90 dakikada bayatlar; `cv recover [--fix]` takılmayı toparlar.
-
-**Kota bekçisi** (`cv guard`, her projede Claude Code kancası olarak kurulur): kapılar modelin hatırlamasına bağlıydı; bir döngü uzun bir adımda unutup kotayı %100'e kadar yaktı. Bekçi her iş aracından önce ve sonra kendisi bakar: pencere bu hızla sıfırlanmadan dolacaksa `KOTA_TEMPO`, %85'te `KOTA_FRENI (KUCUK)`, %90'da gözetimsiz çalışmada yeni işi **engeller** (commit, `cv` ve uyku açık kalır); sahibi başındayken yalnız uyarır. Yüzdeyi her gerçek okumayla (`get_usage`, `[quota]`, `cv gate --five ..`) bu hesabın planına göre ayarlanan yerel sayaçtan alır; `cv guard --show` ne gördüğünü söyler, `cv doctor` kancanın kurulu olduğunu denetler.
-
-## 4. Evrim kuralı (her oturumda, döngü içinde ya da dışında)
-
-Tekrar eden ya da pahalıya patlayan bir şey öğrendin mi, **o an** tek satır:
-
-| Ders | Komut | Ne olur |
-|---|---|---|
-| Yalnız bu projede geçerli | `cv lesson "<ders>"` | `.evrim/otonom/DERSLER.md`'ye `[yerel]` satırı. Her otonom çevrim başında okunur. |
-| Proje adı çıkınca da doğru | `cv lesson "<genelleştirilmiş ders>" --evrensel` | **Geliştirici makinesinde** hemen pakete: `evrim/ders-…` dalı → `evolution/universal/DERSLER.md` satırı → ölçüm → kabul → sürüm +1 → GitHub'a push. Yerel satır `[evrensel→taşındı vX]`. Ret ya da hata olursa yerelde `[evrensel]` kalır, damıtma yeniden bakar. |
-| Ciddi hata kalıbı | aynı komuta `--hata` | `HATALAR.md` (yerel ya da evrensel) |
-
-Ders genelleştirilmiş olmalı: proje adı, yol, kişisel bilgi, anahtar geçerse paket reddeder.
-
-**İki evrensel katman.** Pakete push yetkisi olmayan bir sahip (claudevrim kurulu, geliştirici değil) için `--evrensel` dersi bu makinenin katmanına yazar: `~/.claudevrim/evrensel/DERSLER.md` (yerel satır `[evrensel→taşındı makine]`). Her projenin gördüğü evrensel dersler iki katmanın birleşimidir: paketin `evolution/universal/` (GitHub'dan, bakımcının) + bu makinenin katmanı; aynı ders bir kez yazılır, hiçbiri silinmez. Birleşik hâl projede `.evrim/evrensel.md` (üretilmiş; `claudevrim init`, `cv update`, `cv lesson` yeniler) ve her otonom çevrimin başında `cv cycle begin` çıktısında. Paketteki yeni evrensel dersler `claudevrim guncelle` ile gelir, makinenin kendi dersleri hiçbir güncellemede kaybolmaz.
-
-**Beceri, şablon ya da kod değişikliği** (ders satırından büyük): paket deposunda `evrim/<ad>` dalında commit → paket klasöründe `cv evolve evrim/<ad> --why "<beklenen etki>"`. Komut ölçer (A: testler, B: 20 kaos senaryosu; ikisi de 0 token; `--live` ile ücretli C katı), `bench/`'e dokunan adayı reddeder (sistem kendi sınavını değiştiremez), gizlilik taraması yapar; geçerse `main`'e `--no-ff` alır, sürümü artırır, `evolution/CHANGELOG.md`'ye yazar ve push eder; geçmezse `evolution/REJECTED.md`. Diğer projeler yeniliği `cv update --apply` ile alır.
-
-**Push:** projenin kendi deposunda push ve uzak depo yok (sahibi istemedikçe). Pakete push yalnız `cv lesson --evrensel` ve `cv evolve` üzerinden olur; elle `git push` yok, zorla push hiç yok.
+Bakımcılar paket değişikliklerini `evrim/<ad>` dalında kaydeder. `cv evolve evrim/<ad> --why "<beklenen etki>"` gizlilik taraması yapar, `bench/` ölçüm takımını korur ve adayı sınar. Kabul edilen değişiklik sürüm geçmişine işlenir ve yayımlanır. Ret gerekçesi `evolution/REJECTED.md` dosyasına yazılır. Pakette push işlemini `cv evolve` veya `cv lesson --evrensel` yürütür. Güncel paketi mevcut projeye uygulamak için `cv update --apply` kullan.
 
 ## 5. Komutlar
 
-```
-claudevrim [kur] | init | guncelle | gelistirici <klon> | surum | <cv komutu>   indirilen başlatıcı (exe)
-cv setup                      makineye bir kez: Claude, Codex ve Antigravity için kullanıcı becerisi
-cv kip "<istek>"              kip danışmanı: isteği + klasörü ölçer, düz/hafif/tam önerir (--apply kurar)
-cv select "<iş>"              beceri ve hasat seçimi, kurulu projede kaynak izi (--json, --used veya --reject)
-cv init | adopt | update      kurulum, göç, paket sürümünü projeye uygulama (--rollback geri alır)
-cv doctor | status            önkoşul denetimi (--install-deps: eksik araç, tek onay); tur, kota, şerit, blok ve hafıza özeti
-cv intent "<istek>" | stack   alt-metin motoru (niyet kartı, söylenmeyen beklentiler); masaüstü yığını + çalışan Rust iskeleti
-cv check                      masaüstü uygulama denetimi: derle, pencere çiziyor mu, --self-test adımları (0 token)
-cv council --topic "<konu>"   plan/kota duyarlı uyarlanabilir mimari meclis
-cv cycle begin|end|sleep|prime  otonom çevrim (TEMPO, BITTI, compaction prime); cv gate [--auto]
-cv tune [--apply] [--evaluate]  öz-ayar: sinyal → tek sınırlı deneme → K koşu sonra tut ya da geri al + ders
-cv usage [--days N]             kullanım ve bütçe: Claude, Codex, Antigravity tokenları + ucuz model harcaması; günlük/proje freni
-cv gate --five N --week N       kota kapısı: 5 saatlik ve haftalık pencere ([--five-resets ISO] [--week-resets ISO])
-cv guard [--event pre|post]     kota bekçisi: her araç çağrısında çalışan kanca (--show şu anki durumu gösterir)
-cv lock status|acquire|release  çevrim kilidi (acquire/release --session ID ile)
-cv recover [--fix]              takılma bulguları (--fix güvenli olanları düzeltir)
-cv delegate which|brief|batch|status|stop|fix|verify|train|note|api-ok|map|ask|scout|auto|run  iş dağıtımı, şeritler, doğrulama, birleştirme treni, çalışan işe not
-cv watch | telegram           canlı STATUS.md (neden bekliyor); bitince tek haber + yetkili uzaktan kumanda
-cv round start|end|show       tur ölçümü (.evrim/metrics.jsonl)
-cv lesson "<ders>" [--evrensel] [--hata]        ders yaz (evrensel: hemen pakete)
-cv statement add|list|supersede  sahip beyanları defteri (kalıcı kararlar tek metin üzerinden)
-cv skills find|list|lint       beceri kaydı: ara, listele, yapı denetimi (--json)
-cv distill [--mark]           damıtma girdisi;  cv evolve evrim/<ad>  pakete ölçülü değişiklik
-cv bench [--live]              paketi ölç (A testler + B kaos; C ücretli); sürüm kıyası compare alt-komutuyla
-cv probe | ref                çalışan uygulamayı yokla; referansla karşılaştır, referans lisansı (uyarla / clean-room)
+Aşağıdaki `cv` yerine kurulu başlatıcıda `claudevrim`, projede Windows için `.evrim\cv.cmd`, Linux ve macOS için `.evrim/cv` yazabilirsin.
+
+<details>
+<summary>Tüm komutları göster</summary>
+
+```text
+cv setup                       Kullanıcı becerilerini kur
+cv init | adopt | update       Proje kur, devral veya güncelle
+cv kip "<istek>"               Çalışma biçimi öner
+cv intent "<istek>" | stack    Kabul ölçütlerini ve teknoloji seçeneklerini incele
+cv select "<istek>" | skills   Kaynak seç veya beceri ara
+cv doctor | status             Kurulumu veya proje durumunu denetle
+cv check                       Teknik kontrolleri çalıştır
+cv probe | ref                 Uygulamayı ve referansları incele
+cv statement | lesson          Kararları ve dersleri kaydet
+cv cycle | round               Otonom çevrimi veya ölçüm turunu yönet
+cv usage | gate | guard        Kullanımı ve kota sınırlarını izle
+cv lock | recover              Çevrim kilidini ve takılmaları incele
+cv council | delegate          Teknik görüş al veya görev dağıt
+cv watch | telegram            İlerlemeyi ve bildirimleri izle
+cv tune | distill              Ayarları değerlendir ve dersleri ayıkla
+cv bench | evolve              Paketi ölç veya sürüm adayını değerlendir
 ```
 
-`cv help` tam listeyi verir. Paket testleri: `node tests/run.js` ya da `deno run -A tests/run.js`.
+</details>
 
-## Belgeler
+## Geliştirici bağlantıları
 
-- Sahibi için sade: [KULLANIM.md](KULLANIM.md) (tek sayfa), [docs/OWNER_GUIDE.md](docs/OWNER_GUIDE.md).
-- Neden böyle: [docs/METHOD.md](docs/METHOD.md), kararlar [docs/DECISIONS.md](docs/DECISIONS.md), değişiklik kuralı [docs/STANDARD.md](docs/STANDARD.md), mimari [ARCHITECTURE.md](ARCHITECTURE.md).
-- Evrim kaydı: [evolution/CHANGELOG.md](evolution/CHANGELOG.md) (her sürüm), [evolution/README.md](evolution/README.md).
-- Paketin geliştirme günlüğü: [docs/PROGRESS.md](docs/PROGRESS.md). Tarihçe (güncel kural değil): `docs/INVENTORY.md`, `docs/REVIEW.md`, `docs/BENCHMARK_PLAN.md`, `docs/FABLE_PROMPT.md`, `docs/examples/`.
+[Komutların ayrıntıları](core/cli/README.md) · [Niyet kartları](core/intent/README.md) · [Referans ve lisans incelemesi](core/reference/README.md) · [Katkı kuralları](AGENTS.md)
+
+Paketin testlerini `node tests/run.js` veya `deno run -A tests/run.js` ile çalıştırabilirsin.
