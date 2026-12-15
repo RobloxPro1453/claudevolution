@@ -23,6 +23,7 @@ import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
 import { readSelection } from "../skills/selection-state.js";
 import { activeScope, exampleConflict, gapMessage, scopeGaps } from "../intent/scope.js";
+import { selfTestClaims } from "../intent/expectations.js";
 import { SCREENSHOT_CONTRACT, SELF_TEST_CONTRACT, projectSteps, verdict } from "./selftest.js";
 
 export const MAX_CLAIMS = 20;
@@ -563,7 +564,6 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     const scope = activeScope(cfg.root);
     const scopeHash = scope?.digest ?? null;
     const conflict = exampleConflict(cfg, c.example, scope);
-    const gaps = scopeGaps(cfg, scope);
     let prog = mode ? null : deps.program !== undefined ? deps.program : programFor(cfg);
     const selection = task && readSelection(cfg.root, task);
     const taskHash = selection?.taskHash || (task ? crypto.createHash("sha256").update(task).digest("hex") : null);
@@ -573,7 +573,8 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     const n = self ? 0 : (rounds(cfg).filter((x) => x > 0).pop() || 0) + 1;
     const dir = path.join(checksDir(cfg), `round-${n}`);
     const shots = last?.results?.find(r => r.id === "screenshot");
-    if (!mode && !c.example && !conflict && !gaps.length && !c.testSteps?.length && !c.cases?.length && last && last.passed && (last.scopeHash ?? null) === scopeHash && last.fingerprint === fp && !deps.force &&
+    if (!mode && !c.example && !conflict && !c.testSteps?.length && !c.cases?.length && last && last.passed && (last.scopeHash ?? null) === scopeHash && last.fingerprint === fp && !deps.force &&
+        !scopeGaps(cfg, scope, selfTestClaims(last.results)).length &&
         (!needsVisual(cfg, shots) || currentReviewInputs(cfg, last)) &&
         (!shots || (shots.artifacts.length === 3 &&
         shots.artifacts.every((file, i) => shots.hashes?.[i] && captureHash(path.resolve(cfg.root, file)) === shots.hashes[i])))) {
@@ -663,10 +664,11 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
             for (const item of c.cases) results.push(await checkExample(cfg, deps, item, `case:${item.id}`));
         }
     }
-    if (gaps.length) results.push(result("scope", false, gapMessage(gaps), { mode: "setup-needed", confidence: "unverified" }));
     // At most MAX_CLAIMS claims in all: a capped list says so (a cut list must never look complete).
     let left = MAX_CLAIMS;
     for (const r of results) { if (r.claims.length > left) { r.note += ` (${r.claims.length - left} more claims not listed)`; r.claims = r.claims.slice(0, left); } left -= r.claims.length; }
+    const gaps = scopeGaps(cfg, scope, selfTestClaims(results));
+    if (gaps.length) results.push(result("scope", false, gapMessage(gaps), { mode: "setup-needed", confidence: "unverified" }));
     const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), setupNeeded: results.filter((r) => r.mode === "setup-needed").map((r) => r.id), results };
     if (scopeHash) out.scopeHash = scopeHash;
     if (mode) out.evidence = evidence || null;

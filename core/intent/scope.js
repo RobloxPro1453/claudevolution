@@ -39,11 +39,13 @@ export function activeScope(root) {
 
 // A green test reports only what it measured. Keep explicit decisions even when a
 // project's hand-edited criteria omitted them. Never infer a test from prose.
-export function scopeGaps(cfg, scope) {
+export function scopeGaps(cfg, scope, selfTest = () => null) {
     if (!scope) return [];
     const steps = new Set([...(cfg.check?.testSteps || []), ...(cfg.check?.cases || []).map(c => c.id)]);
     const criteria = (cfg.finalForm?.criteria || []).map(s => String(s).trim());
     const gaps = [];
+    const body = s => s.replace(/^\[E:[\w-]+\]\s*/, "");
+    const used = new Set();
     let fence = "";
     for (const raw of scope.text.split("\n")) {
         const line = raw.trim();
@@ -64,12 +66,12 @@ export function scopeGaps(cfg, scope) {
         if ((!decision && id === "owner-example") || (!decision && !steps.size)) continue;
         // Adaptive locks number needs separately from the generated project card.
         const matches = criteria.filter(c => c.startsWith(`[E:${id}]`));
-        const body = s => s.replace(/^\[E:[\w-]+\]\s*/, "");
         const same = scope.locked && !matches.length ? criteria.filter(c => body(c) === body(text)) : matches;
         const key = same[0]?.match(/^\[E:([\w-]+)\]/)?.[1] || id;
-        if (same.length !== 1 || (matches.length && same[0] !== text) || !steps.has(key)) {
-            gaps.push({ id: key, text, detail: "Ölçüt metnini finalForm.criteria ile eşleştirin ve sınamaya bağlayın." });
-        }
+        const proof = steps.has(key) ? key : selfTest(key)?.title;
+        if (same.length !== 1 || (matches.length && same[0] !== text) || !proof || used.has(proof)) {
+            gaps.push({ id, text, detail: "Ölçüt metnini finalForm.criteria ile eşleştirin ve ayrı bir sınamaya bağlayın." });
+        } else used.add(proof);
     }
     return gaps;
 }

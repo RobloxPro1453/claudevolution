@@ -13,6 +13,7 @@ import { find } from "./recover.js";
 import { projectEvidence, projectMode, TARGET_EVIDENCE_VERSION } from "../check/program.js";
 import { needsVisual, productReview } from "../check/review.js";
 import { activeScope, exampleConflict, gapMessage, scopeGaps } from "../intent/scope.js";
+import { selfTestClaims } from "../intent/expectations.js";
 import { measuredCase, measuredStep } from "../check/selftest.js";
 
 // The last counted `cv check` round (core/check/check.js layout), read without loading the checker.
@@ -345,7 +346,7 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
     const mode = projectMode(cfg);
     const last = !opts.skipCheck && (opts.lastRound || defaultLastRound)(cfg);
     const scope = opts.skipCheck ? null : activeScope(cfg.root);
-    const gaps = scopeGaps(cfg, scope);
+    const gaps = scopeGaps(cfg, scope, selfTestClaims(last?.results));
     if (gaps.length) return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: gapMessage(gaps) };
     if (!opts.skipCheck && exampleConflict(cfg, ck.example, scope)) {
         return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Etkin kullanıcı örneği ile proje ayarlarını eşleştirin." };

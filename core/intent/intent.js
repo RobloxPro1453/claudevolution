@@ -14,21 +14,15 @@
 //      (LoopTroop PROM5 coverage verification idea).
 import fs from "node:fs";
 import path from "node:path";
-import { exists, readJson, readText } from "../lib/util.js";
-import { PKG_ROOT } from "../lib/config.js";
+import { exists, readText } from "../lib/util.js";
+import { kinds, selfTestClaims } from "./expectations.js";
 import { projectCard, targetFor } from "./target.js";
 import { activeScope, scopeGaps } from "./scope.js";
 import { projectEvidence } from "../check/program.js";
 import { measuredCase, measuredStep } from "../check/selftest.js";
 
-export const EXPECT_DIR = path.join(PKG_ROOT, "templates", "expectations");
+export { EXPECT_DIR, kinds } from "./expectations.js";
 export const MAX_QUESTIONS = 7;
-
-export function kinds() {
-    let files = [];
-    try { files = fs.readdirSync(EXPECT_DIR).filter((f) => f.endsWith(".json")).sort(); } catch (_) { /* none */ }
-    return files.map((f) => readJson(path.join(EXPECT_DIR, f), null)).filter(Boolean);
-}
 
 const lower = (s) => String(s || "").toLocaleLowerCase("tr");
 // Ranked kinds for a request: keyword hits (a longer keyword weighs more). [] when nothing matches.
@@ -158,21 +152,7 @@ export function delivered(cfg, round) {
     if (round && (round.scopeHash ?? null) !== (scope?.digest ?? null)) round = null;
     if (cfg.check?.testSteps?.length && !round?.evidence) round = null;
     if (round?.evidence && cfg.root && round.evidence !== projectEvidence(cfg)) round = null;
-    const claims = new Map();
-    for (const r of Array.isArray(round?.results) ? round.results : []) {
-        for (const c of Array.isArray(r?.claims) ? r.claims : []) {
-            if (!c) continue;
-            const m = String(c.title || "").match(/^self-test:\s*(.+)$/i);
-            if (m) claims.set(lower(m[1].trim()), c);
-        }
-    }
-    // Expectation ids are not always step names (no-data-loss -> save, main-action -> act, csv -> export):
-    // the catalogue's id -> step mapping is what a self-test claim can be matched by.
-    const stepById = new Map();
-    for (const k of kinds()) for (const e of k.expectations || []) {
-        const step = lower(e.step || "");
-        if (step && !stepById.has(lower(e.id))) stepById.set(lower(e.id), step);
-    }
+    const selfTest = selfTestClaims(round?.results);
     const items = ((cfg.finalForm && cfg.finalForm.criteria) || []).map((text) => {
         const t = String(text);
         const m = t.match(/\[E:([\w-]+)\]/);
@@ -189,12 +169,11 @@ export function delivered(cfg, round) {
             const measured = measuredStep(round, m[1]);
             return { text: t, id: m[1], state: !measured ? "untried" : measured.passed ? "pass" : "fail", detail: measured?.detail || "" };
         }
-        const step = stepById.get(lower(m[1]));
-        const c = claims.get(lower(m[1])) || (step ? claims.get(step) : undefined);
+        const c = selfTest(m[1]);
         if (!c) return { text: t, id: m[1], state: "untried", detail: "" };
         return { text: t, id: m[1], state: c.passed ? "pass" : "fail", detail: c.detail || "" };
     });
-    for (const gap of scopeGaps(cfg, scope)) {
+    for (const gap of scopeGaps(cfg, scope, selfTest)) {
         const index = gap.id ? items.findIndex(item => item.id === gap.id) : -1;
         const pending = { ...gap, state: "untried" };
         if (index < 0) items.push(pending);

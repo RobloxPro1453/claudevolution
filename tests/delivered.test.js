@@ -9,6 +9,20 @@ import { checkFinalForm } from "../core/autonomy/office.js";
 import { delivered, renderDelivered } from "../core/intent/intent.js";
 import { main as cliMain } from "../bin/cv.js";
 import { checkDigest } from "../core/delegate/spec.js";
+import { buildSpecLock } from "../core/intent/adaptive-interview.js";
+
+test("karar: iki kilitli ihtiyaç tek metin eşleşmesiyle kapanamaz", async () => {
+    const root = tmpDir("lock-map");
+    const cfg = { root, check: { kind: "project", cases: [{ id: "save", input: "a", expected: "a" }],
+        exampleCmd: ["node", "-e", "console.log(process.env.CV_EXAMPLE_INPUT)"] }, finalForm: { criteria: ["[E:save] Kaydet"] } };
+    const lock = ids => writeJson(path.join(root, ".evrim/intent-spec.json"), buildSpecLock({ request: "Kaydet", needs: ids.map(id => ({id, text:"Kaydet"})) }).payload);
+    lock(["need-1", "need-2"]);
+    const bad = await runChecks(cfg);
+    eq(bad.setupNeeded, ["scope"]);
+    ok(delivered(cfg, bad).items.some(i => i.id === "need-2" && i.state === "untried"));
+    lock(["need-1"]);
+    ok((await runChecks(cfg)).passed);
+});
 
 test("karar: yeşil proje testine rağmen bağımsız sınır örneği yanlış sonucu yakalar", async () => {
     const root = tmpDir("direct-cases"), product = path.join(root, "filter.cjs");
