@@ -2,9 +2,77 @@
 // whether every finalForm criterion was really tried (✓ passed, ✗ failed, ~ not tried), not just "done".
 import path from "node:path";
 import { eq, ok, test, tmpDir } from "./harness.js";
-import { writeJson } from "../core/lib/util.js";
+import { readText, writeJson, writeText } from "../core/lib/util.js";
+import { defaults, validate } from "../core/lib/config.js";
+import { runChecks } from "../core/check/check.js";
+import { checkFinalForm } from "../core/autonomy/office.js";
 import { delivered, renderDelivered } from "../core/intent/intent.js";
 import { main as cliMain } from "../bin/cv.js";
+
+test("proje akışı: mevcut test bir kez koşar, yalnız ölçülen kararı doğrular ve eksik kanıtı yeniden açar", async () => {
+    const root = tmpDir("use-flow"), file = path.join(root, "test.cjs"), log = path.join(root, ".evrim/calls");
+    const cmd = ["node", "test.cjs"];
+    const project = { root, kurulum: "tamam", test: cmd, check: { kind: "project", testSteps: ["skip-empty", "order"] },
+        finalForm: { verifyCmd: cmd, criteria: ["[E:skip-empty] Boş kayıtları at", "[E:order] Sırayı koru", "[E:other] Diğer"] } };
+    writeText(path.join(root, "docs/ROADMAP.md"), "- [x] Kayıtları ayıkla");
+    const product = path.join(root, "clean.cjs");
+    writeText(product, "module.exports = rows => [...new Set(rows)]");
+    writeText(file, `const fs = require('node:fs'), clean = require('./clean.cjs');
+        fs.appendFileSync('.evrim/calls', 'x');
+        const rows = clean(['b', '', 'a', 'a']);
+        if (process.env.CV_TEST_REPORT) fs.writeFileSync(process.env.CV_TEST_REPORT, JSON.stringify({version:1, steps:[
+            {step:'skip-empty', passed:!rows.includes(''), detail:JSON.stringify(rows)},
+            {step:'order', passed:rows[0]==='b', detail:'ilk ' + rows[0]},
+            {step:'other', passed:true, detail:'bildirim'}]}));`);
+    const states = r => delivered(project, r).items.map(i => i.state);
+    const wrong = await runChecks(project);
+    eq([wrong.passed, states(wrong)], [false, ["fail", "pass", "untried"]]);
+    ok(delivered(project, wrong).items[0].detail.includes('""'));
+    writeText(product, "module.exports = rows => [...new Set(rows.filter(Boolean))]");
+    const good = await runChecks(project);
+    eq([good.passed, states(good), checkFinalForm(project).done], [true, ["pass", "pass", "untried"], true]);
+    eq(readText(log), "xx", "test ve aynı verifyCmd iki turda toplam iki çağrı");
+    const damaged = structuredClone(good);
+    delete damaged.evidence;
+    eq(states(damaged), ["untried", "untried", "untried"]);
+    damaged.evidence = good.evidence;
+    const stepResult = damaged.results.find(r => r.id === "test-steps");
+    stepResult.claims[0].passed = "false";
+    eq(states(damaged)[0], "untried");
+    stepResult.claims = [];
+    eq(checkFinalForm(project, null, { lastRound: () => damaged }).done, false);
+    writeText(path.join(root, "docs/INTENT.md"), "Kapsam değişti");
+    eq(states(good), ["untried", "untried", "untried"]);
+    eq(checkFinalForm(project).done, false);
+    writeText(file, "console.log('ok')");
+    const missing = await runChecks(project);
+    eq([missing.passed, states(missing), checkFinalForm(project).done], [false, ["untried", "untried", "untried"], false]);
+});
+
+test("proje akışı: bozuk, yinelenen, gözlemsiz veya eksik adım başarı sayılmaz", async () => {
+    const root = tmpDir("flow-invalid"), file = path.join(root, "test.cjs");
+    const project = { root, test: ["node", "test.cjs"], check: { kind: "project", testSteps: ["order"] }, finalForm: { criteria: ["[E:order] sırayı koru"] } };
+    const step = { step: "order", passed: true, detail: "b,a" };
+    for (const steps of [null, [], [step, { ...step, passed: false }], [{ ...step, detail: " " }], [{ ...step, passed: "true" }], [{ ...step, detail: {} }]]) {
+        writeText(file, `if(process.env.CV_TEST_REPORT) require('node:fs').writeFileSync(process.env.CV_TEST_REPORT, ${JSON.stringify(JSON.stringify({ steps }))})`);
+        const round = await runChecks(project);
+        eq([round.passed, round.setupNeeded, delivered(project, round).items[0].state], [false, ["test-steps"], "untried"]);
+    }
+});
+
+test("proje akışı: yalnız tanımlı, tekil ve proje testine ait ölçütler seçilebilir", () => {
+    const cfg = defaults();
+    cfg.finalForm.criteria = ["[E:order] sıralama", "[E:owner-example] örnek"];
+    const invalid = values => {
+        cfg.check.testSteps = values;
+        return validate(cfg).errors.some(s => s.includes("check.testSteps"));
+    };
+    cfg.test = null;
+    ok(invalid(["order"]));
+    cfg.test = ["node", "test.cjs"];
+    for (const values of ["order", ["missing"], ["order", "order"], ["owner-example"], [42]]) ok(invalid(values));
+    ok(!invalid(["order"]));
+});
 
 // The owner's list: two criteria with a self-test step, one with an id that no step covers, one plain line.
 const cfg = {

@@ -30,6 +30,7 @@ function existingStack(root) {
     if (exists(path.join(root, "go.mod"))) return ["go", "go.mod"];
     if (cargo) return ["rust", "Cargo.toml"];
     if (pkg?.main || pkg?.scripts?.start || pkg?.scripts?.dev) return ["node", "package.json"];
+    if (/^\s*node(?:\.exe)?\s+/i.test(pkg?.scripts?.test || "")) return ["node", "package.json / scripts.test"];
     return null;
 }
 

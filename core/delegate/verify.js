@@ -10,6 +10,7 @@ import * as configLib from "../lib/config.js";
 import { allowFakeKey, isSensitiveFile } from "../evolve/privacy.js";
 import { chat, provider } from "./agent.js";
 import { checkDigest, parseAcceptance } from "./spec.js";
+import { projectSteps } from "../check/selftest.js";
 
 const TEST_FILE_RE = /(^|\/)(?:tests?|__tests__|specs?)\//i;
 const TEST_NAME_RE = /(?:^|\/)(?:test|spec)[._-][^/]*$|\.(?:test|spec)\.[a-z0-9]+$|_test\.[a-z0-9]+$/i;
@@ -845,9 +846,18 @@ export async function verifyTask(root, taskId, opts = {}) {
                         testOk = false;
                         checks.test = { ok: false, skipped: true, code: 1 };
                     } else {
-                        const tr = runImpl(cfg.test[0], cfg.test.slice(1), { cwd: wt.cwd, timeoutMs: (cfg.testMinutes || 15) * 60000 });
-                        testOk = !!tr.ok;
+                        const options = { cwd: wt.cwd, timeoutMs: (cfg.testMinutes || 15) * 60000 };
+                        const steps = cfg.check?.testSteps;
+                        const dir = steps?.length && fs.mkdtempSync(path.join(os.tmpdir(), "cv-flow-"));
+                        let tr, observations;
+                        try {
+                            if (dir) options.env = { ...process.env, CV_TEST_REPORT: path.join(dir, "test-steps.json") };
+                            tr = runImpl(cfg.test[0], cfg.test.slice(1), options);
+                            if (dir) observations = projectSteps(readText(options.env.CV_TEST_REPORT, ""), steps);
+                        } finally { if (dir) fs.rmSync(dir, { recursive: true, force: true }); }
+                        testOk = !!tr.ok && (!steps?.length || observations?.passed === true);
                         checks.test = { ok: testOk, skipped: false, code: tr.code };
+                        if (observations) checks.test.steps = observations;
                         if (!testOk) {
                             findings.push({
                                 category: "test_failed",
@@ -855,7 +865,7 @@ export async function verifyTask(root, taskId, opts = {}) {
                                 blocker: true,
                                 protects: "Tests must pass",
                                 evidence: `test exit ${tr.code}: ${String(tr.text || "").trim().split(/\r?\n/).slice(-3).join(" | ")}`,
-                                description: `Independent test run failed (exit ${tr.code})`
+                                description: observations && !observations.passed ? observations.note : `Independent test run failed (exit ${tr.code})`
                             });
                         }
                     }
@@ -924,6 +934,8 @@ export async function verifyTask(root, taskId, opts = {}) {
     const hasBlocker = findings.some((f) => f.blocker === true || f.blocker === "yes");
     const verdict = hasBlocker ? "FAIL" : "PASS";
     const ok = verdict === "PASS";
+    // A skipped attempt cannot turn stale or missing measurements into a fresh receipt.
+    if (opts.skipRun && !checks.receipt.fresh) return { ok, verdict, taskId, branch, base, treeSha, checks, findings };
     const timestamp = new Date().toISOString();
 
     const payload = {

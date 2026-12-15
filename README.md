@@ -58,6 +58,8 @@ Yeni bir proje türü için kendi komutlarını kullanabilirsin. [Denetim rehber
 
 **Arayüzlü ürünlerde** `claudevrim check` teknik sonucu gösterir. `claudevrim check review --template` ile inceleme taslağı alabilirsin. [Görsel inceleme](core/check/README.md#ürün-kabulü) ana işlemi, ekranları ve kullanıcı kararını kaydeder. `claudevrim check review` son incelemenin hâlâ geçerli olup olmadığını gösterir.
 
+Projenin kendi testi kullanıcı akışını zaten ölçüyorsa `check.testSteps` ile ilgili kabul ölçütünü seç. `claudevrim intent coverage --delivered` hangi adımın geçtiğini, kaldığını veya denenmediğini gösterir. [Mevcut teste bağlama örneği](core/check/README.md#mevcut-testle-kullanıcı-akışını-doğrulama).
+
 ### Verimi nasıl ölçüyoruz?
 
 `check --task` kayıtlı görev seçimi varsa o andan, yoksa ilk kontrolden itibaren geçen süreyi ölçer. Derleme, test, dosya denetimi, doğrulama ve hedefte çalıştırma sürelerini ayrı gösterir. Proje ve cihaz denetiminde test ile doğrulama komutu birebir aynıysa o turda bir kez çalışır. Cihaz testi için ayrı bir komut gerekir.

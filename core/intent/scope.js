@@ -25,13 +25,16 @@ export function activeScope(root) {
     const lock = loadSpecLock(root);
     if (lock) {
         const timing = deliveryGuidance(deliveryTime(lock.request));
-        return { digest: lock.payloadSha256, text: [lock.spec, timing].filter(Boolean).join("\n") };
+        return { digest: lock.payloadSha256, text: [lock.spec, timing].filter(Boolean).join("\n"),
+            examples: [acceptanceExample(lock.answers)].filter(Boolean), incompleteExample: incompleteExample(lock.answers) };
     }
     const file = path.join(root, "docs/INTENT.md");
     if (!exists(file)) return null;
-    const text = readText(file).replace(/\r\n/g, "\n").split(/^## Kaynak önerileri\s*$/m)[0].trim();
+    // Owners can append decisions anywhere, including below the generated reference list.
+    const text = readText(file).replace(/\r\n/g, "\n").trim();
     if (!text) return null;
-    return { digest: createHash("sha256").update(text).digest("hex"), text };
+    const examples = [...text.matchAll(/^[ \t]*(?:[-*+][ \t]+)?(\[E:owner-example\].*)$/gm)].map(m => m[1].trim());
+    return { digest: createHash("sha256").update(text).digest("hex"), text, examples };
 }
 
 export function scopeBrief(scope) {
@@ -45,10 +48,15 @@ export function acceptanceExample(answers) {
     return `[E:owner-example] ${JSON.stringify(input)} → ${JSON.stringify(expected)}`;
 }
 
-export function exampleConflict(cfg, example) {
+export function incompleteExample(answers) {
+    return (Object.hasOwn(answers, "input") || Object.hasOwn(answers, "expected")) && !acceptanceExample(answers);
+}
+
+export function exampleConflict(cfg, example, scope) {
     const expected = acceptanceExample(example);
     const stored = cfg.check?.example;
-    const criterion = cfg.finalForm?.criteria?.find(line => line.startsWith("[E:owner-example]"));
+    const criteria = cfg.finalForm?.criteria || [];
     if (stored && acceptanceExample(stored) !== expected) return true;
-    return !!criterion && criterion !== expected;
+    return !!scope?.incompleteExample || !!scope?.examples?.some(line => line !== expected) ||
+        criteria.some(line => line.trim().startsWith("[E:owner-example]") && line.trim() !== expected);
 }

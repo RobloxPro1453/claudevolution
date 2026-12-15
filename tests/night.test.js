@@ -108,6 +108,13 @@ test("gece: sahip notu çalışan işin sonraki adımına bir kez verilir; makbu
     eq((await verifyTask(v.root, "T-001", { cfg: v, skipRun: true })).checks.receipt.fresh, true);
     const other = await verifyTask(v.root, "T-001", { cfg: { ...v, test: nodeArgs("process.exit(3)") }, skipRun: true });
     ok(!other.ok && other.findings.some((f) => f.category === "stale_receipt" && /other commands/.test(f.description)), "başka komutla ölçülmüş makbuz kanıt değil");
+    const flows = { ...v, check: { kind: "project", testSteps: ["order"] }, finalForm: { criteria: ["[E:order] İlk sırayı koru"] } };
+    eq((await verifyTask(v.root, "T-001", { cfg: flows })).ok, false, "rapor üretmeyen test kullanıcı akışını kanıtlamaz");
+    flows.test = ["node", "-e", `require('node:fs').writeFileSync(process.env.CV_TEST_REPORT, JSON.stringify({steps:[{step:'order',passed:true,detail:'ilk b'}]}))`];
+    ok((await verifyTask(v.root, "T-001", { cfg: flows })).ok);
+    flows.finalForm.criteria[0] = "[E:order] Son sırayı koru";
+    const staleFlow = await verifyTask(v.root, "T-001", { cfg: flows, skipRun: true });
+    eq([staleFlow.ok, staleFlow.checks.receipt.fresh], [false, false]);
 });
 
 test("gece: Telegram yalnız bitince bir kez; yalnız yetkili sohbet; kapatma yalnız tek kullanımlık kodla", async () => {
