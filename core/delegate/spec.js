@@ -49,6 +49,7 @@ export function needsScout(specText) {
 // made with other commands is not evidence for these (OMK spec 099: a pass from a withdrawn check).
 export function checkDigest(cfg, specText = "", scope = activeScope(cfg.root)) {
     const inputs = { build: cfg.build || null, test: cfg.test || null, acceptance: parseAcceptance(specText).cmd, scope: scope?.digest };
+    if (cfg.check?.cases?.length) inputs.cases = { cases: cfg.check.cases, command: cfg.check.exampleCmd, criteria: cfg.finalForm?.criteria };
     if (cfg.check?.testSteps?.length) inputs.flows = { steps: cfg.check.testSteps, criteria: cfg.finalForm?.criteria, kind: cfg.check.kind,
         program: cfg.check.program, verify: cfg.finalForm?.verifyCmd };
     return crypto.createHash("sha256").update(JSON.stringify(inputs)).digest("hex").slice(0, 16);

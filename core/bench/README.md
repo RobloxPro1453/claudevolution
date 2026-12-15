@@ -52,3 +52,9 @@ Rapor yolları liste klasörüne, çıktı ve görüntü yolları ilgili raporun
 - Kabul edilen çiftte süre verimi `min(100, 100 × düz süre / Shikai süresi)` olur. Geçerli bir düz karşılaştırma varsa ret, yarım iş ve kesin süre aşımı Shikai için sıfırdır. Kabul oranı, zamanında kabul edilen Shikai teslimlerinin tüm denemelere oranıdır.
 - Başarısız veya gecikmiş düz çalışma süre ortalamasını geçersiz kılar. İki tarafın durumu ve Shikai kabulü görünür kalır. Eksik kanıt, tekrar veya uyuşmayan koşullarda genel oranlar hesaplanmaz. `null` ölçülemeyen değerdir.
 - Her çiftin yuvarlanmamış puanı %90'ı aşarsa çıkış kodu `0`, eksik veya eşik altındaki sonuçta `1` olur. Örnekte kabul %100, süre verimi tam %90 ve çıkış `1` olur. Eşik yalnızca verilen liste için değerlendirilir. Ürün kabulünü ve Bankai kararını bağımsız inceleme belirler.
+
+### İmzalı inceleme
+
+Standart komut beyan edilen süreleri hesaplar. Bankai değerlendirmesinde `claudevrim bench efficiency denemeler.json --strict --review-key inceleyen.pem --json` kullan. `--strict` tek başına güvenilen açık anahtar olmadığı için başarısız olur. `--review-key` sıkı denetimi otomatik açar. `aboveThreshold` süre hesabıdır. `verifiedAboveThreshold` ayrıca doğrulanmış inceleme imzası gerektirir.
+
+İnceleyen kişi listeyi, iki tarafın çıktılarını, sürelerini ve kullanıcı kararlarını bağımsız olarak kontrol eder. Kendi kopyasında komutun `--json` çıktısındaki `reviewDigest` değerini üretir. Bu değer liste içeriğini, iki raporu ve çıktı özetlerini bağlar. 64 karakterlik metni satır sonu eklemeden Ed25519 ile imzalar. Ham imza `denemeler.json.sig` dosyasında yer alır. Değerlendiren kişi inceleyenin açık anahtarını (SPKI PEM) ayrı ve güvenilir bir kanaldan alır. İmza, anahtar sahibinin o kaydı imzaladığını gösterir. Bağımsızlığı ve kullanıcı beğenisini ayrıca doğrula.

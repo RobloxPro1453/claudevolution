@@ -25,7 +25,7 @@ export function activeScope(root) {
     const lock = loadSpecLock(root);
     if (lock) {
         const timing = deliveryGuidance(deliveryTime(lock.request));
-        return { digest: lock.payloadSha256, text: [lock.spec, timing].filter(Boolean).join("\n"),
+        return { digest: lock.payloadSha256, text: [lock.spec, timing].filter(Boolean).join("\n"), locked: true,
             examples: [acceptanceExample(lock.answers)].filter(Boolean), incompleteExample: incompleteExample(lock.answers) };
     }
     const file = path.join(root, "docs/INTENT.md");
@@ -35,6 +35,49 @@ export function activeScope(root) {
     if (!text) return null;
     const examples = [...text.matchAll(/^[ \t]*(?:[-*+][ \t]+)?(\[E:owner-example\].*)$/gm)].map(m => m[1].trim());
     return { digest: createHash("sha256").update(text).digest("hex"), text, examples };
+}
+
+// A green test reports only what it measured. Keep explicit decisions even when a
+// project's hand-edited criteria omitted them. Never infer a test from prose.
+export function scopeGaps(cfg, scope, selfTest = () => null) {
+    if (!scope) return [];
+    const steps = new Set([...(cfg.check?.testSteps || []), ...(cfg.check?.cases || []).map(c => c.id)]);
+    const criteria = (cfg.finalForm?.criteria || []).map(s => String(s).trim());
+    const gaps = [];
+    const body = s => s.replace(/^\[E:[\w-]+\]\s*/, "");
+    const used = new Set();
+    let fence = "";
+    for (const raw of scope.text.split("\n")) {
+        const line = raw.trim();
+        if (fence) {
+            if (line.startsWith(fence) && !line.replaceAll(fence[0], "").trim()) fence = "";
+            continue;
+        }
+        fence = line.match(/^(`{3,}|~{3,})/)?.[1] || "";
+        if (fence) continue;
+        const content = line.replace(/^[-*+]\s+/, "");
+        const decision = /^(?:Ek karar|Additional decision)\s*:\s*/i.exec(content);
+        const text = content.slice(decision?.[0].length || 0);
+        const id = text.match(/^\[E:([\w-]+)\]/)?.[1];
+        if (!id) {
+            if (decision) gaps.push({ id: null, text: content, detail: "Karara [E:id] ekleyip bir sınamaya bağlayın." });
+            continue;
+        }
+        if ((!decision && id === "owner-example") || (!decision && !steps.size)) continue;
+        // Adaptive locks number needs separately from the generated project card.
+        const matches = criteria.filter(c => c.startsWith(`[E:${id}]`));
+        const same = scope.locked && !matches.length ? criteria.filter(c => body(c) === body(text)) : matches;
+        const key = same[0]?.match(/^\[E:([\w-]+)\]/)?.[1] || id;
+        const proof = steps.has(key) ? key : selfTest(key)?.title;
+        if (same.length !== 1 || (matches.length && same[0] !== text) || !proof || used.has(proof)) {
+            gaps.push({ id, text, detail: "Ölçüt metnini finalForm.criteria ile eşleştirin ve ayrı bir sınamaya bağlayın." });
+        } else used.add(proof);
+    }
+    return gaps;
+}
+
+export function gapMessage(gaps) {
+    return `Kapsamda kanıtsız karar var. ${gaps[0].text} — ${gaps[0].detail} cv intent coverage --delivered`;
 }
 
 export function scopeBrief(scope) {

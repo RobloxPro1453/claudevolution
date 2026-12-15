@@ -202,6 +202,7 @@ const isCmd = (v) => v === null || (Array.isArray(v) && v.length > 0 && v.every(
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 const isPlainObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const validExample = v => isPlainObj(v) && [v.input, v.expected].every(s => typeof s === "string" && s.length <= 16000 && !s.includes("\0"));
 const isOptStr = (v) => v === undefined || v === null || typeof v === "string";
 
 // Returns { errors, warnings } in the owner's language (plain Turkish).
@@ -309,7 +310,16 @@ export function validate(cfg) {
                     err("check.testSteps: finalForm.criteria içinden en çok 20 benzersiz ölçüt kimliği seçin. owner-example ayrı sınanır.");
                 else if (ids.length && !cfg.test) err("check.testSteps için test komutunu tanımlayın.");
             }
-            if (ck.example != null && (!isPlainObj(ck.example) || ![ck.example.input, ck.example.expected].every(s => typeof s === "string" && s.length <= 16000 && !s.includes("\0")))) err("check.example: input ve expected en fazla 16000 karakterlik metin olmalı");
+            if (ck.example != null && !validExample(ck.example)) err("check.example: input ve expected en fazla 16000 karakterlik metin olmalı");
+            if (ck.cases != null) {
+                const criteria = Array.isArray(cfg.finalForm?.criteria) ? cfg.finalForm.criteria : [];
+                const used = new Set(Array.isArray(ck.testSteps) ? ck.testSteps : []);
+                if (!Array.isArray(ck.cases) || ck.cases.length > 20 || ck.cases.some(item => {
+                    if (!validExample(item) || typeof item.id !== "string" || !/^[\w-]+$/.test(item.id) || item.id === "owner-example" || used.has(item.id)) return true;
+                    used.add(item.id);
+                    return criteria.filter(line => String(line).match(/\[E:([\w-]+)\]/)?.[1] === item.id).length !== 1;
+                })) err("check.cases: en çok 20 örnek tanımlayın. Her örnek için tek bir ölçüte ait benzersiz id, input ve expected metinleri gerekir. testSteps ve owner-example ayrı sınanır.");
+            }
             if (ck.program !== undefined && ck.program !== null && !isCmd(ck.program)) err("check.program: null ya da [\"yol\", \"argüman\", ...]");
             if (ck.selfTest !== undefined && ck.selfTest !== true && !(isPlainObj(ck.selfTest) && (ck.selfTest.steps === undefined || (Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.every((s) => typeof s === "string" && s.trim()))))) err("check.selfTest: { \"steps\": [\"create\", \"save\", ...] }");
             if (ck.referenceGate !== undefined && ck.referenceGate !== null && (!isNum(ck.referenceGate) || ck.referenceGate < 0 || ck.referenceGate > 100)) err("check.referenceGate: null ya da 0-100");

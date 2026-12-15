@@ -62,6 +62,13 @@ export function projectSteps(text, required) {
     return { passed: claims.length > 0 && claims.every(c => c.passed), claims, note: "Proje testinde ölçülen kullanıcı akışları" };
 }
 
+export function measuredCase(round, id) {
+    if (!round?.evidence || !Array.isArray(round.results)) return null;
+    const rows = round.results.filter(r => r?.id === `case:${id}`);
+    const row = rows[0];
+    return rows.length === 1 && typeof row.passed === "boolean" && row.confidence === "observed" && !row.mode ? row : null;
+}
+
 export function measuredStep(round, id) {
     if (!round?.evidence || !Array.isArray(round.results)) return null;
     const reports = round.results.filter(r => r?.id === "test-steps");

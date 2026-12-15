@@ -1,7 +1,7 @@
 // Compare only the planned pairs. This measures time to an accepted result, not product quality.
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { assessReview, fileHash } from "../check/review.js";
 
 const text = value => typeof value === "string" && value.trim().length > 0;
@@ -62,9 +62,21 @@ export function efficiency(rows) {
         aboveThreshold: !incomplete && worstPercent > 90, pairs };
 }
 
+// The verifier supplies the public key separately. The suite cannot select its own reviewer.
+function signedReview(file, keyFile, digest) {
+    if (!text(keyFile)) return false;
+    try {
+        const pem = fs.readFileSync(keyFile, "utf8").trim();
+        if (!pem.startsWith("-----BEGIN PUBLIC KEY-----")) return false;
+        const key = createPublicKey(pem);
+        return key.asymmetricKeyType === "ed25519" && verify(null, Buffer.from(digest), key, fs.readFileSync(`${file}.sig`));
+    } catch { return false; }
+}
+
 // Read reports only. Never execute a command from a measurement file.
-export function readEfficiency(file) {
-    const rows = JSON.parse(fs.readFileSync(file, "utf8"));
+export function readEfficiency(file, { reviewKey } = {}) {
+    const manifest = fs.readFileSync(file, "utf8");
+    const rows = JSON.parse(manifest);
     const dir = path.dirname(file);
     function report(row, side) {
         if (!text(row?.[side])) return null;
@@ -78,5 +90,10 @@ export function readEfficiency(file) {
         } catch { return null; }
     }
     if (!Array.isArray(rows)) throw new Error("Denemeler JSON dizisi olmalı");
-    return efficiency(rows.map(row => ({ ...row, plain: report(row, "plain"), shikai: report(row, "shikai") })));
+    const runs = rows.map(row => ({ ...row, plain: report(row, "plain"), shikai: report(row, "shikai") }));
+    const result = efficiency(runs);
+    const evidence = runs.map(({ plain, shikai }) => [plain, shikai].map(run => [run?.evidence, run?.outputHash]));
+    const reviewDigest = createHash("sha256").update(JSON.stringify(["cv-efficiency-v1", manifest, evidence])).digest("hex");
+    const reviewVerified = !result.incomplete && signedReview(file, reviewKey, reviewDigest);
+    return { ...result, reviewDigest, reviewVerified, verifiedAboveThreshold: reviewVerified && result.aboveThreshold };
 }

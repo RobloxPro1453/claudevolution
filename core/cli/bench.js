@@ -7,8 +7,9 @@ import * as bench from "../bench/bench.js";
 
 export async function run(args) {
     if (args._[0] === "efficiency") {
-        if (args._.length !== 2) throw new Error("kullanım: cv bench efficiency <denemeler.json> [--json]");
-        const r = bench.readEfficiency(args._[1]);
+        if (args._.length !== 2) throw new Error("kullanım: cv bench efficiency <denemeler.json> [--strict] [--review-key <public.pem>] [--json]");
+        const strict = Object.hasOwn(args, "strict") || Object.hasOwn(args, "review-key");
+        const r = bench.readEfficiency(args._[1], { reviewKey: args["review-key"] });
         if (args.json) console.log(JSON.stringify(r));
         else {
             const pct = n => n === null ? "ölçülemedi" : `%${n.toFixed(2)}`;
@@ -16,9 +17,11 @@ export async function run(args) {
             const side = (p, key) => `${p[key + "Ms"] ?? "?"} ms (${[p[key + "Status"] ?? "eksik", p[key + "Review"], p[key + "Late"] && "süre aşıldı"].filter(Boolean).join(", ")})`;
             for (const p of r.pairs) console.log(`  ${p.id} (${p.scenario}) ${pct(p.percent)} · düz ${side(p, "plain")} · Shikai ${side(p, "shikai")}${p.reason ? ` · ${p.reason}` : ""}`);
             console.log(`Kabul ${pct(r.acceptancePercent)} · süre verimi ortalaması ${pct(r.meanPercent)} · en düşük ${pct(r.worstPercent)}`);
-            console.log(r.aboveThreshold ? "Bu listedeki her deneme %90'ı aştı." : "Tüm denemelerde %90 üzeri sonuç doğrulanamadı.");
+            console.log(r.reviewVerified ? "İnceleme imzası doğrulandı." : "Beyana dayalı hesap. İnceleme imzası doğrulanmadı.");
+            if (strict && !r.reviewVerified) console.log("Bağımsız değerlendirme için liste imzasını ve --review-key seçeneğini kontrol edin.");
+            else console.log(r.aboveThreshold ? "Bu listedeki her süre oranı %90'ı aştı." : "Tüm denemelerde %90 üzeri sonuç doğrulanamadı.");
         }
-        return r.aboveThreshold ? 0 : 1;
+        return (strict ? r.verifiedAboveThreshold : r.aboveThreshold) ? 0 : 1;
     }
     if (args._[0] === "compare") {
         const [refA, refB] = args._.slice(1);

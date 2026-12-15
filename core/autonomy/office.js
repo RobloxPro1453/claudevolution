@@ -12,8 +12,9 @@ import { paceReview, sameWindow } from "./gates.js";
 import { find } from "./recover.js";
 import { projectEvidence, projectMode, TARGET_EVIDENCE_VERSION } from "../check/program.js";
 import { needsVisual, productReview } from "../check/review.js";
-import { activeScope, exampleConflict } from "../intent/scope.js";
-import { measuredStep } from "../check/selftest.js";
+import { activeScope, exampleConflict, gapMessage, scopeGaps } from "../intent/scope.js";
+import { selfTestClaims } from "../intent/expectations.js";
+import { measuredCase, measuredStep } from "../check/selftest.js";
 
 // The last counted `cv check` round (core/check/check.js layout), read without loading the checker.
 function defaultLastRound(cfg) {
@@ -344,13 +345,20 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
     const ck = cfg.check || {};
     const mode = projectMode(cfg);
     const last = !opts.skipCheck && (opts.lastRound || defaultLastRound)(cfg);
-    if (!opts.skipCheck && exampleConflict(cfg, ck.example, activeScope(cfg.root))) {
+    const scope = opts.skipCheck ? null : activeScope(cfg.root);
+    const gaps = scopeGaps(cfg, scope, selfTestClaims(last?.results));
+    if (gaps.length) return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: gapMessage(gaps) };
+    if (!opts.skipCheck && exampleConflict(cfg, ck.example, scope)) {
         return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Etkin kullanıcı örneği ile proje ayarlarını eşleştirin." };
     }
     if (ck.testSteps?.length && !opts.skipCheck && (last?.passed !== true || !ck.testSteps.every(id => measuredStep(last, id)?.passed === true) ||
         !last.results.some(r => r?.id === "test-steps" && r.passed === true) ||
         (!mode && (!last.evidence || last.evidence !== projectEvidence(cfg))))) {
         return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Proje testinde kullanıcı akışları doğrulanmadı. cv check çalıştır." };
+    }
+    if (ck.cases?.length && !opts.skipCheck && (last?.passed !== true || !ck.cases.every(c => measuredCase(last, c.id)?.passed === true) ||
+        (!mode && last.evidence !== projectEvidence(cfg)))) {
+        return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Güncel sınır örnekleri doğrulanmadı. cv check çalıştır." };
     }
     if (ck.example && !opts.skipCheck && (!last?.passed || !last.results?.some(r => r.id === "example" && r.passed) ||
         (!mode && (!last.evidence || last.evidence !== projectEvidence(cfg))))) {

@@ -15,6 +15,7 @@ import { verdict } from "../core/check/selftest.js";
 import { builtProgram, cargoPrograms, readToml } from "../core/check/program.js";
 import { iconCheck, isConsoleProgram, runChecks, staleExeCheck, summary } from "../core/check/check.js";
 import { detectLicense } from "../core/reference/license.js";
+import { delivered } from "../core/intent/intent.js";
 import { migrate, planUpdate } from "../core/cli/migrate.js";
 
 const solid = (w, h, v = 200) => ({ width: w, height: h, rgba: new Uint8Array(w * h * 4).fill(v) });
@@ -107,6 +108,20 @@ function appProject(label, mode) {
     git(["add", "-A"], dir); git(["commit", "-qm", "app"], dir);
     return loadConfig(dir);
 }
+
+test("karma kanıt: uygulamanın kaydetme sınaması ile metin örneği birlikte geçer", async () => {
+    const cfg = appProject("mixed-cases", "good");
+    const criteria = ["[E:no-data-loss] Kaydet", "[E:blank] Boş girdiyi koru"];
+    cfg.finalForm.criteria = criteria;
+    cfg.check.cases = [{ id: "blank", input: "", expected: "" }];
+    cfg.check.exampleCmd = ["node", "-e", "console.log(process.env.CV_EXAMPLE_INPUT)"];
+    writeText(path.join(cfg.root, "docs/INTENT.md"), criteria.join("\n"));
+    const r = await runChecks(cfg);
+    ok(r.passed, summary(r));
+    eq(delivered(cfg, r).totals.pass, 2);
+    r.results = r.results.filter(item => item.id !== "self-test");
+    eq(delivered(cfg, r).totals.untried, 1, "yalnız ayarda yazılı olması yeterli değil");
+});
 
 test("check: uçtan uca tur — çizen uygulama geçer, değişmeyince sonuç geçerli kalır, boş ekran ve eksik self-test kalır", async () => {
     const cfg = appProject("app-good", "good");
