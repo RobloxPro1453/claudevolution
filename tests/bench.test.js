@@ -13,6 +13,27 @@ function pair(id, ms = 100) {
     return { id, scenario: "compiler", surface: "nonvisual", plain: run, shikai: { ...structuredClone(run), elapsedMs: ms, evidence: `${id}-shikai` } };
 }
 
+test("pilot: kabul ve hızlı süre pilotu puanlamaz, iki tarafın ham gözlemleri saklanır", () => {
+    const row = pair("trial", 45);
+    row.pilot = true;
+    row.plain.firstWorkingMs = 77;
+    row.shikai.firstWorkingMs = 30;
+    const r = bench.efficiency([row]);
+    eq([r.meanPercent, r.worstPercent, r.acceptancePercent, r.aboveThreshold, r.incomplete], [null, null, null, false, 1]);
+    const p = r.pairs[0];
+    eq([p.reason, p.plainFirstWorkingMs, p.shikaiFirstWorkingMs, p.plainMs, p.shikaiMs], ["pilot", 77, 30, 90, 45]);
+    delete row.pilot;
+    row.shikai.pilot = true;
+    row.shikai.status = "pending";
+    eq(bench.efficiency([row]).pairs[0].reason, "pilot");
+    row.shikai.status = "accepted";
+    delete row.shikai.pilot;
+    row.shikai.firstWorkingMs = 46;
+    eq(bench.efficiency([row]).pairs[0].reason, "shikai.firstWorkingMs");
+    delete row.shikai.firstWorkingMs;
+    eq(bench.efficiency([row]).meanPercent, 100);
+});
+
 test("verim: kullanıcı reddi teknik kabulden üstün, eksik inceleme sıfırdan ayrılır", () => {
     const row = pair("quick", 50);
     row.shikai.review.ownerVerdict = "rejected";

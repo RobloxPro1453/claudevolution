@@ -2,6 +2,8 @@
 
 `open` önerisi teknoloji seçimini projenin araç zincirine bırakır. `CMakeLists.txt` ve VitaSDK izleri de tanınır. Hedef cihaz için mevcut derleme düzenini incele, uygun komutları proje ayarlarına yaz.
 
+Node projelerinde `kip` ve `select`, mevcut test komutunu ve varsa `engines.node` aralığını gösterir. `main` alanı olmasa da `node` ile başlayan bir test veya bağımlılıklarda bildirilen Mocha, Jest, Vitest, Ava ya da Tap komutu yeterlidir. `packageManager` alanında npm, pnpm veya Yarn belirtilmişse öneri ve `init` o yöneticiyi kullanır. Sürüm aralığı tek başına uyumluluğu kanıtlamaz. Değişiklikten önce testleri çalıştır. Kütüphanenin teslim paketini ayrı bir tüketicide dene.
+
 Önce açık teknoloji tercihi, sonra mevcut proje dosyaları dikkate alınır. `cv stack suggest "<iş>" --dir <dizin>` Electron, Tauri, egui, yaygın web çatıları, Python, Go ve Rust izlerini arar. Önerilen mevcut teknoloji için paketli iskelet gerekmiyor. Yeni masaüstü işinde iki hazır başlangıç egui ve Tauri'dir. İlk derleme süresi yerinde ölçülür.
 
 | Dosya | Tek işi |

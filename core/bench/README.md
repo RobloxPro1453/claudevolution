@@ -37,6 +37,8 @@ Kat A başarısız olursa `bench` ve `evolve` terminalde en fazla beş testin ad
 
 Rapor yolları liste klasörüne, çıktı ve görüntü yolları ilgili raporun klasörüne göredir. Aşağıdaki iki satırı sırasıyla `duz.json` ve `shikai.json` olarak kaydet. Örnek çıktı dosyaları `a.txt` ve `b.txt` yalnızca `14` içerir. Satır sonu eklemeden oluşturmak için `node -e "for(const f of ['a.txt','b.txt'])require('fs').writeFileSync(f,'14')"` kullan. Bu yapay örnek yalnızca biçimi ve tam %90 sınırını gösterir.
 
+İkinci çalışma ilk çözümü gördüyse veya ölçüm aracı tur sırasında değiştiyse liste satırına ya da ilgili rapora `"pilot": true` ekle. Ham süreler görünür kalır. Pilot içeren listenin ortalaması, en düşük sonucu ve kabul oranı hesaplanmaz. İmza bu kuralı değiştirmez. İlk çalışan örneği ayrıca ölçtüysen rapora `firstWorkingMs` ekle. İstekten ilk başarılı tüketici denemesine kadar geçen bu süre pozitif tam milisaniye olmalı ve `elapsedMs` değerini aşmamalı.
+
 ```json
 {"id":"c1","scenario":"compiler","side":"plain","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":450000,"status":"accepted","output":"a.txt","review":{"outputHash":"8527a891e224136950ff32ca212b45bc93f69fbb801c3b1ebedac52775f99e61","builder":"dev","reviewer":"r1","ownerVerdict":"accepted","observation":"2+3*4 sonucu 14. Hatalı girdi satır numarasıyla reddedildi."}}
 ```

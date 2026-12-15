@@ -333,6 +333,16 @@ export function validate(cfg) {
     return { errors, warnings };
 }
 
+// Shared by init and read-only stack advice. Only select known package managers.
+export function packageCommands(pkg) {
+    const manager = /^(npm|pnpm|yarn)(?:@[^\s]+)?$/.exec(pkg?.packageManager)?.[1] || "npm";
+    const { build, test } = pkg?.scripts || {};
+    return {
+        build: typeof build === "string" && build.trim() ? [manager, "run", "build"] : null,
+        test: typeof test === "string" && test.trim() && !/no test specified/i.test(test) ? [manager, "test"] : null,
+    };
+}
+
 // Best-effort detection for cv init. Never runs anything in the project; only looks at files.
 export function detect(root) {
     const has = (f) => exists(path.join(root, f));
@@ -342,10 +352,8 @@ export function detect(root) {
     const ps = (file) => ["powershell", "-ExecutionPolicy", "Bypass", "-File", file];
     if (has("package.json")) {
         const pkg = readJson(path.join(root, "package.json"), {});
-        const s = pkg.scripts || {};
-        if (pkg.name) d.name = String(pkg.name).replace(/^@[^/]+\//, "");
-        if (s.build) d.build = ["npm", "run", "build"];
-        if (s.test && !/no test specified/.test(s.test)) d.test = ["npm", "test"];
+        if (pkg?.name) d.name = String(pkg.name).replace(/^@[^/]+\//, "");
+        Object.assign(d, packageCommands(pkg));
         d.notes.push("package.json");
     } else if (has("Cargo.toml")) { d.build = ["cargo", "build"]; d.test = ["cargo", "test"]; d.notes.push("Cargo.toml"); }
     else if (has("go.mod")) { d.build = ["go", "build", "./..."]; d.test = ["go", "test", "./..."]; d.notes.push("go.mod"); }
