@@ -43,6 +43,8 @@ Bu istekte ilk kontrol, bir belgeyi açıp uygulamayı kapattıktan sonra aynı 
 
 **Süreyi sen belirlersin.** Süre belirtmezsen çalışma açık uçludur. “Bir saatte olsa iyi olur” esnek hedef, “10 dakikayı geçme” kesin sınır olarak yorumlanır. Bu bilgi ajana yön verir. Komutlar kendiliğinden çalışan bir süreci durdurmaz.
 
+**İşin doğru yapıldığını bir örnekle göster.** `claudevrim intent "<istek>" --answers-file cevaplar.json --apply` ile amacı, kapsam dışı işleri ve beklenen sonucu kaydedebilirsin. Görev ajanı bu kararları alır. `claudevrim intent coverage --delivered` hangi örneğin gerçekten denendiğini gösterir. [Çalıştırılabilir örneğe bak](core/intent/README.md#kullanıcı-örneği).
+
 **Teslim ölçütünü ürüne göre yaz.** `.evrim/config.json` içinde `check.kind` alanını projenin ihtiyacına göre seçebilirsin.
 
 | Ürün | Denetim | Örnek kabul ölçütü |

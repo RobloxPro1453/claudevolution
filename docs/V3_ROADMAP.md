@@ -26,6 +26,13 @@ Başarıyı kullanıcının işini bitirmesiyle ölç. İlk isteği, kabul örne
 - [x] İki dilde `cv-init` ile `desktop-design` yönergeleri güncellendi. Temiz OpenCode kurulumunda iki beceri de geldi. Örnek çiftte %100 kabul ve tam %90 süre oranı eşiği geçmedi.
 - [ ] Gerçek görevlerde başarısız ve eksik çiftleri de yayımla. Her senaryo için örnek sayısı, dağılım, en düşük değer, kullanıcı geri bildirimi ve belirsizliği göster. Zorluk seçimini ve tekrar sayısını sonuçları görmeden belirle. Yeterli temsil ve bağımsız doğrulama sağlanınca README'ye ölçüm ekle.
 
+### İkinci tur ve kanıt
+
+- [x] `intent --apply` görüşmedeki amaç, teslim biçimi, kapsam dışı işler ve metin örneğini karta taşır. Ajan ve görev tarifi etkin kararı alır. `tests/delegate.test.js` kapsam dışı işlemi ve kesin süreyi ilk mesajda sınar.
+- [x] `tests/intent-adaptive.test.js` ile eski kapsamın makbuzu, kilitle çelişen değişiklik, etkin olmayan taslak ve uyuşmayan örnek sınandı. `R44-006` karar çelişkisini yazmadan durdurmaya, `R44-007` kabul örneğini görevden teslim raporuna kadar aynı kimlikle izlemeye uygulandı.
+- [x] `check.exampleCmd` ile projenin gerçek çıktısı sınanır. Komut eksikse örnek açık kalır. Yanlış çıktı, işlem sıfırla çıksa bile teslimi durdurur.
+- [ ] Tanınmayan depolarda kullanıcı örneğini mevcut test veya kullanım akışıyla eşleştir. Açık soruları sonraki düzeltme sayısı ve ilk kabul sonucuyla değerlendir. Gerçek arayüz ve arayüzsüz teslimler için bağımsız kanıt topla.
+
 ### Önceki ölçümler ve altyapı
 
 - [x] Aynı turdaki özdeş test ve doğrulama komutları tek çağrıya indi. Farklı argümanlar ayrı çalışır. Beş turda 10 çağrı 5'e, ortalama 267,2 ms'den 123,6 ms'ye indi.

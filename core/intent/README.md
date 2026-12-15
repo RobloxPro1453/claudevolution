@@ -24,6 +24,20 @@ cv intent coverage --delivered                         her ölçüt denendi mi (
 cv intent kinds                                        katalog
 ```
 
+## Kullanıcı örneği
+
+`cevaplar.json` dosyasına yalnız netleşmiş kararları ekle. Metinle sınanabilen bir örnek için `input` ve `expected` alanlarını birlikte kullan.
+
+```json
+{"goal":"Yinelenen kayıtları temizle","input":"İzmir,İzmir,Çorum","expected":"İzmir,Çorum","outOfScope":"Sıralama değişmeyecek","delivery":"Komut satırı aracı"}
+```
+
+1. `cv intent "Tekrarları kaldıran CLI yaz" --answers-file cevaplar.json --apply` ile kartı oluştur. İlk uygulamada `check.example` ve `[E:owner-example]` ölçütü yazılır. Var olan kartın yanına gelen `.new` önerisi yürütmeye aktarılmaz.
+2. `.evrim/config.json` içinde `check.exampleCmd` için projenin komutunu belirt. Örneğin `["node", "filter.cjs"]` kullanıyorsan `filter.cjs` içindeki `console.log([...new Set(process.env.CV_EXAMPLE_INPUT.split(','))].join(','))` satırı bu örneği çalıştırır. Gerçek projede komut ürünün kendisini çağırmalı.
+3. `cv check` ardından `cv intent coverage --delivered` çalıştır. Eksik komut denenmedi, yanlış çıktı başarısız görünür. Genel bir testin geçmesi örneği geçirmez.
+
+`cv delegate brief` ve görev ajanı önce doğrulanmış `.evrim/intent-spec.json` kilidini, kilit yoksa `docs/INTENT.md` kartını kullanır. Önerilen kaynaklar görev için ayrıca seçilir. Kilit bozuksa veya `--apply` kilitle çelişiyorsa işlem durur. Etkin kapsamı değiştirince önceki kanıtı yenile. Yeni bir kartı elle devralırken `check.example` ve `finalForm.criteria` içindeki örneği de birlikte güncelle.
+
 ## Kurallar (LoopTroop PROM4/PROM5 görüşme ilkeleri, MIT)
 
 Sorular 1-3'lük değişken partilerde, seçenekli, sade dille; üst sınır hedef değildir. İstekte örtük cevaplanmış soru sorulmaz, karta "istekte söylendi" diye yazılır. Sahibin kelimesi varsayılandan üstündür. Kapsam denetimi kod yazılmadan önce, maket görüntüsüyle birlikte "Anladığım şu" gösterilirken yapılır: revizyonun en ucuz anı.

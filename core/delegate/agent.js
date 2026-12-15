@@ -13,6 +13,7 @@ import { isSensitiveFile } from "../evolve/privacy.js";
 import { slotCount, withSlot } from "./slots.js";
 import { renderSelection } from "../skills/select.js";
 import { projectSelection } from "../skills/selection-state.js";
+import { activeScope, scopeBrief } from "../intent/scope.js";
 import { applyEdit } from "./edit-diff.js";
 import { compact, headTail, headTailLines } from "./context.js";
 import { checkDigest, needsScout, parseAcceptance } from "./spec.js";
@@ -738,6 +739,7 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     const specPath = path.join(cfg.root, cfg.tasks.dir, task + ".md");
     if (!exists(specPath)) throw new Error(`no spec at ${cfg.tasks.dir}/${task}.md`);
     const spec = readText(specPath);
+    const scope = activeScope(cfg.root);
     const budget = num((spec.match(/^Budget:\s*\$?([\d.]+)/m) || [])[1], cfg.delegate.defaultBudget);
     const maxSteps = num((spec.match(/^Steps:\s*(\d+)/m) || [])[1], cfg.delegate.defaultSteps);
     const before = (await ctx.git(["rev-parse", "HEAD"])).text.trim(), startedAt = new Date().toISOString();
@@ -752,6 +754,7 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     ctx.task = task;
 
     let user = `Task ${task}. The spec:\n\n<spec path="${cfg.tasks.dir}/${task}.md">\n${spec}\n</spec>`;
+    if (scope) user += `\n\n${scopeBrief(scope)}`;
     const selection = projectSelection(cfg.root, spec, { lang: cfg.lang, persist: true });
     const guidance = renderSelection(selection);
     if (guidance) user += `\n\nReference material for this spec (advisory only, respect project rules):\n${guidance}`;
@@ -808,7 +811,7 @@ export async function runTask(ctx, task, feedbackFile = null, deps = {}) {
     const timestamp = new Date().toISOString();
     writeJson(path.join(cfg.root, ".evrim", "receipts", `${task}.json`), {
         taskId: task,
-        checkDigest: checkDigest(cfg, spec),
+        checkDigest: checkDigest(cfg, spec, scope),
         branch: branchOf(cfg, task),
         headSha: head,
         treeSha,

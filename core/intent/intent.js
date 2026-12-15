@@ -17,6 +17,8 @@ import path from "node:path";
 import { exists, readJson, readText } from "../lib/util.js";
 import { PKG_ROOT } from "../lib/config.js";
 import { projectCard, targetFor } from "./target.js";
+import { activeScope } from "./scope.js";
+import { projectEvidence } from "../check/program.js";
 
 export const EXPECT_DIR = path.join(PKG_ROOT, "templates", "expectations");
 export const MAX_QUESTIONS = 7;
@@ -85,7 +87,8 @@ export function renderIntent(c, answers = {}) {
         "# Niyet kartı", "", `İstek: ${c.request}`, `Tür: ${c.title} (${c.kind})`,
         `Hedef: ${c.target.platform || answers.platform || "projenin ortamı"}`, "", "## Anladığım şu", "",
         `- Ana akış ve beklenen sonuç: ${answers.goal || "«örnek girdi ve beklenen sonuç»"}`,
-        "- Kapsam dışı: «bu teslimin sınırı»", "", "## Kabul ölçütleri", "",
+        `- Kapsam dışı: ${answers.outOfScope || "«bu teslimin sınırı»"}`,
+        ...(answers.delivery ? [`- Teslim biçimi: ${answers.delivery}`] : []), "", "## Kabul ölçütleri", "",
         ...c.acceptance.map(a => `- ${a}`), "", "## Ölçüm", "",
         `Denetim: ${c.target.check}. Projenin derleme, test ve doğrulama komutlarını ve varsa çıktı yolunu kaydet.`, ""
     ].join("\n");
@@ -102,7 +105,9 @@ export function renderIntent(c, answers = {}) {
         `## Anladığım şu (5-8 satır, sahibe maket görüntüsüyle birlikte gösterilir)`,
         ``,
         `- Kim kullanacak, ne zaman, nerede: «günlük bir sahne: "salı sabahı işe başlarken..."»`,
-        `- Asıl dert (neden bu program): «»`,
+        `- Asıl dert (neden bu program): ${answers.goal || "«»"}`,
+        ...(answers.outOfScope ? [`- Kapsam dışı: ${answers.outOfScope}`] : []),
+        ...(answers.delivery ? [`- Teslim biçimi: ${answers.delivery}`] : []),
         `- İstenen his: ${c.feel} «sahibin kelimeleriyle düzelt»`,
         `- "Mükemmel" onun için: «»`,
         `- Neyi görünce sinirlenir: «yavaşlık, veri kaybı, karmaşık menü... hangisi»`,
@@ -148,6 +153,8 @@ export function coverage(cfg) {
 // step x maps to in the catalogue, e.g. no-data-loss -> save); one without
 // an id counts as tried only when it names `cv check` and the round passed. Round null: nothing was tried.
 export function delivered(cfg, round) {
+    if (round && (round.scopeHash ?? null) !== (activeScope(cfg.root)?.digest ?? null)) round = null;
+    if (round?.evidence && cfg.root && round.evidence !== projectEvidence(cfg)) round = null;
     const claims = new Map();
     for (const r of (round && round.results) || []) {
         for (const c of r.claims || []) {
@@ -166,6 +173,10 @@ export function delivered(cfg, round) {
         const t = String(text);
         const m = t.match(/\[E:([\w-]+)\]/);
         if (!m) return { text: t, id: null, state: /cv check/i.test(t) && round && round.passed ? "pass" : "untried", detail: "" };
+        if (m[1] === "owner-example") {
+            const example = round?.results?.find(r => r.id === "example" && r.mode !== "setup-needed");
+            return { text: t, id: m[1], state: !example ? "untried" : example.passed ? "pass" : "fail", detail: example?.note || "" };
+        }
         const step = stepById.get(lower(m[1]));
         const c = claims.get(lower(m[1])) || (step ? claims.get(step) : undefined);
         if (!c) return { text: t, id: m[1], state: "untried", detail: "" };

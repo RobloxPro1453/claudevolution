@@ -63,6 +63,8 @@ Treat the owner's words as a desired **outcome**, not a rigid low-level spec, an
 
 ## 2b. Match delivery to the project
 
+Extract `goal`, `outOfScope` and `delivery` from the conversation. Ask only about uncertainty that changes the outcome. For a text example, record `input` and `expected` with `cv intent "<request>" --answers-file <file> --apply`. Set `check.exampleCmd` to pass `CV_EXAMPLE_INPUT` to the product and print its actual result to stdout. Verify with `cv intent coverage --delivered`. For other work, exercise the main flow with a project test or through actual use.
+
 Compare the `cv intent "<request>"` suggestion with the explicit request, repository documentation, configuration and working examples. You can change the suggested type and stack. A custom target needs no new template. Start with a real input and expected result. Use the project's `build` and `test` commands. For libraries, compilers and custom work select `project` for `check.kind`. Add `finalForm.deliverable` and `finalForm.verifyCmd` as needed. For packages running on another device use `target`, with a package verifier and an independent target test in `check.targetCmd`. Report untested behavior as such after `cv check`. Require a single file only if requested.
 
 Set `check.surface` to `visual` for a visual delivery. Use `nonvisual` for an HTTP-only service. Exercise the main action and relevant states with real content. Obtain the draft with `cv check review --template`. Never decide for the owner in `.evrim/state/checks/review.json`. Report technical success, independent review and owner acceptance separately.

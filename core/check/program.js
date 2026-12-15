@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { exists, isWindows, readJson, readText, walkFiles } from "../lib/util.js";
 import crypto from "node:crypto";
+import { activeScope } from "../intent/scope.js";
 
 export const WINDOW_CRATES = ["eframe", "egui", "winit", "macroquad", "bevy", "iced", "slint", "ggez", "fltk", "gtk", "gtk4", "tauri", "sdl2", "minifb", "pixels", "glium", "raylib", "notan", "fyrox", "nannou", "druid", "xilem", "dioxus", "floem", "piston_window", "tetra", "comfy", "miniquad", "softbuffer"];
 
@@ -143,6 +144,8 @@ function hashFile(hash, { file, name }, buf) {
 function evidenceInputs(cfg) {
     const mode = projectMode(cfg), file = cfg.finalForm?.deliverable;
     const h = crypto.createHash("sha256").update(JSON.stringify([mode, cfg.build, cfg.test, cfg.check, cfg.finalForm]));
+    const scope = activeScope(cfg.root);
+    if (scope) h.update(`\0scope:${scope.digest}`);
     const inputs = [];
     const p = file && path.resolve(cfg.root, file);
     if (p) {
