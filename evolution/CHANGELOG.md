@@ -62,3 +62,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-15 · bankai-gorev-kapsami (v3.0.13) · Kullanıcı örneğini çalıştır, kapsam değişince eski doğrulamayı yenile ve kilitli kararları görev yürütücüsüne taşı · test 594 → 598 · kabul
 - 2026-12-16 · bankai-kapsam-kaniti (v3.0.14) · Etkin kullanıcı kararını koru, mevcut testin ölçtüğü akışları doğrula ve ortak web testini tek kez çalıştır · test 598 → 604 · kabul
 - 2026-12-16 · bankai-eksik-olcut (v3.0.15) · Eksik kararları açık tut, sınır örneklerini doğrudan çalıştır ve sıkı verim ölçümünde bağımsız inceleme imzasını doğrula · test 604 → 610 · kabul
+- 2026-12-16 · ilk-urun-pilotu (v3.0.16) · Test aracıyla mevcut Node kütüphanesini tanı, bildirilen paket yöneticisini kullan, tüketici kontrolü öner ve pilotları puanlama · test 610 → 613 · kabul

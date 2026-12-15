@@ -1,38 +1,38 @@
 {
-  "version": "3.0.15",
+  "version": "3.0.16",
   "date": "2026-12-16",
   "A": {
-    "passed": 610,
-    "total": 610,
+    "passed": 613,
+    "total": 613,
     "ok": true,
     "audit": {
       "files": 42,
-      "certain": 610,
+      "certain": 613,
       "other": 0,
       "dynamic": false,
-      "reportedTotal": 610,
+      "reportedTotal": 613,
       "ok": true,
       "verified": true,
-      "reason": "raporlanan 610 test, dosyalardaki koşulsuz kayıt sayısıyla eşit"
+      "reason": "raporlanan 613 test, dosyalardaki koşulsuz kayıt sayısıyla eşit"
     },
-    "seconds": 489.3
+    "seconds": 735.2
   },
   "B": {
     "passed": 20,
     "total": 20,
     "failed": [],
-    "seconds": 40.4
+    "seconds": 44.4
   },
   "sizes": {
-    "codeLines": 22249,
+    "codeLines": 22279,
     "skillLines": 1387,
     "templateLines": 2090
   },
   "timing": {
-    "A": 489.3,
-    "B": 40.4,
+    "A": 735.2,
+    "B": 44.4,
     "C": null,
     "sizes": 0,
-    "totalSeconds": 529.7
+    "totalSeconds": 779.6
   }
 }
