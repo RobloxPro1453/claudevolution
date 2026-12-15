@@ -65,13 +65,15 @@ Sahibinin sözünü düşük seviyeli bir görev listesi değil, **ulaşılacak 
 
 `cv intent "<istek>"` önerisini açık istek, depo belgeleri, yapılandırma ve çalışan örnekle karşılaştır. Tür ve yığın önerilerini değiştirebilirsin. Özel bir hedef için yeni şablon gerekmez. İlk dilimde gerçek bir girdi ve beklenen sonuç seç. Projenin `build` ve `test` komutlarını kullan. Kütüphane, derleyici ve diğer özel işlerde `check.kind` için `project` seç. Gerekirse `finalForm.deliverable` ve `finalForm.verifyCmd` ekle. Uzak cihazda çalışacak paket için `target` seç, paket doğrulayıcısını ve `check.targetCmd` ile hedef testini ayrı tanımla. `cv check` sonucunda denenmeyeni açık bırak. Yalnız kullanıcı isterse tek dosya şartı koy.
 
+Görsel bir teslimde `check.surface` değerini `visual` yap. Yalnız HTTP hizmeti sınanıyorsa `nonvisual` kullan. Gerçek içerikle ana işlemi ve ilgili ekran durumlarını dene. `cv check review --template` ile inceleme taslağını al. `.evrim/state/checks/review.json` içindeki kararı kullanıcı adına verme. Teknik başarıyı, bağımsız incelemeyi ve kullanıcı kabulünü ayrı bildir.
+
 ### Masaüstü program istendiyse
 
 Sahibi fikrini kısa söyler; söylemediği amaç, his ve beklenti revizyonun kaynağıdır. Onları sen çıkar, sormadan önce:
 
 1. **Niyet kartı:** `cv intent "<sahibin cümlesi>"` → tür, söylenmeyen beklentiler (`[E:...]`), yığın önerisi, sorulmaya değer birkaç soru. Kartın «...» satırlarını (kim, ne zaman, neden, istenen his, "mükemmel" ne demek, neye sinirlenir, "X gibi" ile kastedilen yan) sohbetten **kendin** doldur; `--apply` ile `docs/INTENT.md` yazılır, `check.selfTest.steps` ve `finalForm.criteria` dolar.
 2. **Az ama akıllı soru:** yalnız sahibin seçimi olan ve yanlış tahmini pahalı olanlar; seçenekli, 1-3'lük partiler, toplam en çok 7. Bütçe: basit istekte 1-2 soru, karmaşıkta en çok 7 soru sor; sahibi "bilmiyorum" derse zorlama, soruya uygun güvenli varsayılanla geç (veri sadece bu bilgisayarda, giriş yok, tek başına gibi). İstekte zaten söylenmişse sorma (kartta "istekte söylendi" yazar). Sahibin kelimesi her varsayılandan üstündür.
-3. **İlk dilim:** `cv stack new <yığın> --name "<ad>"` iskeleti üstüne asıl işi hemen kur (somut işte); `cv check --self` ile görüntüsünü al ve `desktop-design` kontrol listesiyle madde madde puanla. **Maket** (içi uydurma veriyle dolu boş ekran) yalnız istek belirsizse ve sahibi görünüş seçecekse; maket asla "teslim" diye sunulmaz.
+3. **İlk dilim** için somut işi `cv stack new <yığın> --name "<ad>"` iskeletine hemen kur. `cv check --self` ile görüntüsünü al ve `desktop-design` kontrol listesiyle eksikleri düzelt. **Maket** yalnız istek belirsizse ve sahibi görünüş seçecekse kullanılır. Bu durumda bile maket asla "teslim" diye sunulmaz.
 4. **"Anladığım şu":** kartın 5-8 satırlık özetini, ekran görüntüsünü ve `cv intent coverage --delivered` karşılama tablosunu (✓ denendi / ✗ kaldı / ~ denenmedi) **birlikte** göster; sahibi tek seferde düzeltsin. Eksik maddeyi saklama.
 5. **Teslim** için `finalForm` içine gerçek çıktı yolunu ve kabul ölçütlerini yaz. `cv check` ile tanımlı denetimleri çalıştır ve ana akışı dene.
 6. **Kapsam:** yol haritasını yaz, her maddeye karşıladığı `[E:...]` kimliğini ekle; `cv intent coverage` "KAPSAM TAMAM" demeden planı onaya sunma.

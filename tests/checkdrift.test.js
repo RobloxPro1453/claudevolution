@@ -7,6 +7,8 @@ import { eq, ok, test, tmpDir } from "./harness.js";
 import { encodePng } from "../core/check/png.js";
 import { diffShare } from "../core/check/image.js";
 import { runChecks } from "../core/check/check.js";
+import { checkFinalForm } from "../core/autonomy/office.js";
+import { writeJson, writeText } from "../core/lib/util.js";
 import { projectSelection } from "../core/skills/selection-state.js";
 
 const W = 40, H = 30;
@@ -80,7 +82,10 @@ test("check: geç gelen resim yarısı farklı — kayma iddiası ve tur kalır"
 });
 
 test("check: farklı genişlik ve referans görsel incelemeye hazır, otomatik kabul yok", async () => {
-    const cfg = { root: tmpDir("visual"), check: {} };
+    const cfg = { root: tmpDir("visual"), kurulum: "tamam", check: { kind: "window" }, finalForm: { deliverable: "dist/app" } };
+    writeText(path.join(cfg.root, "docs/ROADMAP.md"), "- [x] Edit");
+    const app = path.join(cfg.root, "dist/app");
+    writeText(app, "v1");
     const refs = path.join(cfg.root, "references/shots");
     fs.mkdirSync(refs, { recursive: true });
     const wide = { width: 1000, height: 600, rgba: Uint8Array.from({ length: 1000 * 600 * 4 }, (_, i) => i % 251) };
@@ -91,16 +96,54 @@ test("check: farklı genişlik ve referans görsel incelemeye hazır, otomatik k
         fs.writeFileSync(args.at(-1), options.env?.CV_SHOT_SIZE ? narrow : reference);
         return { code: 0, text: "" };
     };
-    const r = shot(await runChecks(cfg, { deps: deps(run) }));
+    const round = await runChecks(cfg, { deps: { skipBuild: true, runProgram: run } });
+    const r = shot(round);
     eq(r.visual?.status, "ready-for-review");
     eq([r.visual.reference, r.visual.narrowVerified, r.similarity], ["references/shots/main.png", true, 100]);
+    eq(checkFinalForm(cfg).done, false, "benzerlik kabul değildir");
+    const review = { ...round.reviewTemplate, builder: "dev", reviewer: "owner", ownerVerdict: "accepted", observation: "dosya yeniden açıldı" };
+    Object.assign(review.visual, { verdict: "accepted", design: "iki boyutta yazı okunuyor", interaction: "kaydet dosyayı yazdı", states: "boş dosyada odak editörde" });
+    const file = path.join(cfg.root, ".evrim/state/checks/review.json");
+    writeJson(file, review);
+    eq(checkFinalForm(cfg).done, true);
+    writeJson(file, { ...review, ownerVerdict: "rejected" });
+    eq(checkFinalForm(cfg).done, false);
+    writeJson(file, review);
+    writeText(app, "v2");
+    eq(checkFinalForm(cfg).done, false, "çıktı değişti");
+    writeText(app, "v1");
+    eq(checkFinalForm(cfg).done, true);
     fs.writeFileSync(path.join(cfg.root, r.artifacts[2]), reference);
-    const changed = await runChecks(cfg, { deps: { ...deps(run), force: false } });
+    eq(checkFinalForm(cfg).done, false, "görüntü değişti");
+    const changed = await runChecks(cfg, { deps: { skipBuild: true, runProgram: run } });
     eq(changed.kept, undefined, "değişmiş ekran görüntüsü yeniden alınmalı");
     fs.unlinkSync(path.join(refs, "main.png"));
     cfg.check.referenceGate = 80;
     const missing = await runChecks(cfg, { deps: deps(run) });
     ok(!missing.passed, "açık referans şartı görsel olmadan geçemez");
+});
+
+test("teslim: görsel proje kendi testini geçse de kullanıcı kabulü bekler, HTTP hizmeti ekran istemez", async () => {
+    const root = tmpDir("visual-project"), cfg = { root, kurulum: "tamam", check: { kind: "project", surface: "visual" }, test: ["node", "--version"] };
+    writeText(path.join(root, "docs/ROADMAP.md"), "- [x] İş");
+    ok((await runChecks(cfg)).passed);
+    eq(checkFinalForm(cfg).done, false);
+    cfg.check = { kind: "web", surface: "nonvisual" };
+    const lastRound = () => ({ passed: true, results: [{ id: "web", passed: true }] });
+    eq(checkFinalForm(cfg, null, { lastRound }).done, true);
+});
+
+test("teslim: web çıktısının stili değişince önceki inceleme ve teknik tur geçersiz", async () => {
+    const root = tmpDir("web-style"), css = path.join(root, "dist/assets/main.css");
+    const cfg = { root, check: { kind: "web" }, finalForm: { deliverable: "dist/index.html", verifyCmd: ["node", "--version"] } };
+    writeText(path.join(root, "dist/index.html"), '<link rel="stylesheet" href="assets/main.css">');
+    writeText(css, "body { color: red }");
+    const first = await runChecks(cfg);
+    ok(first.passed);
+    writeText(css, "body { color: tan }");
+    const second = await runChecks(cfg);
+    eq(second.kept, undefined);
+    ok(first.reviewTemplate.sourceHash !== second.reviewTemplate.sourceHash);
 });
 
 test("check: başarısız derleme ilk çalıştırma sayılmaz, sonraki tur ilk başarıyı korur", async () => {

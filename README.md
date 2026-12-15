@@ -54,11 +54,15 @@ Bu istekte ilk kontrol, bir belgeyi açıp uygulamayı kapattıktan sonra aynı 
 
 Yeni bir proje türü için kendi komutlarını kullanabilirsin. [Denetim rehberinde](core/check/README.md) örnek yapılandırma ve kanıt kuralları var.
 
+**Arayüzlü ürünlerde** `claudevrim check` teknik sonucu gösterir. `claudevrim check review --template` ile inceleme taslağı alabilirsin. [Görsel inceleme](core/check/README.md#ürün-kabulü) ana işlemi, ekranları ve kullanıcı kararını kaydeder. `claudevrim check review` son incelemenin hâlâ geçerli olup olmadığını gösterir.
+
 ### Verimi nasıl ölçüyoruz?
 
 `check --task` kayıtlı görev seçimi varsa o andan, yoksa ilk kontrolden itibaren geçen süreyi ölçer. Derleme, test, dosya denetimi, doğrulama ve hedefte çalıştırma sürelerini ayrı gösterir. Proje ve cihaz denetiminde test ile doğrulama komutu birebir aynıysa o turda bir kez çalışır. Cihaz testi için ayrı bir komut gerekir.
 
 `claudevrim bench efficiency denemeler.json` aynı işi düz çalışmayla ve Shikai ile yaptığında kabul oranını, süre verimini ve en düşük sonucu gösterir. [Örnek kayıtlar ve hesap](core/bench/README.md#teslim-süresini-karşılaştırma) ile kendi denemelerini değerlendirebilirsin. Bankai için en zor gerçek işlerin **her birinde %90 üzeri** sonuç ve bağımsız kabul kanıtı gerekiyor.
+
+Geçerli bir düz çalışma varsa kullanıcının veya tasarım inceleyenin reddettiği teslim sıfır alır. Eksik inceleme ve değişmiş çıktı için sonuç **ölçülemedi** olur. Ekran benzerliği ve geçen test sayısı verim puanına eklenmez.
 
 Farklı proje türleri için güvenilir bir ortalama hız kazancı henüz ölçülmedi. [Önceki denemeler](docs/OTOPSI_2026-12-11.md) tek bir grafik uygulamasına ait. [Ölçüm planında](docs/V3_ROADMAP.md) aynı koşullarda tamamlanan ve yarım kalan denemeler birlikte değerlendiriliyor.
 

@@ -17,6 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { exists, git, isWindows, readJson, readText, slash, writeJson } from "../lib/util.js";
 import { decodePng, parseIco, pngToIco, pngsToIco } from "./png.js";
 import { closestReference, diffShare, isBlank } from "./image.js";
+import { needsVisual, currentReviewInputs, reviewTemplate } from "./review.js";
 import { programFor, checkEvidence, projectMode, TARGET_EVIDENCE_VERSION } from "./program.js";
 import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
@@ -553,7 +554,9 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     const n = self ? 0 : (rounds(cfg).filter((x) => x > 0).pop() || 0) + 1;
     const dir = path.join(checksDir(cfg), `round-${n}`);
     const shots = last?.results?.find(r => r.id === "screenshot");
-    if (!mode && last && last.passed && last.fingerprint === fp && !deps.force && (!shots || (shots.artifacts.length === 3 &&
+    if (!mode && last && last.passed && last.fingerprint === fp && !deps.force &&
+        (!needsVisual(cfg, shots) || currentReviewInputs(cfg, last)) &&
+        (!shots || (shots.artifacts.length === 3 &&
         shots.artifacts.every((file, i) => shots.hashes?.[i] && captureHash(path.resolve(cfg.root, file)) === shots.hashes[i])))) {
         const kept = { ...last, round: n, at: now.toISOString(), kept: last.keptFrom || last.round, keptFrom: last.keptFrom || last.round,
             timing: { ...last.timing, buildMs: null, testMs: null, evidenceMs: null, verifyMs: null, targetMs: null, checkMs: null } };
@@ -618,8 +621,9 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     let left = MAX_CLAIMS;
     for (const r of results) { if (r.claims.length > left) { r.note += ` (${r.claims.length - left} more claims not listed)`; r.claims = r.claims.slice(0, left); } left -= r.claims.length; }
     const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), setupNeeded: results.filter((r) => r.mode === "setup-needed").map((r) => r.id), results };
-    timing.checkMs = Math.round(performance.now() - start);
     if (mode) out.evidence = evidence || null;
+    if (!self && out.passed && needsVisual(cfg, results.find(r => r.id === "screenshot"))) out.reviewTemplate = reviewTemplate(cfg, out);
+    timing.checkMs = Math.round(performance.now() - start);
     if (mode === "target") out.evidenceVersion = TARGET_EVIDENCE_VERSION;
     if (!timing.firstWorkingAt && out.passed && results.some(r => ["screenshot", "runs", "web", "target"].includes(r.id))) {
         const observed = now.getTime() + timing.checkMs;
@@ -656,5 +660,6 @@ export function summary(round) {
         for (const c of r.claims) lines.push(`      ${c.passed ? "✓" : "✗"} ${c.title}${c.detail ? ` — ${c.detail}` : ""}`);
         for (const a of r.artifacts) lines.push(`      dosya: ${a}`);
     }
+    if (round.reviewTemplate) lines.push("  Teknik denetim tamamlandı. Ürün kabulünü ayrıca kontrol et → cv check review");
     return lines.join("\n");
 }

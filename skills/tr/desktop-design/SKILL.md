@@ -60,8 +60,10 @@ Kod yazmadan önce referansın (Obsidian, VS Code, Notion, Figma...) yerleşimin
   - `ui-design-review-tr` — ne zaman: var olan UI'ı kalite, kullanılabilirlik, responsive ve erişilebilirlik için incelerken.
   - `ux-psychology-tr` — ne zaman: algı, dikkat ya da bilişsel yük kararı verirken.
 
-## Ölçütlü öz-denetim (göz kararı yok)
-`cv check --self` görüntüsünü (ve dar pencere görüntüsünü) yukarıdaki referans maddelerine karşı **madde madde evet/hayır** puanla; sonuca yalnız sayıyı yaz ("10 maddeden 8'i"). "Neredeyse kusursuz", "harika görünüyor" gibi serbest yargı yazılmaz. Mümkünse puanlamayı ayrı bir inceleyici (alt ajan / ucuz model) yapar: kendi işini kendin notlama.
+## Görsel inceleme ve düzeltme
+`cv check --self` ile geniş ve dar görüntüleri aç. Gerçek içerikle olgun bir referansı **madde madde evet/hayır** karşılaştır. Görmediğin durumu açık bırak. Ana eylemi, gezinmeyi, ayarları, boş ve hatalı durumları ve klavye odağını ürüne uyduğu ölçüde dene. Aksayan adımı, kullanıcıya etkisini, düzeltmeyi ve yeniden denemenin sonucunu yaz. Kontrol sayısından verim yüzdesi çıkarma.
+
+`cv check` sonrası `cv check review --template` ile güncel çıktıyı incelemeye hazırla. Bağımsız inceleyenin gözlemini ve kullanıcının gerçek kararını ayrı tut. Kendi işine kabul yazma. İnceleme yoksa teslimin inceleme beklediğini bildir.
 
 Sahibi bir görsel hata bildirince önce **hatayı yeniden üret** (pencereyi büyüt/küçült, birkaç saniye bekle, tıkla); "bende görünmüyor" deyip sahibi yanlışlama.
 

@@ -148,13 +148,19 @@ function evidenceInputs(cfg) {
     if (p) {
         const st = fs.statSync(p);
         if (st.isFile() && st.size > 0) inputs.push({ file: p, name: file });
-        else if (mode === "project" && st.isDirectory()) {
+        else if (mode !== "target" && st.isDirectory()) {
             const files = walkFiles(p, { onlyFiles: true, skipLinks: true, skip: (_, e) => [".git", ".evrim"].includes(e.name) });
             if (!files.length) return null;
             for (const name of files.sort()) inputs.push({ file: path.join(p, name), name });
         } else return null;
     } else if (mode === "target") return null;
-    const skip = (rel, entry, full) => full === p || (entry.isDirectory() && (ignored.has(entry.name) || rel === "docs"));
+    // A built HTML entry point depends on the scripts, styles and images shipped alongside it.
+    const webDir = p && /\.html?$/i.test(p) && (cfg.check?.kind === "web" || cfg.check?.surface === "visual") ? path.dirname(p) : null;
+    const skip = (rel, entry, full) => {
+        if (full === p) return true;
+        if (!entry.isDirectory() || (!ignored.has(entry.name) && rel !== "docs")) return false;
+        return !webDir || !["dist", "out", "build", "docs"].includes(entry.name) || (full !== webDir && !webDir.startsWith(full + path.sep));
+    };
     for (const name of walkFiles(cfg.root, { onlyFiles: true, skipLinks: true, skip }).sort()) {
         inputs.push({ file: path.join(cfg.root, name), name });
     }

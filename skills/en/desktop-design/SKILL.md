@@ -60,8 +60,10 @@ Before writing code, write the reference's (Obsidian, VS Code, Notion, Figma...)
   - `ui-design-review-tr` — when: reviewing existing UI for quality, usability, responsive and accessibility findings.
   - `ux-psychology-tr` — when: making a perception, attention or cognitive-load decision.
 
-## Scored self-review (no eyeballing)
-Score the `cv check --self` picture (and the narrow-window picture) **item by item, yes/no** against the reference items above; write only the count ("8 of 10"). Free verdicts like "near perfect" or "looks great" are not written. Where possible a separate reviewer (subagent / cheap model) scores it: do not grade your own work.
+## Visual review and correction
+Open both wide and narrow captures from `cv check --self`. Compare real content against a mature reference **item by item, yes/no**. Leave unseen states open. Try the primary action, navigation, settings, empty and error states and keyboard focus where applicable. Record the failed step, user impact, correction and retest result. Never turn checklist counts into an efficiency percentage.
+
+After `cv check`, prepare the current output for review with `cv check review --template`. Record the independent reviewer's observation separately from the owner's actual decision. Never accept your own work. Report a pending review when evidence is missing.
 
 When the owner reports a visual bug, first **reproduce it** (resize the window, wait a few seconds, click); never tell the owner "I don't see it".
 

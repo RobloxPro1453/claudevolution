@@ -32,21 +32,23 @@ Kat A başarısız olursa `bench` ve `evolve` terminalde en fazla beş testin ad
 `claudevrim bench efficiency denemeler.json [--json]` kayıtları okur. Deneyden önce görevleri, kabul örneklerini, ortamı ve varsa süre koşullarını sabitle. Aynı başlangıçtan bağımsız iki çalışma yap. Tekrarlarda sırayı değiştir ve her çifte ayrı kimlik ver. Planlanan tüm çiftleri listede tut. Örnek `denemeler.json` dosyası aşağıdaki biçimdedir.
 
 ```json
-[{"id":"c1","scenario":"compiler","plain":"duz.json","shikai":"shikai.json","deadlineMs":600000}]
+[{"id":"c1","scenario":"compiler","surface":"nonvisual","plain":"duz.json","shikai":"shikai.json","deadlineMs":600000}]
 ```
 
-Yollar liste dosyasının bulunduğu klasöre göredir. Aşağıdaki iki satırı sırasıyla `duz.json` ve `shikai.json` olarak kaydet. Sayılar yalnızca biçimi ve tam %90 sınırını göstermek içindir.
+Rapor yolları liste klasörüne, çıktı ve görüntü yolları ilgili raporun klasörüne göredir. Aşağıdaki iki satırı sırasıyla `duz.json` ve `shikai.json` olarak kaydet. Örnek çıktı dosyaları `a.txt` ve `b.txt` yalnızca `14` içerir. Satır sonu eklemeden oluşturmak için `node -e "for(const f of ['a.txt','b.txt'])require('fs').writeFileSync(f,'14')"` kullan. Bu yapay örnek yalnızca biçimi ve tam %90 sınırını gösterir.
 
 ```json
-{"id":"c1","scenario":"compiler","side":"plain","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":450000,"status":"accepted","reviewer":"r1","observation":"2+3*4 sonucu 14. Hatalı girdi satır numarasıyla reddedildi."}
+{"id":"c1","scenario":"compiler","side":"plain","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":450000,"status":"accepted","output":"a.txt","review":{"outputHash":"8527a891e224136950ff32ca212b45bc93f69fbb801c3b1ebedac52775f99e61","builder":"dev","reviewer":"r1","ownerVerdict":"accepted","observation":"2+3*4 sonucu 14. Hatalı girdi satır numarasıyla reddedildi."}}
 ```
 
 ```json
-{"id":"c1","scenario":"compiler","side":"shikai","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":500000,"status":"accepted","reviewer":"r1","observation":"Öncelik örneği 14 verdi. Eksik parantez doğru satırda bildirildi."}
+{"id":"c1","scenario":"compiler","side":"shikai","model":"m1","start":"rev1","environment":"env1","cache":"cold","deadlineMs":600000,"elapsedMs":500000,"status":"accepted","output":"b.txt","review":{"outputHash":"8527a891e224136950ff32ca212b45bc93f69fbb801c3b1ebedac52775f99e61","builder":"dev","reviewer":"r1","ownerVerdict":"accepted","observation":"Öncelik örneği 14 verdi. Eksik parantez doğru satırda bildirildi."}}
 ```
 
 - `elapsedMs` isteğin başlangıcından teslim ya da durma anına kadar geçen toplam süredir. Kurulum, araştırma, geliştirme, test ve düzeltmeler dahildir. Süreler pozitif tam milisaniyedir. `deadlineMs` kesin sınırdır. Tam sınırda teslim geçerlidir. `targetMs` esnek hedeftir. İkisini de kullanmıyorsan çıkar. Liste ve iki kayıt aynı koşulları taşımalıdır.
-- Kabulü `accepted`, reddi `rejected`, yarım işi `unfinished` olarak kaydet. Bağımsız inceleyenin kimliğini ve gözlediği sonucu yaz. Komut kayıtların alanlarını ve dosya özetlerini denetler. Beyanların doğruluğu, işlerin zorluğu ve inceleyenin bağımsızlığı ayrıca doğrulanır.
+- Deneyden önce `surface` seç. Arayüzsüz iş için `nonvisual`, arayüzlü iş için `visual` kullan. Her iki taraf aynı ölçüte tabidir. Görsel üründe `review` içine [inceleme kaydını](../check/README.md#ürün-kabulü) ekle. Geniş ve dar ekranlar ile referansın PNG dosyalarını sakla. Her görselde `file` ve `sha256` gerekir.
+- Kabulü `accepted`, reddi `rejected`, yarım işi `unfinished` olarak kaydet. `output` incelenen dosyadır. Birden çok dosyalı teslimde sabit bir arşiv kullan. `review.outputHash` inceleme anındaki dosyanın SHA-256 özetidir. Sonradan değişirse ölçüm geçersiz olur. Eski kayıtlarda yalnız `status` ile kabul bildirildiyse kanıt tamamlanana kadar ölçüm açık kalır.
+- `review.ownerVerdict` veya `review.visual.verdict` alanındaki `rejected` kararı teknik başarıya üstün gelir. Komut aynı isimle öz değerlendirmeyi kabul etmez. Kişilerin kimliğini, bağımsızlığını, gözlemlerin doğruluğunu ve işlerin zorluğunu ayrıca doğrula.
 - Kabul edilen çiftte süre verimi `min(100, 100 × düz süre / Shikai süresi)` olur. Geçerli bir düz karşılaştırma varsa ret, yarım iş ve kesin süre aşımı Shikai için sıfırdır. Kabul oranı, zamanında kabul edilen Shikai teslimlerinin tüm denemelere oranıdır.
 - Başarısız veya gecikmiş düz çalışma süre ortalamasını geçersiz kılar. İki tarafın durumu ve Shikai kabulü görünür kalır. Eksik kanıt, tekrar veya uyuşmayan koşullarda genel oranlar hesaplanmaz. `null` ölçülemeyen değerdir.
 - Her çiftin yuvarlanmamış puanı %90'ı aşarsa çıkış kodu `0`, eksik veya eşik altındaki sonuçta `1` olur. Örnekte kabul %100, süre verimi tam %90 ve çıkış `1` olur. Eşik yalnızca verilen liste için değerlendirilir. Ürün kabulünü ve Bankai kararını bağımsız inceleme belirler.

@@ -4,6 +4,30 @@
 
 **Bankai eşiği** en zor senaryoların her birinde kanıtlı verimin %90'ı aşmasıdır. Genel ortalama tek bir zayıf senaryoyu örtemez. Karşılaştırılabilir gerçek ürün denemeleri ve bağımsız kabul kanıtı elde edilene kadar sürüm Shikai olarak kalır.
 
+## Bankai yol haritası
+
+Başarıyı kullanıcının işini bitirmesiyle ölç. İlk isteği, kabul örneğini ve kısıtları sakla. İlk çalışan sürümü, düzeltmeler dahil teslim süresini, bağımsız incelemeyi ve kullanıcının kararını ayrı kaydet. Her turda en çok kayba yol açan sorunu seç. Bir yürütücüyle 3–4 bağlantılı değişiklik yap, aynı işi yeniden ölç ve sonucu burada güncelle.
+
+| Sıra | Geliştirme | Ne zaman tamamlanır? |
+|---|---|---|
+| 1 | Ürün kabulü ve ölçüm | Ret, eksik inceleme ve kabul ayrı görünür. Hız veya test sayısı reddi örtemez. İnceleme güncel çıktıya bağlıdır. |
+| 2 | İsteği anlama ve kapsam | Kullanıcının amacı, ana akış, örnek girdi ve sonuç, kapsam dışı işler, teslim biçimi ve süre tek görev kaydından yürütmeye ve doğrulamaya taşınır. Çelişki varsa yalnız kararı değiştiren soru sorulur. Kapsam değişikliği eski kabulü yeniden açar. |
+| 3 | Bağlama göre karar ve yeniden kullanım | Bilinmeyen bir depoda mevcut arayüzler, araçlar, lisans ve dağıtım koşulları incelenir. Hazır çözüm, uyarlama ve yeni kodun maliyeti ilk gerçek örnekle sınanır. Tür tahmini yanlış çıktığında işi baştan kurmadan yön değiştirilebilir. |
+| 4 | İlk çalışan sürüm ve maliyet | Küçük düzeltmede gereksiz kurulum ve tekrar yok. Büyük işte kesintiden sonra aynı kararla devam edilir. İlk faydalı sonuç, yeniden çalışma, bekleme, komut ve bağlam maliyetleri ayrı ölçülür. Kesin sınır aşılırsa teslim başarısızdır. |
+| 5 | Kullanım ve tasarım | Uygun yüzeyde olgun bir referansla gerçek içeriği karşılaştır. Ana eylem, gezinme, ayarlar, tipografi, renk, odak, boş ve hatalı durumları dene. Yeni kullanıcı yardımsız tamamlayabilmeli. Ret gerekçesi düzeltilip aynı akış yeniden incelenir. |
+| 6 | Mimari ve güvenilirlik | İkinci bir değişiklikte mevcut sözleşmeler korunur. Temiz kurulum, yükseltme, veri bütünlüğü, hata sonrası toparlanma ve geri alma ilgili projede denenir. Dağıtılan çıktı hedef ortamında çalışır. |
+| 7 | Geri bildirim ve öğrenme | İlk kabul, sonradan ortaya çıkan sorun ve tekrar kullanım ayrı kaydedilir. Tercih proje kapsamında kalır. Bir ders ancak başka görevde tekrarlanan hatayı veya süreyi azaltıp kaliteyi korursa genellenir. Gerileten ders geri alınır. |
+| 8 | Bağımsız sınav | Önceden ayrılmış, geliştirmede görülmemiş görevlerde sıfırdan üretim, mevcut sistemi değiştirme, belirsizlik, arıza ve dar kaynak koşullarını karıştır. Aynı model, başlangıç, ortam, önbellek ve süreyle düz ve Shikai sırasını değiştirerek tekrarla. Mümkünse yöntem bilgisini inceleyenden gizle. |
+
+### İlk tur ve kanıt
+
+- [x] `tests/bench.test.js` ve `tests/cli-misc.test.js` ile hızlı ama reddedilen teslim, eksik inceleme ve kabul edilen arayüzsüz iş ayrıldı. İlk örnek eski hesapta %100, yeni hesapta sıfır. Bu bir regresyon testidir.
+- [x] `core/check/` ve `core/autonomy/office.js` teknik sonucu, incelemeyi ve güncel çıktı bağını denetliyor. `tests/checkdrift.test.js` değiştirilmiş görüntü ve çıktıyı sınıyor. `design-qa` ve `R11-001` yöntemlerinden ana eylem, dar görünüm ve eksik durum kontrolleri uygulandı.
+- [x] İki dilde `cv-init` ile `desktop-design` yönergeleri güncellendi. Temiz OpenCode kurulumunda iki beceri de geldi. Örnek çiftte %100 kabul ve tam %90 süre oranı eşiği geçmedi.
+- [ ] Gerçek görevlerde başarısız ve eksik çiftleri de yayımla. Her senaryo için örnek sayısı, dağılım, en düşük değer, kullanıcı geri bildirimi ve belirsizliği göster. Zorluk seçimini ve tekrar sayısını sonuçları görmeden belirle. Yeterli temsil ve bağımsız doğrulama sağlanınca README'ye ölçüm ekle.
+
+### Önceki ölçümler ve altyapı
+
 - [x] Aynı turdaki özdeş test ve doğrulama komutları tek çağrıya indi. Farklı argümanlar ayrı çalışır. Beş turda 10 çağrı 5'e, ortalama 267,2 ms'den 123,6 ms'ye indi.
 - [x] Paket ve cihaz için aynı komut ve çalıştırıcı takma adları reddedilir. Eski cihaz onayı yenilenir. Aşama süreleri ve eksik kanıt görünür.
 - [x] `bench efficiency` eksik, yarım ve kesin süreyi aşan denemeleri, iki tarafın durumunu ve en zayıf sonucu gösterir. Tam %90 geçmez. [Ölçüm biçimi](../core/bench/README.md#teslim-süresini-karşılaştırma).

@@ -7,9 +7,36 @@ import * as bench from "../core/bench/bench.js";
 import { PKG_ROOT } from "../core/lib/config.js";
 
 function pair(id, ms = 100) {
-    const run = { model: "same", start: "base", cache: "cold", environment: "device", elapsedMs: 90, status: "accepted", evidence: `${id}-plain` };
-    return { id, scenario: "compiler", plain: run, shikai: { ...run, elapsedMs: ms, evidence: `${id}-shikai` } };
+    const outputHash = "a".repeat(64);
+    const review = { outputHash, builder: "maker", reviewer: "tester", ownerVerdict: "accepted", observation: "2+2 produced 4" };
+    const run = { model: "same", start: "base", cache: "cold", environment: "device", elapsedMs: 90, status: "accepted", evidence: `${id}-plain`, outputHash, review };
+    return { id, scenario: "compiler", surface: "nonvisual", plain: run, shikai: { ...structuredClone(run), elapsedMs: ms, evidence: `${id}-shikai` } };
 }
+
+test("verim: kullanıcı reddi teknik kabulden üstün, eksik inceleme sıfırdan ayrılır", () => {
+    const row = pair("quick", 50);
+    row.shikai.review.ownerVerdict = "rejected";
+    const rejected = bench.efficiency([row]);
+    eq([rejected.accepted, rejected.meanPercent, rejected.pairs[0].shikaiStatus], [0, 0, "rejected"]);
+    delete row.shikai.review.ownerVerdict;
+    eq(bench.efficiency([row]).acceptancePercent, null);
+    delete row.shikai.review;
+    eq(bench.efficiency([row]).meanPercent, null);
+    row.deadlineMs = row.shikai.deadlineMs = row.plain.deadlineMs = 100;
+    row.shikai.elapsedMs = 101;
+    eq(bench.efficiency([row]).meanPercent, 0);
+});
+
+test("verim: kendi onayı, değişen çıktı ve yüzeyi belirsiz eski kayıt kabul sayılmaz", () => {
+    const rows = [pair("self"), pair("old"), pair("unknown"), pair("baseline")];
+    rows[0].shikai.review.reviewer = " Maker ";
+    rows[1].shikai.outputHash = "b".repeat(64);
+    delete rows[2].surface;
+    delete rows[3].plain.review;
+    const report = bench.efficiency(rows);
+    eq([report.incomplete, report.meanPercent, report.aboveThreshold], [4, null, false]);
+    eq(bench.efficiency([rows[3]]).acceptancePercent, 100);
+});
 
 test("verim: ortalama yüksekken bile tam yüzde 90 olan zor örnek sınırı aşmaz", () => {
     const report = bench.efficiency([pair("a", 80), { ...pair("b"), scenario: "port" }]);

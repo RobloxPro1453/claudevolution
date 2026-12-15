@@ -297,6 +297,7 @@ export function validate(cfg) {
         if (!isPlainObj(ck)) err("check: nesne olmalı");
         else {
             if (ck.kind !== undefined && !["auto", "window", "console", "web", "project", "target"].includes(ck.kind)) err("check.kind: auto | window | console | web | project | target");
+            if (ck.surface !== undefined && !["visual", "nonvisual"].includes(ck.surface)) err("check.surface: visual | nonvisual");
             if (ck.targetCmd != null && !isCmd(ck.targetCmd)) err("check.targetCmd: [program, ...] olmalı");
             if (ck.program !== undefined && ck.program !== null && !isCmd(ck.program)) err("check.program: null ya da [\"yol\", \"argüman\", ...]");
             if (ck.selfTest !== undefined && ck.selfTest !== true && !(isPlainObj(ck.selfTest) && (ck.selfTest.steps === undefined || (Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.every((s) => typeof s === "string" && s.trim()))))) err("check.selfTest: { \"steps\": [\"create\", \"save\", ...] }");

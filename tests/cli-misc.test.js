@@ -4,9 +4,13 @@
 // to the stable help/format/exit-code contract — nothing about token storage or env reading,
 // which the A10 env-only package owns.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
+import { encodePng } from "../core/check/png.js";
 import path from "node:path";
 import { test, tmpDir, eq, ok } from "./harness.js";
 import { run as benchRun } from "../core/cli/bench.js";
+import { run as checkRun } from "../core/cli/check.js";
+import { defaults } from "../core/lib/config.js";
 import { run as statusRun } from "../core/cli/status.js";
 import { run as usageRun } from "../core/cli/usage.js";
 import { run as watchRun } from "../core/cli/watch.js";
@@ -64,10 +68,41 @@ function usageEnv() {
 const noTelegramEnv = { CV_TELEGRAM_TOKEN: null, CV_TELEGRAM_CHAT: null };
 
 // ---------- bench ----------
+test("cli check review: taslak kullanıcı adına karar vermez, değişen kaynak onayı kaldırır", async () => {
+    const root = tmpDir("review-cli"), cfg = defaults();
+    cfg.check = { kind: "project", surface: "visual" };
+    cfg.build = null;
+    cfg.test = ["node", "--version"];
+    cfg.finalForm = { deliverable: "dist/app" };
+    writeJson(path.join(root, ".evrim/config.json"), cfg);
+    writeText(path.join(root, "dist/app"), "build");
+    writeText(path.join(root, "src/app"), "v1");
+    const check = (args = {}) => capture(() => checkRun({ dir: root, _: ["review"], json: true, ...args }));
+    eq((await check()).code, 1, "inceleme komutu kendiliğinden tur başlatmaz");
+    eq((await check({ _: [] })).code, 0);
+    const files = { wide: ".evrim/w.png", narrow: ".evrim/n.png", reference: ".evrim/r.png" };
+    for (const [i, name] of Object.values(files).entries()) {
+        const width = 200 - i * 32;
+        fs.writeFileSync(path.join(root, name), encodePng({ width, height: 40, rgba: Uint8Array.from({ length: width * 160 }, (_, k) => k % 251) }));
+    }
+    const review = JSON.parse((await check({ template: true, ...files })).out);
+    eq([review.ownerVerdict, review.visual.verdict], ["", ""]);
+    Object.assign(review, { ownerVerdict: "accepted", builder: "maker", reviewer: "tester", observation: "saved" });
+    Object.assign(review.visual, { verdict: "accepted", interaction: "saved changes", design: "labels fit", states: "empty screen shown" });
+    writeJson(path.join(root, ".evrim/state/checks/review.json"), review);
+    eq((await check()).code, 0);
+    writeText(path.join(root, "src/app"), "v2");
+    eq((await check()).code, 1);
+    eq((await check({ _: [] })).code, 0);
+    eq((await check()).code, 1, "eski inceleme yeni kaynağa taşınamaz");
+});
+
 test("cli bench efficiency: kayıtları dosyadan okur, eksik kanıt başarı sayılmaz", async () => {
     const root = tmpDir("paired"), file = path.join(root, "suite.json");
-    const pair = { id: "p1", scenario: "port", plain: "plain.json", shikai: "shikai.json" };
-    const run = { id: pair.id, scenario: pair.scenario, model: "same", environment: "same", start: "base", cache: "cold", status: "accepted", observation: "audio sample played", reviewer: "tester", elapsedMs: 100 };
+    const pair = { id: "p1", scenario: "port", surface: "nonvisual", plain: "plain.json", shikai: "shikai.json" };
+    writeText(path.join(root, "audio"), "sample");
+    const review = { outputHash: createHash("sha256").update("sample").digest("hex"), builder: "dev", ownerVerdict: "accepted", observation: "audio sample played", reviewer: "tester" };
+    const run = { id: pair.id, scenario: pair.scenario, model: "same", environment: "same", start: "base", cache: "cold", status: "accepted", output: "audio", review, elapsedMs: 100 };
     writeJson(file, [pair]);
     writeJson(path.join(root, pair.plain), { ...run, side: "plain" });
     const report = () => capture(() => benchRun({ _: ["efficiency", file], json: true }));
@@ -76,12 +111,47 @@ test("cli bench efficiency: kayıtları dosyadan okur, eksik kanıt başarı say
     writeJson(path.join(root, pair.shikai), { ...run, side: "shikai" });
     const good = await report();
     eq([good.code, JSON.parse(good.out).meanPercent], [0, 100]);
+    writeText(path.join(root, "audio"), "changed");
+    eq((await report()).code, 1);
     writeJson(path.join(root, pair.shikai), { ...run, side: "plain" });
     eq((await report()).code, 1);
     writeJson(path.join(root, pair.plain), { ...run, side: "plain", status: "rejected" });
     writeJson(path.join(root, pair.shikai), { ...run, side: "shikai", status: "unfinished" });
     const bad = JSON.parse((await report()).out).pairs[0];
     eq([bad.plainStatus, bad.shikaiStatus, bad.percent], ["rejected", "unfinished", null]);
+});
+
+test("cli bench efficiency: tasarım reddi sıfır, etkileşim ve güncel ekranlar olmadan puan yok", async () => {
+    const root = tmpDir("ui-pair"), file = path.join(root, "suite.json");
+    const pair = { id: "ui", scenario: "editor", surface: "visual", plain: "a.json", shikai: "b.json" };
+    writeJson(file, [pair]);
+    function save(file, bytes) {
+        fs.writeFileSync(path.join(root, file), bytes);
+        return { file, sha256: createHash("sha256").update(bytes).digest("hex") };
+    }
+    const picture = (file, width) => save(file, encodePng({ width, height: 36, rgba: Uint8Array.from({ length: width * 36 * 4 }, (_, i) => i % 251) }));
+    const visual = { verdict: "accepted", wide: picture("wide.png", 160), narrow: picture("small.png", 80), reference: picture("ref.png", 144),
+        design: "Save is visible at both sizes", interaction: "Ctrl+S saved the edit", states: "Empty file opened with cursor focus" };
+    const common = { id: pair.id, scenario: pair.scenario, model: "m", start: "r", environment: "e", cache: "cold", status: "accepted", elapsedMs: 90 };
+    function write(side, view) {
+        const output = save(side, side);
+        const review = { builder: "dev", reviewer: "owner", ownerVerdict: "accepted", observation: "reopened file", outputHash: output.sha256, visual: view };
+        writeJson(path.join(root, pair[side]), { ...common, side, output: side, review });
+    }
+    const score = async () => JSON.parse((await capture(() => benchRun({ _: ["efficiency", file], json: true }))).out).meanPercent;
+    write("plain", visual);
+    write("shikai", { verdict: "rejected" });
+    eq(await score(), 0);
+    write("shikai", undefined);
+    eq(await score(), null);
+    write("shikai", { ...visual, interaction: " " });
+    eq(await score(), null);
+    write("shikai", { ...visual, narrow: visual.wide });
+    eq(await score(), null);
+    write("shikai", visual);
+    eq(await score(), 100);
+    picture("small.png", 81);
+    eq(await score(), null);
 });
 
 test("cli bench: compare ref eksikse kullanım hatası (hiçbiri / biri)", async () => {
