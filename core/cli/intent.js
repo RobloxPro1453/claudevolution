@@ -13,7 +13,7 @@
 import path from "node:path";
 import process from "node:process";
 import { exists, readJson, readText, writeJson, writeText } from "../lib/util.js";
-import { CONFIG_REL, findRoot } from "../lib/config.js";
+import { CONFIG_REL, findRoot, PKG_ROOT } from "../lib/config.js";
 import { project } from "./_project.js";
 import { renderSelection } from "../skills/select.js";
 import { projectSelection, saveSelection } from "../skills/selection-state.js";
@@ -160,7 +160,9 @@ export async function run(args) {
     if (args.sources) c.selection = selection;
     const guidance = selection && renderSelection(selection);
     const sourceBlock = guidance ? `\n\n## Kaynak önerileri\n\n${guidance}\n` : "";
-    const s = suggest(request, dir, c.target);
+    // A request made at the tool's own prompt should not inherit its test runner.
+    const implicitPackage = typeof args.dir !== "string" && path.relative(PKG_ROOT, dir) === "";
+    const s = suggest(request, implicitPackage ? null : dir, c.target);
     const time = deliveryTime(request);
     if (time.deadlineSeconds) c.deadlineSeconds = time.deadlineSeconds;
     if (time.targetSeconds) c.targetSeconds = time.targetSeconds;
