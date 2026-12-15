@@ -60,3 +60,4 @@ Her satır: tarih · değişiklik · beklenen etki · doğrulama ölçüsü · s
 - 2026-12-15 · shikai-fastsh (v3.0.11) · Kurulu fastsh ile seçilen ajanı bağla, Windows araç aramasını hızlandır ve kurulum testlerini kullanıcı ortamından ayır · test 585 → 588 · kabul
 - 2026-12-15 · bankai-urun-kabulu (v3.0.12) · Görsel teslimde kullanıcı ve tasarım kararını denetle, reddi ve eksik kanıtı süre ölçümünde ayır, Bankai yol haritasını güncelle · test 588 → 594 · kabul
 - 2026-12-15 · bankai-gorev-kapsami (v3.0.13) · Kullanıcı örneğini çalıştır, kapsam değişince eski doğrulamayı yenile ve kilitli kararları görev yürütücüsüne taşı · test 594 → 598 · kabul
+- 2026-12-16 · bankai-kapsam-kaniti (v3.0.14) · Etkin kullanıcı kararını koru, mevcut testin ölçtüğü akışları doğrula ve ortak web testini tek kez çalıştır · test 598 → 604 · kabul
