@@ -13,6 +13,15 @@ import { checkFinalForm } from "../core/autonomy/office.js";
 
 const vita = "PS Vitaya oyun protu yaz";
 const compiler = "Bir programlama dili için derleyici yaz";
+test("bağlam: yalnız test komutu olan Node tüketicisi mevcut aracı kullanır, açık teknoloji seçimini korur", () => {
+    const root = tmpDir("consumer");
+    writeJson(path.join(root, "package.json"), { scripts: { test: "node test.cjs" }, dependencies: { semver: "7.8.5" } });
+    const s = suggest("Sürüm seçerken büyük olanı bul", root);
+    eq([s.stack, s.existing], ["node", true]);
+    eq(suggest("Python ile CLI yaz", root).stack, "python");
+    writeJson(path.join(root, "package.json"), { scripts: { test: "echo no test specified" } });
+    eq(suggest("Kütüphane yap", root).stack, "open");
+});
 test("verim: aynı test ve doğrulama tur başına bir kez çalışır, argüman değişirse ayrılır", async () => {
     const root = tmpDir("once"), log = path.join(root, ".evrim/calls");
     writeText(path.join(root, "verify.cjs"), `require('fs').appendFileSync('.evrim/calls',process.argv[2]);`);

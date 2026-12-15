@@ -38,7 +38,9 @@ Başarıyı kullanıcının işini bitirmesiyle ölç. İlk isteği, kabul örne
 
 - [x] Etkin karttaki veya kilitteki örnek değiştiğinde eski girdinin yeniden çalışması teslimi kapatamaz. `.new` önerisi etkin değildir. `tests/intent-adaptive.test.js` ile sınandı.
 - [x] `check.testSteps` ile mevcut `test` komutu ölçülen akışları `[E:id]` üzerinden raporlar. `tests/delivered.test.js` aynı komutun tek çalışmasını, eksik gözlemi, çelişkili ve başarısız sonuçları sınar. `R44-006` ve `R44-007` yöntemleri etkin örneğe ve ölçüt takibine uygulandı.
-- [ ] Kurulu komutla gerçek bir projede önce yanlış sonucu, sonra doğru sonucu ve kapsam değişikliğini dene.
+- [x] Bağımsız görev kontrolü seçilen test adımlarını yeniden ölçer. Ölçüt değişikliği makbuzu geçersiz kılar. Web test ve doğrulama komutları aynıysa sunucu açıldıktan sonra birlikte çalışır. `tests/night.test.js` ve `tests/check.test.js` bu davranışları sınar.
+- [x] `semver` 7.8.5 (ISC) kullanan deneme projesinde `npm test` bulunduğu halde teknoloji önerisi boştu. `scripts.test` içindeki doğrudan Node çağrısı artık mevcut ortamı gösterir. `tests/target.test.js` açık teknoloji seçimine öncelik verildiğini de sınar.
+- [ ] Gerçek ürünlerde ilk kabul, tekrar çalışma ve bağımsız kullanıcı gözlemini eş koşullarda ölç. Deneme projesinin başarılı olması tek başına verim ölçümü sağlamaz.
 
 ### Önceki ölçümler ve altyapı
 

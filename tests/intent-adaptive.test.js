@@ -208,6 +208,9 @@ test("kapsam: kart veya kilit değişince eski örnek tekrar çalıştırılarak
     const stale = await runChecks(cfg);
     eq([stale.passed, stale.setupNeeded, delivered(cfg, stale).items[0].state], [false, ["example"], "untried"]);
     writeText(file, previous);
+    const partial = buildSpecLock({ request: "Yeni girdi", answers: { input: "a,,a" } });
+    writeJson(path.join(root, ".evrim/intent-spec.json"), partial.payload);
+    eq((await runChecks(cfg)).setupNeeded, ["example"], "eksik kilit önceki örneği devralamaz");
     const lock = buildSpecLock({ request: "Boş satırları at", answers: { input: "a,,a", expected: "a" } });
     ok(lock.locked);
     writeJson(path.join(root, ".evrim/intent-spec.json"), lock.payload);

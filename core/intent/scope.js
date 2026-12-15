@@ -26,7 +26,7 @@ export function activeScope(root) {
     if (lock) {
         const timing = deliveryGuidance(deliveryTime(lock.request));
         return { digest: lock.payloadSha256, text: [lock.spec, timing].filter(Boolean).join("\n"),
-            examples: [acceptanceExample(lock.answers)].filter(Boolean) };
+            examples: [acceptanceExample(lock.answers)].filter(Boolean), incompleteExample: incompleteExample(lock.answers) };
     }
     const file = path.join(root, "docs/INTENT.md");
     if (!exists(file)) return null;
@@ -48,11 +48,15 @@ export function acceptanceExample(answers) {
     return `[E:owner-example] ${JSON.stringify(input)} → ${JSON.stringify(expected)}`;
 }
 
+export function incompleteExample(answers) {
+    return (Object.hasOwn(answers, "input") || Object.hasOwn(answers, "expected")) && !acceptanceExample(answers);
+}
+
 export function exampleConflict(cfg, example, scope) {
     const expected = acceptanceExample(example);
     const stored = cfg.check?.example;
     const criteria = cfg.finalForm?.criteria || [];
     if (stored && acceptanceExample(stored) !== expected) return true;
-    return !!scope?.examples?.some(line => line !== expected) ||
+    return !!scope?.incompleteExample || !!scope?.examples?.some(line => line !== expected) ||
         criteria.some(line => line.trim().startsWith("[E:owner-example]") && line.trim() !== expected);
 }

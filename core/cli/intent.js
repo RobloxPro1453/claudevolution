@@ -19,7 +19,7 @@ import { renderSelection } from "../skills/select.js";
 import { projectSelection, saveSelection } from "../skills/selection-state.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
 import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict } from "../intent/adaptive-interview.js";
-import { acceptanceExample, exampleConflict, loadSpecLock, SPEC_LOCK_FILE } from "../intent/scope.js";
+import { acceptanceExample, exampleConflict, incompleteExample, loadSpecLock, SPEC_LOCK_FILE } from "../intent/scope.js";
 import { lastRound } from "../check/check.js";
 import { suggest } from "../stack/stack.js";
 import { deliveryGuidance, deliveryTime } from "../intent/delivery.js";
@@ -174,6 +174,7 @@ export async function run(args) {
         fileAsked = loaded.asked;
     }
     const example = acceptanceExample(answers);
+    if ((args.apply || args.lock) && incompleteExample(answers)) throw new Error("Kabul örneği için input ve expected metinlerini birlikte verin.");
     if (example && args.apply && projectRoot) {
         if ([answers.input, answers.expected].some(v => v.length > 16000 || v.includes("\0"))) throw new Error("check.example için en fazla 16000 karakterlik, NUL içermeyen metin kullanın.");
         if (exampleConflict(readJson(path.join(projectRoot, CONFIG_REL), {}), answers)) throw new Error("Kabul örneği check.example veya finalForm.criteria ile çelişiyor. Geçerli örneği netleştirin.");

@@ -386,7 +386,9 @@ test("check D3: check.program server'ı PORT ile başlar, verifyCmd CV_CHECK_URL
     ].join("\n") + "\n";
     const verify = [
         'const url = process.env.CV_CHECK_URL || ""; let ok = false, detail = "";',
+        'import fs from "node:fs"; fs.appendFileSync(".evrim/calls", "x");',
         'try { const r = await fetch(url); const b = await r.text(); ok = r.status === 200 && b.includes("web-ok"); detail = "HTTP " + r.status; } catch (e) { detail = String((e && e.message) || e); }',
+        'if(process.env.CV_TEST_REPORT) fs.writeFileSync(process.env.CV_TEST_REPORT,JSON.stringify({steps:[{step:"home",passed:ok,detail}]}));',
         'console.log(JSON.stringify({ ok, mode: "web", url, checks: [{ name: "GET / web-ok", ok, detail }] }));',
         'process.exitCode = ok ? 0 : 1;',
     ].join("\n") + "\n";
@@ -403,6 +405,17 @@ test("check D3: check.program server'ı PORT ile başlar, verifyCmd CV_CHECK_URL
     ok(seen && seen.pid && seen.port, "server pid/port dosyası yazdı");
     eq(pidDead(seen.pid), true, "server süreci tur sonunda öldü (sızıntı yok)");
     eq(await portClosed(seen.url), true, "server portu tur sonunda kapalı");
+    cfg.test = cfg.finalForm.verifyCmd;
+    cfg.check.testSteps = ["home"];
+    cfg.finalForm.criteria = ["[E:home] Ana sayfa açılır"];
+    cfg.kurulum = "tamam";
+    cfg.check.surface = "nonvisual";
+    writeText(path.join(cfg.root, cfg.docs.roadmap), "- [x] Web");
+    const shared = await runChecks(cfg);
+    const { checkFinalForm } = await import("../core/autonomy/office.js");
+    ok(checkFinalForm(cfg).done, "doğrulama sunucu kapandıktan sonra yeniden çalıştırılmamalı");
+    eq(fs.readFileSync(path.join(cfg.root, ".evrim/calls"), "utf8"), "xx", "her turda yalnız sunucu açıldıktan sonra bir kez");
+    ok(shared.passed && shared.results.find(x => x.id === "test-steps")?.passed, summary(shared));
 });
 
 test("check D3: hiç cevap vermeyen server runSeconds ile sınırlanır ve yine de öldürülür", async () => {

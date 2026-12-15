@@ -59,6 +59,8 @@ if (!passed) process.exitCode = 1;
 
 `check.testSteps` isteğe bağlıdır. `finalForm.criteria` içinden en çok 20 benzersiz kimlik seç. Her kimlik için tek sonuç, boolean `passed` ve gözlemi açıklayan boş olmayan bir `detail` metni gerekir. Hassas verileri rapora yazma. `cv intent coverage --delivered` ölçülmeyen adımı denenmedi, yanlış sonucu başarısız gösterir. İkisi de denetimi durdurur. `owner-example` doğrudan ürün çıktısıyla ayrıca karşılaştırılır. Test raporu ürünün kullanıcı tarafından kabul edildiğini göstermez.
 
+Web projesinde `test` ile `finalForm.verifyCmd` aynı komutsa `cv check` sunucu hazır olduğunda komutu bir kez çalıştırır. Test bu çağrıda `CV_CHECK_URL` ile sunucuya ulaşır. Bağımsız görev doğrulaması da seçtiğin adımların raporunu ister. Adım veya ölçüt değişince önceki görev makbuzu geçerliliğini yitirir.
+
 ## Ürün kabulü
 
 `window`, ekran görüntüsü alınan işler ve varsayılan olarak `web` için `BITTI` kararı güncel görsel inceleme gerektirir. Yalnız HTTP hizmetinde `check.surface` değerini `nonvisual` yap. Başka denetim türleriyle görsel ürün teslim ederken `visual` seç. Arayüzsüz işlerde projenin kendi kabul örneğini çalıştır.

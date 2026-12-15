@@ -602,14 +602,12 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     }
     // The project's own tests are a gate too, bounded by testMinutes like the build by buildMinutes; the
     // result lands in check.json. A failed build makes it pointless to run them (or the program).
-    if (cfg.test && !deps.skipTest && buildOk) {
+    const runTest = async (env, limit) => {
         const testStart = performance.now();
         const testSeconds = (cfg.testMinutes || 15) * 60;
-        const shared = mode && sameCommand(cfg.test, webVerifyParts(cfg.finalForm?.verifyCmd));
-        const seconds = shared ? Math.min(testSeconds, c.runSeconds || testSeconds) : testSeconds;
         const report = c.testSteps?.length && path.resolve(dir, "test-steps.json");
-        const options = { cwd: cfg.root, seconds };
-        if (report) options.env = { ...process.env, CV_TEST_REPORT: report };
+        const options = { cwd: cfg.root, seconds: Math.min(testSeconds, limit || testSeconds) };
+        if (env || report) options.env = { ...(env || process.env), ...(report ? { CV_TEST_REPORT: report } : {}) };
         const t = await (deps.runProgram || runProgram)(cfg.test[0], cfg.test.slice(1), options);
         timing.testMs = Math.round(performance.now() - testStart);
         const tail = t.text.trim().split(/\r?\n/).slice(-6).join(" | ");
@@ -620,6 +618,12 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
             const artifacts = exists(report) ? [slash(path.relative(cfg.root, report))] : [];
             results.push(result("test-steps", steps.passed, steps.note, { ...steps, artifacts }));
         }
+        return t;
+    };
+    const shared = sameCommand(cfg.test, webVerifyParts(cfg.finalForm?.verifyCmd));
+    const webTest = shared && c.kind === "web" && c.enabled !== false && !deps.skipTest;
+    if (cfg.test && !deps.skipTest && buildOk) {
+        if (!webTest) await runTest(null, mode && shared ? c.runSeconds : null);
     } else if (buildOk && c.testSteps?.length) {
         results.push(result("test-steps", false, "Kullanıcı akışları için test komutunu çalıştırın.", { mode: "setup-needed", confidence: "unverified" }));
     }
@@ -635,7 +639,11 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     else if (built && c.enabled !== false) {
         const kind = c.kind && c.kind !== "auto" ? c.kind : prog && isConsoleProgram(prog.program) ? "console" : "window";
         // kind:"web" (D3 web region above): server life cycle + verify, never screenshot/self-test/single-exe.
-        if (kind === "web") results.push(await webCheck(cfg, prog, dir, deps));
+        if (kind === "web") {
+            // Shared web tests need the live server URL and the report path in the same invocation.
+            const runner = webTest ? { ...deps, runProgram: (_file, _args, opts) => runTest(opts.env, opts.seconds) } : deps;
+            results.push(await webCheck(cfg, prog, dir, runner));
+        }
         else if (!prog) results.push(result("program", false, "No program to start: set finalForm.deliverable or check.program, or build a Cargo project (its default-run / window package is used; a Tauri app is looked for under src-tauri/target/)."));
         else {
             if (kind === "console") results.push(await runsCheck(cfg, prog, deps));

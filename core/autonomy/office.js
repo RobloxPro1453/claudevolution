@@ -13,6 +13,7 @@ import { find } from "./recover.js";
 import { projectEvidence, projectMode, TARGET_EVIDENCE_VERSION } from "../check/program.js";
 import { needsVisual, productReview } from "../check/review.js";
 import { activeScope, exampleConflict } from "../intent/scope.js";
+import { measuredStep } from "../check/selftest.js";
 
 // The last counted `cv check` round (core/check/check.js layout), read without loading the checker.
 function defaultLastRound(cfg) {
@@ -346,7 +347,8 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
     if (!opts.skipCheck && exampleConflict(cfg, ck.example, activeScope(cfg.root))) {
         return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Etkin kullanıcı örneği ile proje ayarlarını eşleştirin." };
     }
-    if (ck.testSteps?.length && !opts.skipCheck && (!last?.passed || !last.results?.some(r => r.id === "test-steps" && r.passed) ||
+    if (ck.testSteps?.length && !opts.skipCheck && (last?.passed !== true || !ck.testSteps.every(id => measuredStep(last, id)?.passed === true) ||
+        !last.results.some(r => r?.id === "test-steps" && r.passed === true) ||
         (!mode && (!last.evidence || last.evidence !== projectEvidence(cfg))))) {
         return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Proje testinde kullanıcı akışları doğrulanmadı. cv check çalıştır." };
     }
@@ -371,8 +373,9 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
             reason: `Ürün ${review.status === "rejected" ? "reddedildi" : "kabulü eksik"} (${review.reason}) — cv check review` };
     }
 
-    let verifyOk = mode && !opts.skipCheck && ff.verifyCmd ? true : null;
-    const parts = mode && !opts.skipCheck ? null : splitCmd(ff.verifyCmd);
+    const verified = !opts.skipCheck && (mode || (ck.kind === "web" && ck.enabled !== false && ck.testSteps?.length));
+    let verifyOk = verified && ff.verifyCmd ? true : null;
+    const parts = verified ? null : splitCmd(ff.verifyCmd);
     if (parts) {
         if (opts.skipVerify) {
             verifyOk = null;

@@ -32,6 +32,15 @@ test("proje akışı: mevcut test bir kez koşar, yalnız ölçülen kararı do�
     const good = await runChecks(project);
     eq([good.passed, states(good), checkFinalForm(project).done], [true, ["pass", "pass", "untried"], true]);
     eq(readText(log), "xx", "test ve aynı verifyCmd iki turda toplam iki çağrı");
+    const damaged = structuredClone(good);
+    delete damaged.evidence;
+    eq(states(damaged), ["untried", "untried", "untried"]);
+    damaged.evidence = good.evidence;
+    const stepResult = damaged.results.find(r => r.id === "test-steps");
+    stepResult.claims[0].passed = "false";
+    eq(states(damaged)[0], "untried");
+    stepResult.claims = [];
+    eq(checkFinalForm(project, null, { lastRound: () => damaged }).done, false);
     writeText(path.join(root, "docs/INTENT.md"), "Kapsam değişti");
     eq(states(good), ["untried", "untried", "untried"]);
     eq(checkFinalForm(project).done, false);

@@ -62,6 +62,15 @@ export function projectSteps(text, required) {
     return { passed: claims.length > 0 && claims.every(c => c.passed), claims, note: "Proje testinde ölçülen kullanıcı akışları" };
 }
 
+export function measuredStep(round, id) {
+    if (!round?.evidence || !Array.isArray(round.results)) return null;
+    const reports = round.results.filter(r => r?.id === "test-steps");
+    if (reports.length !== 1 || !Array.isArray(reports[0].claims)) return null;
+    const matches = reports[0].claims.filter(c => c?.expectation === id);
+    const c = matches[0];
+    return matches.length === 1 && typeof c.passed === "boolean" && typeof c.detail === "string" && c.detail.trim() ? c : null;
+}
+
 // One claim per required step (a step the app did not test fails as "not tested"), then up to 20 of the
 // app's own extra steps. passed = every required step passed (and at least one step exists).
 export function verdict(text, required = []) {

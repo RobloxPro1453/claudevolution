@@ -19,6 +19,7 @@ import { PKG_ROOT } from "../lib/config.js";
 import { projectCard, targetFor } from "./target.js";
 import { activeScope } from "./scope.js";
 import { projectEvidence } from "../check/program.js";
+import { measuredStep } from "../check/selftest.js";
 
 export const EXPECT_DIR = path.join(PKG_ROOT, "templates", "expectations");
 export const MAX_QUESTIONS = 7;
@@ -154,10 +155,12 @@ export function coverage(cfg) {
 // an id counts as tried only when it names `cv check` and the round passed. Round null: nothing was tried.
 export function delivered(cfg, round) {
     if (round && (round.scopeHash ?? null) !== (activeScope(cfg.root)?.digest ?? null)) round = null;
+    if (cfg.check?.testSteps?.length && !round?.evidence) round = null;
     if (round?.evidence && cfg.root && round.evidence !== projectEvidence(cfg)) round = null;
     const claims = new Map();
-    for (const r of (round && round.results) || []) {
-        for (const c of r.claims || []) {
+    for (const r of Array.isArray(round?.results) ? round.results : []) {
+        for (const c of Array.isArray(r?.claims) ? r.claims : []) {
+            if (!c) continue;
             const m = String(c.title || "").match(/^self-test:\s*(.+)$/i);
             if (m) claims.set(lower(m[1].trim()), c);
         }
@@ -178,7 +181,7 @@ export function delivered(cfg, round) {
             return { text: t, id: m[1], state: !example ? "untried" : example.passed ? "pass" : "fail", detail: example?.note || "" };
         }
         if (cfg.check?.testSteps?.includes(m[1])) {
-            const measured = round?.results?.find(r => r.id === "test-steps")?.claims?.find(c => c.expectation === m[1]);
+            const measured = measuredStep(round, m[1]);
             return { text: t, id: m[1], state: !measured ? "untried" : measured.passed ? "pass" : "fail", detail: measured?.detail || "" };
         }
         const step = stepById.get(lower(m[1]));
