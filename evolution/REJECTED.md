@@ -27,3 +27,4 @@
 - 2026-12-13 · fastsh-entegrasyon · Kat A: 553/555 test
 - 2026-12-13 · fastsh-entegrasyon · Kat A: 554/555 test
 - 2026-12-13 · fastsh-entegrasyon · Kat A: 554/555 test
+- 2026-12-15 · bankai-kapsam-kaniti · Kat A: 602/604 test
