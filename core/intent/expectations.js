@@ -13,10 +13,10 @@ export function kinds() {
 
 // The catalogue can name the same behavior differently (no-data-loss -> save).
 const lower = value => String(value).toLocaleLowerCase("tr");
-export function selfTestClaims(results) {
+export function selfTestClaims(results, { legacy = false } = {}) {
     const claims = new Map();
     for (const r of Array.isArray(results) ? results : []) {
-        if (r?.id !== "self-test" || !Array.isArray(r.claims)) continue;
+        if (!Array.isArray(r?.claims) || (r.id !== "self-test" && !(legacy && r.id === undefined))) continue;
         for (const c of r.claims) {
             const match = String(c?.title || "").match(/^self-test:\s*(.+)$/i);
             if (!match) continue;

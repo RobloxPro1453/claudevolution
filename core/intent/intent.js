@@ -152,7 +152,8 @@ export function delivered(cfg, round) {
     if (round && (round.scopeHash ?? null) !== (scope?.digest ?? null)) round = null;
     if (cfg.check?.testSteps?.length && !round?.evidence) round = null;
     if (round?.evidence && cfg.root && round.evidence !== projectEvidence(cfg)) round = null;
-    const selfTest = selfTestClaims(round?.results);
+    // Old reports stored only the claim title. Read those for display, never as new case evidence.
+    const selfTest = selfTestClaims(round?.results, { legacy: !cfg.check?.cases?.length && !cfg.check?.testSteps?.length });
     const items = ((cfg.finalForm && cfg.finalForm.criteria) || []).map((text) => {
         const t = String(text);
         const m = t.match(/\[E:([\w-]+)\]/);
