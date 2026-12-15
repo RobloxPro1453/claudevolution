@@ -4,7 +4,7 @@
 // to the stable help/format/exit-code contract — nothing about token storage or env reading,
 // which the A10 env-only package owns.
 import fs from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { encodePng } from "../core/check/png.js";
 import path from "node:path";
 import { test, tmpDir, eq, ok } from "./harness.js";
@@ -95,6 +95,40 @@ test("cli check review: taslak kullanıcı adına karar vermez, değişen kaynak
     eq((await check()).code, 1);
     eq((await check({ _: [] })).code, 0);
     eq((await check()).code, 1, "eski inceleme yeni kaynağa taşınamaz");
+});
+
+test("cli bench efficiency: yalnız beyan bağımsız eşik kararı vermez, imza listeye ve iki rapora bağlıdır", async () => {
+    const dir = tmpDir("attested"), file = path.join(dir, "runs.json"), key = path.join(dir, "review.pem");
+    const pair = { id: "sample", scenario: "filter", surface: "nonvisual", plain: "a.json", shikai: "b.json" };
+    const run = { id: pair.id, scenario: pair.scenario, model: "m", environment: "e", start: "base", cache: "cold", status: "accepted", output: "out", elapsedMs: 100,
+        review: { builder: "one", reviewer: "two", ownerVerdict: "accepted", observation: "test fixture", outputHash: createHash("sha256").update("x").digest("hex") } };
+    writeText(path.join(dir, "out"), "x");
+    writeJson(file, [pair]);
+    for (const side of ["plain", "shikai"]) writeJson(path.join(dir, pair[side]), { ...run, side });
+    const read = async opts => {
+        const r = await capture(() => benchRun({ _: ["efficiency", file], json: true, ...opts }));
+        return { code: r.code, ...JSON.parse(r.out) };
+    };
+    const unsigned = await read({strict:true});
+    eq([unsigned.code, unsigned.verifiedAboveThreshold, unsigned.reviewVerified], [1, false, false]);
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    fs.writeFileSync(key, publicKey.export({ type: "spki", format: "pem" }));
+    const strict = () => read({ "review-key": key });
+    eq((await strict()).code, 1);
+    fs.writeFileSync(file + ".sig", sign(null, Buffer.from(unsigned.reviewDigest), privateKey));
+    const valid = await strict();
+    eq([valid.code, valid.reviewVerified, valid.verifiedAboveThreshold], [0, true, true]);
+    eq((await read({strict:true})).code, 1, "dosya kendi imzalayanını seçemez");
+    writeJson(file, [{ ...pair, surface: "visual" }]);
+    eq((await strict()).reviewVerified, false);
+    writeJson(file, [pair]);
+    for (const side of ["plain", "shikai"]) {
+        writeJson(path.join(dir, pair[side]), { ...run, side, elapsedMs: 99 });
+        eq((await strict()).code, 1);
+        writeJson(path.join(dir, pair[side]), { ...run, side });
+    }
+    writeText(path.join(dir, "out"), "y");
+    eq((await strict()).verifiedAboveThreshold, false);
 });
 
 test("cli bench efficiency: kayıtları dosyadan okur, eksik kanıt başarı sayılmaz", async () => {

@@ -8,6 +8,75 @@ import { runChecks } from "../core/check/check.js";
 import { checkFinalForm } from "../core/autonomy/office.js";
 import { delivered, renderDelivered } from "../core/intent/intent.js";
 import { main as cliMain } from "../bin/cv.js";
+import { checkDigest } from "../core/delegate/spec.js";
+
+test("karar: yeşil proje testine rağmen bağımsız sınır örneği yanlış sonucu yakalar", async () => {
+    const root = tmpDir("direct-cases"), product = path.join(root, "filter.cjs");
+    const criteria = ["[E:repeat] Tekrarı çıkar", "[E:blank] Boş kaydı at"];
+    const cases = [{ id: "repeat", input: "ç,ç", expected: "ç" }, { id: "blank", input: ",a", expected: "a" }];
+    const cfg = { root, kurulum: "tamam", test: ["node", "--version"], finalForm: { criteria }, check: { kind: "project", cases } };
+    writeText(path.join(root, "docs/ROADMAP.md"), "- [x] Ayıkla");
+    writeText(path.join(root, "docs/INTENT.md"), `- ${criteria[0]}\nEk karar: ${criteria[1]}`);
+    writeText(product, "console.log([...new Set(process.env.CV_EXAMPLE_INPUT.split(','))].join(','))");
+    const state = r => delivered(cfg, r).items.map(i => i.state);
+    const missing = await runChecks(cfg);
+    eq([missing.setupNeeded, state(missing)], [["cases"], ["untried", "untried"]]);
+    cfg.check.exampleCmd = ["node", "filter.cjs"];
+    const wrong = await runChecks(cfg);
+    eq([wrong.passed, state(wrong), checkFinalForm(cfg).done], [false, ["pass", "fail"], false]);
+    writeText(product, "console.log([...new Set(process.env.CV_EXAMPLE_INPUT.split(',').filter(Boolean))].join(','))");
+    cfg.test = null;
+    const good = await runChecks(cfg);
+    eq([good.passed, state(good), checkFinalForm(cfg).done], [true, ["pass", "pass"], true]);
+    const partial = structuredClone(good);
+    partial.results = partial.results.filter(r => r.id !== "case:blank");
+    eq([state(partial), checkFinalForm(cfg, null, {lastRound: () => partial}).done], [["pass", "untried"], false]);
+    const digest = checkDigest(cfg);
+    cases[1].expected = "b";
+    ok(digest !== checkDigest(cfg));
+    eq([state(good), checkFinalForm(cfg).done], [["untried", "untried"], false]);
+});
+
+test("karar: örnek kimliği tek ölçüte bağlıdır, çelişen gözlem kabul edilmez", () => {
+    const cfg = defaults();
+    cfg.finalForm.criteria = ["[E:trim] Boşlukları at", "[E:owner-example] örnek"];
+    const valid = { id: "trim", input: " a ", expected: "a" };
+    const invalid = cases => {
+        cfg.check.cases = cases;
+        return validate(cfg).errors.some(s => s.includes("check.cases"));
+    };
+    for (const values of [false, [null], [valid, valid], [{ ...valid, id: "owner-example" }], [{ ...valid, id: "other" }],
+        [{ ...valid, input: "\0" }], [{ ...valid, expected: 1 }], [{ ...valid, input: "x".repeat(16001) }]]) ok(invalid(values));
+    ok(!invalid([{ ...valid, input: "", expected: "" }]));
+    cfg.check.testSteps = ["trim"];
+    ok(invalid([valid]));
+});
+
+test("karar: karttan atlanan ölçüt ve etiketsiz ek karar yeşil testle kapanmaz", async () => {
+    const root = tmpDir("decision"), card = path.join(root, "docs/INTENT.md");
+    const cfg = { root, kurulum: "tamam", test: ["node", "flow.cjs"], check: { kind: "project", testSteps: ["first"] },
+        finalForm: { criteria: ["[E:first] İlk satırı getir"] } };
+    writeText(path.join(root, "docs/ROADMAP.md"), "- [x] Satır seç");
+    writeText(path.join(root, "flow.cjs"), `require('node:fs').writeFileSync(process.env.CV_TEST_REPORT, JSON.stringify({steps:[{step:'first',passed:true,detail:'a'}]}))`);
+    const first = "- [E:first] İlk satırı getir\n";
+    writeText(card + ".new", "Ek karar: Yürürlükte değil");
+    writeText(card, first + "- [E:empty] Boş dosyayı sına\n## Kaynak önerileri\nEk karar: Tek satırı da sına");
+    const r = await runChecks(cfg);
+    eq([r.passed, r.setupNeeded], [false, ["scope"]]);
+    const d = delivered(cfg, r);
+    eq(d.totals, { pass: 1, fail: 0, untried: 2 });
+    ok(renderDelivered(d).includes("Tek satırı da sına"));
+    ok(checkFinalForm(cfg, null, { lastRound: () => ({ ...r, passed: true }) }).reason.includes("[E:empty]"));
+    writeText(card, first + "- [E:empty] Boş dosyayı sına");
+    cfg.finalForm.criteria.push("[E:empty] Boş dosyayı sına");
+    eq((await runChecks(cfg)).setupNeeded, ["scope"], "listede var ama gözlemi yok");
+    cfg.finalForm.criteria.pop();
+    writeText(card, "Additional decision: [E:first] İlk satırı atla");
+    const changed = await runChecks(cfg);
+    eq([changed.passed, delivered(cfg, changed).totals.pass], [false, 0]);
+    writeText(card, first);
+    eq([(await runChecks(cfg)).passed, checkFinalForm(cfg).done], [true, true]);
+});
 
 test("proje akışı: mevcut test bir kez koşar, yalnız ölçülen kararı doğrular ve eksik kanıtı yeniden açar", async () => {
     const root = tmpDir("use-flow"), file = path.join(root, "test.cjs"), log = path.join(root, ".evrim/calls");

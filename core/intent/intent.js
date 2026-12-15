@@ -17,9 +17,9 @@ import path from "node:path";
 import { exists, readJson, readText } from "../lib/util.js";
 import { PKG_ROOT } from "../lib/config.js";
 import { projectCard, targetFor } from "./target.js";
-import { activeScope } from "./scope.js";
+import { activeScope, scopeGaps } from "./scope.js";
 import { projectEvidence } from "../check/program.js";
-import { measuredStep } from "../check/selftest.js";
+import { measuredCase, measuredStep } from "../check/selftest.js";
 
 export const EXPECT_DIR = path.join(PKG_ROOT, "templates", "expectations");
 export const MAX_QUESTIONS = 7;
@@ -154,7 +154,8 @@ export function coverage(cfg) {
 // step x maps to in the catalogue, e.g. no-data-loss -> save); one without
 // an id counts as tried only when it names `cv check` and the round passed. Round null: nothing was tried.
 export function delivered(cfg, round) {
-    if (round && (round.scopeHash ?? null) !== (activeScope(cfg.root)?.digest ?? null)) round = null;
+    const scope = activeScope(cfg.root);
+    if (round && (round.scopeHash ?? null) !== (scope?.digest ?? null)) round = null;
     if (cfg.check?.testSteps?.length && !round?.evidence) round = null;
     if (round?.evidence && cfg.root && round.evidence !== projectEvidence(cfg)) round = null;
     const claims = new Map();
@@ -180,6 +181,10 @@ export function delivered(cfg, round) {
             const example = round?.results?.find(r => r.id === "example" && r.mode !== "setup-needed");
             return { text: t, id: m[1], state: !example ? "untried" : example.passed ? "pass" : "fail", detail: example?.note || "" };
         }
+        if (cfg.check?.cases?.some(c => c.id === m[1])) {
+            const observed = measuredCase(round, m[1]);
+            return { text: t, id: m[1], state: !observed ? "untried" : observed.passed ? "pass" : "fail", detail: observed?.note || "" };
+        }
         if (cfg.check?.testSteps?.includes(m[1])) {
             const measured = measuredStep(round, m[1]);
             return { text: t, id: m[1], state: !measured ? "untried" : measured.passed ? "pass" : "fail", detail: measured?.detail || "" };
@@ -189,6 +194,12 @@ export function delivered(cfg, round) {
         if (!c) return { text: t, id: m[1], state: "untried", detail: "" };
         return { text: t, id: m[1], state: c.passed ? "pass" : "fail", detail: c.detail || "" };
     });
+    for (const gap of scopeGaps(cfg, scope)) {
+        const index = gap.id ? items.findIndex(item => item.id === gap.id) : -1;
+        const pending = { ...gap, state: "untried" };
+        if (index < 0) items.push(pending);
+        else items[index] = pending;
+    }
     const totals = { pass: 0, fail: 0, untried: 0 };
     for (const it of items) totals[it.state]++;
     return { items, totals };
@@ -199,7 +210,7 @@ export function renderDelivered(result) {
     const mark = { pass: "✓", fail: "✗", untried: "~" };
     const items = result.items || [], t = result.totals || { pass: 0, fail: 0, untried: 0 };
     return [
-        ...items.map((it) => `${mark[it.state]} ${it.text}${it.state === "fail" && it.detail ? ` — ${it.detail}` : ""}`),
+        ...items.map((it) => `${mark[it.state]} ${it.text}${it.state !== "pass" && it.detail ? ` — ${it.detail}` : ""}`),
         `Karşılanan: ${t.pass}/${items.length} · denenmedi: ${t.untried} · kalan: ${t.fail}`
     ].join("\n");
 }

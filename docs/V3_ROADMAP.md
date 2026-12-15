@@ -1,8 +1,17 @@
 # V3 Yol Haritası — sorunlar adım adım, tek execute ajanı
 
-## Güncel hedef ve sıra (15 Aralık 2026)
+## Güncel hedef ve sıra (16 Aralık 2026)
 
 **Bankai eşiği** en zor senaryoların her birinde kanıtlı verimin %90'ı aşmasıdır. Genel ortalama tek bir zayıf senaryoyu örtemez. Karşılaştırılabilir gerçek ürün denemeleri ve bağımsız kabul kanıtı elde edilene kadar sürüm Shikai olarak kalır.
+
+### Denetimden çıkan çalışma sırası
+
+v3.0.14'te bir sürüm seçicinin altı bozuk çeşidinden ikisini proje testi yakaladı. Dördü `2/2` göründü. Karttaki ön sürüm kararı testte yoktu. Testi elle genişletince altısı da yakalandı. Aynı küçük web kontrolü v3.0.8'de 529 ms, v3.0.14'te 401 ms, doğrudan 108 ms sürdü (dört tur ortalaması). Bu verilerden genel ürün verimi hesaplanamaz.
+
+- [x] **1. Eksik kararı göster.** `core/intent/scope.js` etkin kart ile ayarları karşılaştırıyor. Eski iki testle `2/2` yerine `2/4` ve iki denenmemiş karar görüldü. `tests/delivered.test.js` taslak, değişen ölçüt ve eski kanıtı sınar.
+- [x] **2. Sonucu doğrudan ölç.** Proje testini değiştirmeden yürütücü dört yeni girdi ve beklenen sonuç hazırladı. `check.cases` ile altı hatanın altısı yakalandı, doğru program geçti. Örnek seçimi hâlâ yürütücünün sorumluluğunda.
+- [x] **3. İmzayı ayrı doğrula.** İki hayalî isimle %100 alan sentetik kayıt imzasızken `--strict` eşiğini geçemiyor. `tests/cli-misc.test.js` raporları ve listeyi değiştirerek sınar. Güvenilen inceleyenin kimliği ve sahibin gerçek kararı dışarıdan doğrulanmalı.
+- [ ] **4. İlk gerçek karşılaştırma.** Daha önce kullanılmamış bir depoda aynı değişikliği düz ve Shikai ile ayrı başlangıçlardan uygula. Mevcut bileşen, lisans, ilk çalışan sonuç, düzeltmeler, toplam süre ve sahibin kararını kaydet. Sürüm, senaryo, tekrar sayısı, en zayıf sonuç ve eksik kanıtı birlikte yayımla. Sonra görsel ürün ve hedef cihaz görevlerine geç.
 
 ## Bankai yol haritası
 

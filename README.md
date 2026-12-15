@@ -60,13 +60,15 @@ Yeni bir proje türü için kendi komutlarını kullanabilirsin. [Denetim rehber
 
 Projenin kendi testi kullanıcı akışını zaten ölçüyorsa `check.testSteps` ile ilgili kabul ölçütünü seç. `claudevrim intent coverage --delivered` hangi adımın geçtiğini, kaldığını veya denenmediğini gösterir. [Mevcut teste bağlama örneği](core/check/README.md#mevcut-testle-kullanıcı-akışını-doğrulama).
 
+[Sınır örnekleri](core/check/README.md#eksik-kararlar-ve-sınır-örnekleri) için `check.cases` kullan. Yeni kararları kartta `Ek karar: [E:id] metin` olarak işaretle. Denenmeyen kararlar teslimi açık tutar.
+
 ### Verimi nasıl ölçüyoruz?
 
 `check --task` kayıtlı görev seçimi varsa o andan, yoksa ilk kontrolden itibaren geçen süreyi ölçer. Derleme, test, dosya denetimi, doğrulama ve hedefte çalıştırma sürelerini ayrı gösterir. Proje ve cihaz denetiminde test ile doğrulama komutu birebir aynıysa o turda bir kez çalışır. Cihaz testi için ayrı bir komut gerekir.
 
 `claudevrim bench efficiency denemeler.json` aynı işi düz çalışmayla ve Shikai ile yaptığında kabul oranını, süre verimini ve en düşük sonucu gösterir. [Örnek kayıtlar ve hesap](core/bench/README.md#teslim-süresini-karşılaştırma) ile kendi denemelerini değerlendirebilirsin. Bankai için en zor gerçek işlerin **her birinde %90 üzeri** sonuç ve bağımsız kabul kanıtı gerekiyor.
 
-Geçerli bir düz çalışma varsa kullanıcının veya tasarım inceleyenin reddettiği teslim sıfır alır. Eksik inceleme ve değişmiş çıktı için sonuç **ölçülemedi** olur. Ekran benzerliği ve geçen test sayısı verim puanına eklenmez.
+Geçerli bir düz çalışma varsa kullanıcının veya tasarım inceleyenin reddettiği teslim sıfır alır. Eksik inceleme ve değişmiş çıktı için sonuç **ölçülemedi** olur. Ekran benzerliği ve geçen test sayısı verim puanına eklenmez. Standart hesap beyana dayanır. [İmzalı inceleme](core/bench/README.md#imzalı-inceleme) için `--strict --review-key inceleyen.pem` kullan.
 
 Farklı proje türleri için güvenilir bir ortalama hız kazancı henüz ölçülmedi. [Önceki denemeler](docs/OTOPSI_2026-12-11.md) tek bir grafik uygulamasına ait. [Ölçüm planında](docs/V3_ROADMAP.md) aynı koşullarda tamamlanan ve yarım kalan denemeler birlikte değerlendiriliyor.
 

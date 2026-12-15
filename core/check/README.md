@@ -31,6 +31,23 @@ Hedef testi gerçek cihazda mı, emülatörde mi koştuğunu çıktısında beli
 
 `[E:owner-example]` kartta `- [E:owner-example] "girdi" → "sonuç"` biçiminde yazılır. Kilit varsa onun `input` ve `expected` değerleri geçerlidir. Etkin örnek değiştiğinde `check.example` ve `finalForm.criteria` içindeki karşılığını birlikte güncelle. Uyuşmazlıkta `cv check` kurulum eksikliği bildirir.
 
+## Eksik kararlar ve sınır örnekleri
+
+`docs/INTENT.md` içinde `Ek karar: [E:blank] Boş kayıtları at` veya `Additional decision: [E:blank] Boş kayıtları at` yaz. Etiketsiz ek karar teslimi açık tutar. `check.testSteps` veya `check.cases` seçildiğinde etkin karttaki `[E:id]` satırlarını aynı metinle `finalForm.criteria` içine al ve her birini ölç. `owner-example` kendi komutuyla sınanır. Kilit varsa doğrulanmış kapsam geçerlidir. Kod blokları ve taslak kartlar ek karar sayılmaz.
+
+```json
+{
+  "check": {
+    "kind": "project",
+    "exampleCmd": ["node", "filter.cjs"],
+    "cases": [{"id": "blank", "input": "a,,b", "expected": "a,b"}]
+  },
+  "finalForm": {"criteria": ["[E:blank] Boş kayıtları at"]}
+}
+```
+
+`cv check` her örneği ayrı süreçte `CV_EXAMPLE_INPUT` ile çalıştırır. Program yalnız sonucu stdout'a yazar. Beklenen değer programa verilmez. En çok 20 örnek eklenebilir. Her kimliği bir kez kullan ve `testSteps` ile paylaşma. `cv intent coverage --delivered` yanlış çıktı ile eksik sınamayı ayırır. Örnekleri hazırlayan kişi beklenen sonuçları ürün sözleşmesinden çıkarmalıdır.
+
 ## Mevcut testle kullanıcı akışını doğrulama
 
 Önce projenin testini çalıştırıp hangi davranışı ölçtüğüne bak. Örneğin sırayı koruma testi zaten varsa aynı testin gözlemini paylaşabilirsin. Aşağıdaki alanları mevcut `.evrim/config.json` ayarlarına ekle.
