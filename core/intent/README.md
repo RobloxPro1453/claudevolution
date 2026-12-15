@@ -34,7 +34,7 @@ cv intent kinds                                        katalog
 
 1. `cv intent "Tekrarları kaldıran CLI yaz" --answers-file cevaplar.json --apply` ile kartı oluştur. İlk uygulamada `check.example` ve `[E:owner-example]` ölçütü yazılır. Var olan kartın yanına gelen `.new` önerisi yürütmeye aktarılmaz.
 2. `.evrim/config.json` içinde `check.exampleCmd` için projenin komutunu belirt. Örneğin `["node", "filter.cjs"]` kullanıyorsan `filter.cjs` içindeki `console.log([...new Set(process.env.CV_EXAMPLE_INPUT.split(','))].join(','))` satırı bu örneği çalıştırır. Gerçek projede komut ürünün kendisini çağırmalı.
-3. `cv check` ardından `cv intent coverage --delivered` çalıştır. Eksik komut denenmedi, yanlış çıktı başarısız görünür. Genel bir testin geçmesi örneği geçirmez.
+3. Metin çıktısı örneğini `check.exampleCmd` ile çalıştır. Projenin mevcut testi bir kabul akışını gerçek çıktıyla ölçüyorsa aynı testi `check.testSteps` ile eşleştir; örneğin [mevcut test rehberini](../check/README.md#mevcut-testle-kullanıcı-akışını-doğrulama) izle. `cv check` ardından `cv intent coverage --delivered` çalıştır. Eksik komut denenmedi, yanlış çıktı başarısız görünür. Genel bir testin geçmesi örneği veya ölçülmemiş bir akışı geçirmez.
 
 `cv delegate brief` ve görev ajanı önce doğrulanmış `.evrim/intent-spec.json` kilidini, kilit yoksa `docs/INTENT.md` kartını kullanır. Önerilen kaynaklar görev için ayrıca seçilir. Kilit bozuksa veya `--apply` kilitle çelişiyorsa işlem durur. Etkin kapsamı değiştirince önceki kanıtı yenile. Yeni bir kartı elle devralırken `check.example` ve `finalForm.criteria` içindeki örneği de birlikte güncelle.
 

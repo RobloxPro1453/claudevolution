@@ -31,7 +31,14 @@ Başarıyı kullanıcının işini bitirmesiyle ölç. İlk isteği, kabul örne
 - [x] `intent --apply` görüşmedeki amaç, teslim biçimi, kapsam dışı işler ve metin örneğini karta taşır. Ajan ve görev tarifi etkin kararı alır. `tests/delegate.test.js` kapsam dışı işlemi ve kesin süreyi ilk mesajda sınar.
 - [x] `tests/intent-adaptive.test.js` ile eski kapsamın makbuzu, kilitle çelişen değişiklik, etkin olmayan taslak ve uyuşmayan örnek sınandı. `R44-006` karar çelişkisini yazmadan durdurmaya, `R44-007` kabul örneğini görevden teslim raporuna kadar aynı kimlikle izlemeye uygulandı.
 - [x] `check.exampleCmd` ile projenin gerçek çıktısı sınanır. Komut eksikse örnek açık kalır. Yanlış çıktı, işlem sıfırla çıksa bile teslimi durdurur.
+- [x] Temiz kurulumda tekrarları silme örneğiyle kart sonuna eklenen bir kararın atlandığı görüldü. Kilitsiz işte kartın tamamı görev tarifine ve denetim özetine girer. `tests/intent-adaptive.test.js` kaynak listesinin altına yazılan kararı sınar.
 - [ ] Tanınmayan depolarda kullanıcı örneğini mevcut test veya kullanım akışıyla eşleştir. Açık soruları sonraki düzeltme sayısı ve ilk kabul sonucuyla değerlendir. Gerçek arayüz ve arayüzsüz teslimler için bağımsız kanıt topla.
+
+### Üçüncü tur ve kanıt
+
+- [x] Etkin karttaki veya kilitteki örnek değiştiğinde eski girdinin yeniden çalışması teslimi kapatamaz. `.new` önerisi etkin değildir. `tests/intent-adaptive.test.js` ile sınandı.
+- [x] `check.testSteps` ile mevcut `test` komutu ölçülen akışları `[E:id]` üzerinden raporlar. `tests/delivered.test.js` aynı komutun tek çalışmasını, eksik gözlemi, çelişkili ve başarısız sonuçları sınar. `R44-006` ve `R44-007` yöntemleri etkin örneğe ve ölçüt takibine uygulandı.
+- [ ] Kurulu komutla gerçek bir projede önce yanlış sonucu, sonra doğru sonucu ve kapsam değişikliğini dene.
 
 ### Önceki ölçümler ve altyapı
 

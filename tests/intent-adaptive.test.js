@@ -195,6 +195,32 @@ test("kapsam: hata kodu sıfır olsa da kullanıcı örneğinin gerçek çıktı
     eq([changed.passed, state(changed)], [false, "untried"], "eski kabul ölçütüne başka örneğin sonucu yazılmaz");
 });
 
+test("kapsam: kart veya kilit değişince eski örnek tekrar çalıştırılarak teslim kapatılamaz", async () => {
+    const root = tmpDir("changed-example"), file = path.join(root, "docs/INTENT.md");
+    const cfg = { root, check: { kind: "project", example: { input: "a,a", expected: "a" }, exampleCmd: ["node", "filter.cjs"] },
+        finalForm: { criteria: ['[E:owner-example] "a,a" → "a"'] } };
+    writeText(path.join(root, "filter.cjs"), "console.log([...new Set(process.env.CV_EXAMPLE_INPUT.split(','))].join(','))");
+    const previous = '- [E:owner-example] "a,a" → "a"', current = '- [E:owner-example] "a,,a" → "a"';
+    writeText(file, previous);
+    writeText(file + ".new", current);
+    ok((await runChecks(cfg)).passed);
+    writeText(file, current);
+    const stale = await runChecks(cfg);
+    eq([stale.passed, stale.setupNeeded, delivered(cfg, stale).items[0].state], [false, ["example"], "untried"]);
+    writeText(file, previous);
+    const lock = buildSpecLock({ request: "Boş satırları at", answers: { input: "a,,a", expected: "a" } });
+    ok(lock.locked);
+    writeJson(path.join(root, ".evrim/intent-spec.json"), lock.payload);
+    eq((await runChecks(cfg)).setupNeeded, ["example"]);
+    cfg.check.example.input = "a,,a";
+    cfg.finalForm.criteria = [current.slice(2)];
+    const wrong = await runChecks(cfg);
+    eq(delivered(cfg, wrong).items[0].state, "fail", "kilit kartın önünde gelir, gerçek yanlış çıktı görülür");
+    delete cfg.check.example;
+    cfg.test = ["node", "--version"];
+    eq((await runChecks(cfg)).setupNeeded, ["example"], "genel test örneğin yerini tutamaz");
+});
+
 test("kapsam: görüşmedeki örnek eski proje ayarıyla çelişiyorsa dosya yazılmaz", async () => {
     const dir = tmpDir("conflict"), configFile = path.join(dir, ".evrim/config.json"), file = path.join(dir, ".evrim/answers.json");
     writeJson(configFile, { check: { example: { input: "a,a", expected: "a" } } });
@@ -222,6 +248,23 @@ test("kapsam: mevcut işte değişen karar eski denetim ve görev makbuzunu geç
     eq(checkFinalForm(cfg).done, true);
     writeJson(path.join(dir, ".evrim/intent-spec.json"), buildSpecLock({ request: "Kilitli karar" }).payload);
     eq(checkFinalForm(cfg).done, false);
+});
+
+test("kapsam: kaynak önerilerinin altına eklenen kullanıcı kararı ajana gider ve teslimi yeniden açar", async () => {
+    const root = tmpDir("intent-tail"), file = path.join(root, "docs/INTENT.md");
+    writeJson(path.join(root, ".evrim/config.json"), { kurulum: "tamam", check: { kind: "project" }, test: ["node", "--version"], finalForm: { criteria: ["cv check geçer"] } });
+    const cfg = loadConfig(root);
+    writeText(path.join(root, cfg.docs.roadmap), "- [x] Tekrarları temizle");
+    writeText(path.join(root, cfg.tasks.dir, "T-001.md"), "Tekrarları kaldır");
+    writeText(file, "İstek: İlk kaydı tut\n\n## Kaynak önerileri\n\n- Örnekleri karşılaştır.\n");
+    const round = await runChecks(cfg);
+    ok(round.passed && checkFinalForm(cfg).done);
+    const digest = checkDigest(cfg, "Tekrarları kaldır");
+    fs.appendFileSync(file, "\nEk karar: Boş kayıtları da at.\n");
+    eq(delivered(cfg, round).totals.pass, 0);
+    eq(checkFinalForm(cfg).done, false);
+    ok(checkDigest(cfg, "Tekrarları kaldır") !== digest);
+    ok(brief(cfg, "T-001").includes("Boş kayıtları da at"));
 });
 
 // --- C5: adaptive --lock (spec yan dosyası + SHA kilidi) ---

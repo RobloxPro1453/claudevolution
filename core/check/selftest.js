@@ -34,16 +34,33 @@ export const PING_STEP = "ping";
 export const TAURI_PLAN_B_CONTRACT = "For a Tauri app there is no --screenshot gate (plan B, see the D8 note above): give the program the same `--self-test <file.json>` option as SELF_TEST_CONTRACT, and always include a `ping` step — the frontend invoke()s the backend `ping` command (#[tauri::command] fn ping() -> String) and the step passes only when the measured reply is the app's own pong, from the running webview. The ping proves the client side is alive; the other steps prove the core use. Without the option the program starts as usual.";
 
 // Reads a report; throws a plain reason when it cannot be used.
-export function readReport(text) {
+export function readReport(text, { strict = false } = {}) {
     let r;
     try { r = JSON.parse(String(text)); } catch (e) { throw new Error(`the --self-test file is not JSON (${e.message})`); }
     if (!r || !Array.isArray(r.steps) || !r.steps.every((s) => s && typeof s.step === "string" && typeof s.passed === "boolean")) throw new Error("the --self-test file has no valid steps ({step, passed, detail})");
     const version = r.version === undefined ? SELF_TEST_VERSION : r.version;
-    if (version > SELF_TEST_VERSION) throw new Error(`the --self-test file says version ${version}; this package reads version ${SELF_TEST_VERSION}`);
-    return { version, steps: r.steps.map((s) => ({ step: s.step.trim(), passed: s.passed, detail: String(s.detail || "").trim() })) };
+    if (version > SELF_TEST_VERSION || (strict && version !== SELF_TEST_VERSION)) throw new Error(`the --self-test file says version ${version}; this package reads version ${SELF_TEST_VERSION}`);
+    return { version, steps: r.steps.map((s) => ({ step: s.step.trim(), passed: s.passed,
+        detail: strict && typeof s.detail !== "string" ? "" : String(s.detail || "").trim() })) };
 }
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// A project test can publish observations for explicit criteria without implementing a desktop CLI.
+export function projectSteps(text, required) {
+    let steps;
+    try { steps = readReport(text, { strict: true }).steps; }
+    catch { return { passed: false, claims: [], note: "CV_TEST_REPORT dosyası eksik veya geçersiz.", mode: "setup-needed", confidence: "unverified" }; }
+    const claims = [], missing = [];
+    for (const id of required) {
+        const matches = steps.filter(s => s.step === id);
+        if (matches.length !== 1 || !matches[0].detail) { missing.push(id); continue; }
+        const { passed, detail } = matches[0];
+        claims.push({ title: `[E:${id}]`, expectation: id, passed, detail: detail.slice(0, 500) });
+    }
+    if (missing.length) return { passed: false, claims, note: `Tek bir gözlem gerekli → ${missing.join(", ")}`, mode: "setup-needed", confidence: "unverified" };
+    return { passed: claims.length > 0 && claims.every(c => c.passed), claims, note: "Proje testinde ölçülen kullanıcı akışları" };
+}
 
 // One claim per required step (a step the app did not test fails as "not tested"), then up to 20 of the
 // app's own extra steps. passed = every required step passed (and at least one step exists).

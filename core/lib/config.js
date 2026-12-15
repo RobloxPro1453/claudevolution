@@ -300,6 +300,15 @@ export function validate(cfg) {
             if (ck.surface !== undefined && !["visual", "nonvisual"].includes(ck.surface)) err("check.surface: visual | nonvisual");
             if (ck.targetCmd != null && !isCmd(ck.targetCmd)) err("check.targetCmd: [program, ...] olmalı");
             if (ck.exampleCmd != null && !isCmd(ck.exampleCmd)) err("check.exampleCmd: [program, ...] olmalı");
+            if (ck.testSteps != null) {
+                const ids = ck.testSteps;
+                const criteria = Array.isArray(cfg.finalForm?.criteria) ? cfg.finalForm.criteria : [];
+                if (!Array.isArray(ids) || ids.length > 20 || new Set(ids).size !== ids.length ||
+                    ids.some(id => typeof id !== "string" || !/^[\w-]+$/.test(id) || id === "owner-example" ||
+                        criteria.filter(line => String(line).match(/\[E:([\w-]+)\]/)?.[1] === id).length !== 1))
+                    err("check.testSteps: finalForm.criteria içinden en çok 20 benzersiz ölçüt kimliği seçin. owner-example ayrı sınanır.");
+                else if (ids.length && !cfg.test) err("check.testSteps için test komutunu tanımlayın.");
+            }
             if (ck.example != null && (!isPlainObj(ck.example) || ![ck.example.input, ck.example.expected].every(s => typeof s === "string" && s.length <= 16000 && !s.includes("\0")))) err("check.example: input ve expected en fazla 16000 karakterlik metin olmalı");
             if (ck.program !== undefined && ck.program !== null && !isCmd(ck.program)) err("check.program: null ya da [\"yol\", \"argüman\", ...]");
             if (ck.selfTest !== undefined && ck.selfTest !== true && !(isPlainObj(ck.selfTest) && (ck.selfTest.steps === undefined || (Array.isArray(ck.selfTest.steps) && ck.selfTest.steps.every((s) => typeof s === "string" && s.trim()))))) err("check.selfTest: { \"steps\": [\"create\", \"save\", ...] }");

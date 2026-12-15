@@ -29,6 +29,36 @@ Hedef testi gerçek cihazda mı, emülatörde mi koştuğunu çıktısında beli
 
 `check.example` tanımlıysa `check.exampleCmd` komutuna `CV_EXAMPLE_INPUT` üzerinden `input` metni aktarılır. Komut sıfırla çıkmalı ve standart çıktısı `expected` ile eşleşmeli. Karşılaştırma CRLF satır sonlarını LF yapar ve sondaki tek satır sonunu yok sayar. Tanı mesajları için standart hata kanalını kullan. Her alan en fazla 16.000 karakter olabilir. [Örnek kurulum](../intent/README.md#kullanıcı-örneği).
 
+`[E:owner-example]` kartta `- [E:owner-example] "girdi" → "sonuç"` biçiminde yazılır. Kilit varsa onun `input` ve `expected` değerleri geçerlidir. Etkin örnek değiştiğinde `check.example` ve `finalForm.criteria` içindeki karşılığını birlikte güncelle. Uyuşmazlıkta `cv check` kurulum eksikliği bildirir.
+
+## Mevcut testle kullanıcı akışını doğrulama
+
+Önce projenin testini çalıştırıp hangi davranışı ölçtüğüne bak. Örneğin sırayı koruma testi zaten varsa aynı testin gözlemini paylaşabilirsin. Aşağıdaki alanları mevcut `.evrim/config.json` ayarlarına ekle.
+
+```json
+{
+  "test": ["node", "test.cjs"],
+  "check": {"kind": "project", "testSteps": ["order"]},
+  "finalForm": {"criteria": ["[E:order] Kayıtların ilk görünme sırasını koru"]}
+}
+```
+
+`cv check` test komutuna her tur için yeni bir `CV_TEST_REPORT` dosya yolu verir. Test gerçek sonucu ölçüp o yola UTF-8 JSON yazar. Örneğin `test.cjs` ürünün `clean.cjs` modülünü çağırabilir.
+
+```js
+const clean = require('./clean.cjs');
+const rows = clean(['b', 'a', 'b']);
+const passed = JSON.stringify(rows) === JSON.stringify(['b', 'a']);
+if (process.env.CV_TEST_REPORT) {
+    require('node:fs').writeFileSync(process.env.CV_TEST_REPORT, JSON.stringify({
+        version: 1, steps: [{step: 'order', passed, detail: JSON.stringify(rows)}]
+    }));
+}
+if (!passed) process.exitCode = 1;
+```
+
+`check.testSteps` isteğe bağlıdır. `finalForm.criteria` içinden en çok 20 benzersiz kimlik seç. Her kimlik için tek sonuç, boolean `passed` ve gözlemi açıklayan boş olmayan bir `detail` metni gerekir. Hassas verileri rapora yazma. `cv intent coverage --delivered` ölçülmeyen adımı denenmedi, yanlış sonucu başarısız gösterir. İkisi de denetimi durdurur. `owner-example` doğrudan ürün çıktısıyla ayrıca karşılaştırılır. Test raporu ürünün kullanıcı tarafından kabul edildiğini göstermez.
+
 ## Ürün kabulü
 
 `window`, ekran görüntüsü alınan işler ve varsayılan olarak `web` için `BITTI` kararı güncel görsel inceleme gerektirir. Yalnız HTTP hizmetinde `check.surface` değerini `nonvisual` yap. Başka denetim türleriyle görsel ürün teslim ederken `visual` seç. Arayüzsüz işlerde projenin kendi kabul örneğini çalıştır.

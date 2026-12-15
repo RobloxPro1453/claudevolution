@@ -177,6 +177,10 @@ export function delivered(cfg, round) {
             const example = round?.results?.find(r => r.id === "example" && r.mode !== "setup-needed");
             return { text: t, id: m[1], state: !example ? "untried" : example.passed ? "pass" : "fail", detail: example?.note || "" };
         }
+        if (cfg.check?.testSteps?.includes(m[1])) {
+            const measured = round?.results?.find(r => r.id === "test-steps")?.claims?.find(c => c.expectation === m[1]);
+            return { text: t, id: m[1], state: !measured ? "untried" : measured.passed ? "pass" : "fail", detail: measured?.detail || "" };
+        }
         const step = stepById.get(lower(m[1]));
         const c = claims.get(lower(m[1])) || (step ? claims.get(step) : undefined);
         if (!c) return { text: t, id: m[1], state: "untried", detail: "" };

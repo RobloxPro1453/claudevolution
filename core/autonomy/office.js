@@ -12,6 +12,7 @@ import { paceReview, sameWindow } from "./gates.js";
 import { find } from "./recover.js";
 import { projectEvidence, projectMode, TARGET_EVIDENCE_VERSION } from "../check/program.js";
 import { needsVisual, productReview } from "../check/review.js";
+import { activeScope, exampleConflict } from "../intent/scope.js";
 
 // The last counted `cv check` round (core/check/check.js layout), read without loading the checker.
 function defaultLastRound(cfg) {
@@ -342,6 +343,13 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
     const ck = cfg.check || {};
     const mode = projectMode(cfg);
     const last = !opts.skipCheck && (opts.lastRound || defaultLastRound)(cfg);
+    if (!opts.skipCheck && exampleConflict(cfg, ck.example, activeScope(cfg.root))) {
+        return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Etkin kullanıcı örneği ile proje ayarlarını eşleştirin." };
+    }
+    if (ck.testSteps?.length && !opts.skipCheck && (!last?.passed || !last.results?.some(r => r.id === "test-steps" && r.passed) ||
+        (!mode && (!last.evidence || last.evidence !== projectEvidence(cfg))))) {
+        return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Proje testinde kullanıcı akışları doğrulanmadı. cv check çalıştır." };
+    }
     if (ck.example && !opts.skipCheck && (!last?.passed || !last.results?.some(r => r.id === "example" && r.passed) ||
         (!mode && (!last.evidence || last.evidence !== projectEvidence(cfg))))) {
         return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Güncel kullanıcı örneği doğrulanmadı. cv check çalıştır." };

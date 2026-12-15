@@ -23,7 +23,7 @@ import { companionDlls, importedDlls, strayDlls } from "./pe.js";
 import { launchTarget } from "../lib/process.js";
 import { readSelection } from "../skills/selection-state.js";
 import { activeScope, exampleConflict } from "../intent/scope.js";
-import { SCREENSHOT_CONTRACT, SELF_TEST_CONTRACT, verdict } from "./selftest.js";
+import { SCREENSHOT_CONTRACT, SELF_TEST_CONTRACT, projectSteps, verdict } from "./selftest.js";
 
 export const MAX_CLAIMS = 20;
 export const RUN_SECONDS = 90;
@@ -544,7 +544,6 @@ async function verifyProject(cfg, mode, results, deps, timing) {
 
 async function checkExample(cfg, deps) {
     const { example, exampleCmd: cmd } = cfg.check;
-    if (exampleConflict(cfg, example)) return result("example", false, "check.example ile kabul ölçütü çelişiyor.", { mode: "setup-needed", confidence: "unverified" });
     if (!cmd?.length) return result("example", false, "Kabul örneği denenmedi. check.exampleCmd gerekli.", { mode: "setup-needed", confidence: "unverified" });
     const run = await (deps.runProgram || runProgram)(cmd[0], cmd.slice(1), {
         cwd: cfg.root, seconds: cfg.check.runSeconds || RUN_SECONDS, stdoutOnly: true,
@@ -561,7 +560,9 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     const start = performance.now();
     const c = cfg.check || {};
     const mode = projectMode(cfg);
-    const scopeHash = activeScope(cfg.root)?.digest ?? null;
+    const scope = activeScope(cfg.root);
+    const scopeHash = scope?.digest ?? null;
+    const conflict = exampleConflict(cfg, c.example, scope);
     let prog = mode ? null : deps.program !== undefined ? deps.program : programFor(cfg);
     const selection = task && readSelection(cfg.root, task);
     const taskHash = selection?.taskHash || (task ? crypto.createHash("sha256").update(task).digest("hex") : null);
@@ -571,7 +572,7 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
     const n = self ? 0 : (rounds(cfg).filter((x) => x > 0).pop() || 0) + 1;
     const dir = path.join(checksDir(cfg), `round-${n}`);
     const shots = last?.results?.find(r => r.id === "screenshot");
-    if (!mode && !c.example && last && last.passed && (last.scopeHash ?? null) === scopeHash && last.fingerprint === fp && !deps.force &&
+    if (!mode && !c.example && !conflict && !c.testSteps?.length && last && last.passed && (last.scopeHash ?? null) === scopeHash && last.fingerprint === fp && !deps.force &&
         (!needsVisual(cfg, shots) || currentReviewInputs(cfg, last)) &&
         (!shots || (shots.artifacts.length === 3 &&
         shots.artifacts.every((file, i) => shots.hashes?.[i] && captureHash(path.resolve(cfg.root, file)) === shots.hashes[i])))) {
@@ -606,10 +607,21 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
         const testSeconds = (cfg.testMinutes || 15) * 60;
         const shared = mode && sameCommand(cfg.test, webVerifyParts(cfg.finalForm?.verifyCmd));
         const seconds = shared ? Math.min(testSeconds, c.runSeconds || testSeconds) : testSeconds;
-        const t = await (deps.runProgram || runProgram)(cfg.test[0], cfg.test.slice(1), { cwd: cfg.root, seconds });
+        const report = c.testSteps?.length && path.resolve(dir, "test-steps.json");
+        const options = { cwd: cfg.root, seconds };
+        if (report) options.env = { ...process.env, CV_TEST_REPORT: report };
+        const t = await (deps.runProgram || runProgram)(cfg.test[0], cfg.test.slice(1), options);
         timing.testMs = Math.round(performance.now() - testStart);
         const tail = t.text.trim().split(/\r?\n/).slice(-6).join(" | ");
-        results.push(result("test", t.code === 0, t.code === 0 ? `\`${cfg.test.join(" ")}\` passed.` : `Tests failed (exit ${t.code}): ${tail}`));
+        const passed = t.code === 0 && !t.timedOut;
+        results.push(result("test", passed, passed ? `\`${cfg.test.join(" ")}\` passed.` : `Tests failed (exit ${t.code}): ${tail}`));
+        if (report) {
+            const steps = projectSteps(readText(report, ""), c.testSteps);
+            const artifacts = exists(report) ? [slash(path.relative(cfg.root, report))] : [];
+            results.push(result("test-steps", steps.passed, steps.note, { ...steps, artifacts }));
+        }
+    } else if (buildOk && c.testSteps?.length) {
+        results.push(result("test-steps", false, "Kullanıcı akışları için test komutunu çalıştırın.", { mode: "setup-needed", confidence: "unverified" }));
     }
     const layers = !mode && layersCheck(cfg.root);
     if (layers) results.push(layers);
@@ -634,18 +646,19 @@ export async function runChecks(cfg, { task = null, self = false, deps = {}, now
             if (stale) results.push(stale);
         }
     }
-    if (c.example && built && results.every(r => r.passed)) results.push(await checkExample(cfg, deps));
+    if (conflict) results.push(result("example", false, "Etkin kapsam, check.example ve finalForm.criteria içindeki kullanıcı örneğini eşleştirin.", { mode: "setup-needed", confidence: "unverified" }));
+    else if (c.example && built && results.every(r => r.passed)) results.push(await checkExample(cfg, deps));
     // At most MAX_CLAIMS claims in all: a capped list says so (a cut list must never look complete).
     let left = MAX_CLAIMS;
     for (const r of results) { if (r.claims.length > left) { r.note += ` (${r.claims.length - left} more claims not listed)`; r.claims = r.claims.slice(0, left); } left -= r.claims.length; }
     const out = { version: 1, round: n, at: now.toISOString(), fingerprint: fp, program: prog ? { file: slash(path.relative(cfg.root, prog.program)), why: prog.why } : null, passed: results.length > 0 && results.every((r) => r.passed), setupNeeded: results.filter((r) => r.mode === "setup-needed").map((r) => r.id), results };
     if (scopeHash) out.scopeHash = scopeHash;
     if (mode) out.evidence = evidence || null;
-    if (c.example && !mode && out.passed) out.evidence = await checkEvidence(cfg);
+    if ((c.example || c.testSteps?.length) && !mode) out.evidence = await checkEvidence(cfg);
     if (!self && out.passed && needsVisual(cfg, results.find(r => r.id === "screenshot"))) out.reviewTemplate = reviewTemplate(cfg, out);
     timing.checkMs = Math.round(performance.now() - start);
     if (mode === "target") out.evidenceVersion = TARGET_EVIDENCE_VERSION;
-    if (!timing.firstWorkingAt && out.passed && results.some(r => ["screenshot", "runs", "web", "target", "example"].includes(r.id))) {
+    if (!timing.firstWorkingAt && out.passed && results.some(r => ["screenshot", "runs", "web", "target", "example", "test-steps"].includes(r.id))) {
         const observed = now.getTime() + timing.checkMs;
         timing.firstWorkingAt = new Date(observed).toISOString();
         timing.firstWorkingMs = Math.max(0, observed - Date.parse(timing.startedAt));
