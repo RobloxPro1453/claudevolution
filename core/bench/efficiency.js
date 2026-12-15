@@ -2,18 +2,26 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { assessReview, fileHash } from "../check/review.js";
 
 const text = value => typeof value === "string" && value.trim().length > 0;
 const duration = value => Number.isSafeInteger(value) && value > 0;
 const conditions = ["model", "start", "cache", "environment"];
 const statuses = new Set(["accepted", "rejected", "unfinished"]);
 
+function outcome(surface, run) {
+    if (run?.status !== "accepted") return { status: run?.status ?? null, reason: null };
+    return assessReview(surface, run.review, run.outputHash, run.root);
+}
+
 function comparePair(row, seen) {
     const { id, scenario, plain, shikai, deadlineMs } = row;
     const late = run => deadlineMs != null && run?.elapsedMs > deadlineMs;
+    const a = outcome(row.surface, plain), b = outcome(row.surface, shikai);
     const base = { id, scenario, deadlineMs: deadlineMs ?? null, targetMs: row.targetMs ?? null,
         plainMs: plain?.elapsedMs ?? null, shikaiMs: shikai?.elapsedMs ?? null,
-        plainStatus: plain?.status ?? null, shikaiStatus: shikai?.status ?? null, plainLate: late(plain), shikaiLate: late(shikai) };
+        plainStatus: a.status, shikaiStatus: b.status, plainReview: a.reason, shikaiReview: b.reason,
+        plainLate: late(plain), shikaiLate: late(shikai) };
     const incomplete = reason => ({ ...base, percent: null, reason });
     if (!text(scenario)) return incomplete("scenario");
     for (const key of ["deadlineMs", "targetMs"]) {
@@ -30,8 +38,9 @@ function comparePair(row, seen) {
     }
     const mismatch = conditions.find(k => !text(plain[k]) || plain[k] !== shikai[k]);
     if (mismatch) return incomplete(mismatch);
-    if (plain.status !== "accepted" || base.plainLate) return incomplete("baseline");
-    const reason = shikai.status !== "accepted" ? shikai.status : base.shikaiLate ? "late" : null;
+    if (a.status !== "accepted" || base.plainLate) return incomplete("baseline");
+    if (b.status === "incomplete" && !base.shikaiLate) return incomplete(`shikai.${b.reason}`);
+    const reason = base.shikaiLate ? "late" : b.status !== "accepted" ? b.status : null;
     return { ...base, reason, percent: reason ? 0 : Math.min(100, 100 * plain.elapsedMs / shikai.elapsedMs) };
 }
 
@@ -44,7 +53,7 @@ export function efficiency(rows) {
         return comparePair(row, seen);
     });
     const count = pairs.length, incomplete = pairs.filter(p => p.percent === null).length;
-    const observed = pairs.filter(p => p.percent !== null || p.reason === "baseline");
+    const observed = pairs.filter(p => p.percent !== null || (p.reason === "baseline" && (p.shikaiStatus !== "incomplete" || p.shikaiLate)));
     const accepted = observed.filter(p => p.shikaiStatus === "accepted" && !p.shikaiLate).length;
     const worstPercent = incomplete ? null : pairs.reduce((min, p) => Math.min(min, p.percent), 100);
     return { count, accepted, incomplete, acceptancePercent: observed.length === count ? 100 * accepted / count : null,
@@ -60,11 +69,12 @@ export function readEfficiency(file) {
     function report(row, side) {
         if (!text(row?.[side])) return null;
         try {
-            const raw = fs.readFileSync(path.resolve(dir, row[side]), "utf8");
+            const filename = path.resolve(dir, row[side]), root = path.dirname(filename);
+            const raw = fs.readFileSync(filename, "utf8");
             const run = JSON.parse(raw);
-            if (run.id !== row.id || run.scenario !== row.scenario || run.side !== side ||
-                !text(run.reviewer) || !text(run.observation)) return null;
-            return { ...run, evidence: createHash("sha256").update(raw).digest("hex") };
+            if (run.id !== row.id || run.scenario !== row.scenario || run.side !== side) return null;
+            const outputHash = text(run.output) ? fileHash(path.resolve(root, run.output)) : null;
+            return { ...run, root, outputHash, evidence: createHash("sha256").update(raw).digest("hex") };
         } catch { return null; }
     }
     if (!Array.isArray(rows)) throw new Error("Denemeler JSON dizisi olmalı");

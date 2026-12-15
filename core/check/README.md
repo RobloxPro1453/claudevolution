@@ -25,6 +25,15 @@
 
 Hedef testi gerçek cihazda mı, emülatörde mi koştuğunu çıktısında belirtmeli. `cv check` bu ortamı bağımsız olarak tanımaz. Çıktı veya komutlar değiştiğinde denetimi yenile.
 
+## Ürün kabulü
+
+`window`, ekran görüntüsü alınan işler ve varsayılan olarak `web` için `BITTI` kararı güncel görsel inceleme gerektirir. Yalnız HTTP hizmetinde `check.surface` değerini `nonvisual` yap. Başka denetim türleriyle görsel ürün teslim ederken `visual` seç. Arayüzsüz işlerde projenin kendi kabul örneğini çalıştır.
+
+1. `cv check` çalıştır. `--self` geliştirme sırasında bakmak içindir. İnceleme için sayılan bir tur gerekir. Teknik başarıyı ve eksik incelemeyi ayrı bildir.
+2. `cv check review --template` çıktısını `.evrim/state/checks/review.json` için taslak olarak al. Önceki kararı sakla. Pencere denetimi görüntüleri otomatik bağlar. Web ve diğer görsel işlerde `--wide .evrim/wide.png --narrow .evrim/narrow.png --reference .evrim/reference.png` ekle. Yollar proje köküne göredir. Dosyaları kaynaktan ayrı tut.
+3. `builder` işi yapan, `reviewer` bağımsız inceleyen kişidir. `observation` alanına denenen işi ve gözlenen sonucu yaz. `visual.design` için olgun bir referansla hiyerarşiyi, yazıyı, renkleri ve taşmayı karşılaştır. `visual.interaction` için gerçek veride ana eylemi ve sonucunu, `visual.states` için ilgili boş, hata ve odak durumlarını kaydet. Görülmeyen durumu geçti sayma.
+4. İnceleyen `visual.verdict`, kullanıcı `ownerVerdict` için `accepted` veya `rejected` kararı verir. Bilinmeyen kararı boş bırak. `cv check review [--json]` kabulde 0, ret veya eksik kanıtta 1 döndürür. Kaynak, çıktı veya görüntü değiştiğinde kontrolü ve incelemeyi yenile. Dosya özetleri içeriği karşılaştırır. Kişilerin kimliğini ve gözlemlerinin doğruluğunu insan doğrular.
+
 ## Masaüstü uygulamaları
 
 Yazılan masaüstü programının **gerçekten açıldığını, bir şey çizdiğini ve asıl işini yaptığını** model jetonu harcamadan, sayıyla gösterir. Ölçüt ve uyarlama kaynağı: Craft Anything `crates/ai/src/rebuild/` (MIT OR Apache-2.0; `THIRD_PARTY_NOTICES.md`).

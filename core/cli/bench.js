@@ -13,7 +13,7 @@ export async function run(args) {
         else {
             const pct = n => n === null ? "ölçülemedi" : `%${n.toFixed(2)}`;
             console.log(`${r.count} çift · ${r.accepted} kabul · ${r.incomplete} karşılaştırılamayan`);
-            const side = (p, key) => `${p[key + "Ms"] ?? "?"} ms (${p[key + "Status"] ?? "eksik"}${p[key + "Late"] ? ", süre aşıldı" : ""})`;
+            const side = (p, key) => `${p[key + "Ms"] ?? "?"} ms (${[p[key + "Status"] ?? "eksik", p[key + "Review"], p[key + "Late"] && "süre aşıldı"].filter(Boolean).join(", ")})`;
             for (const p of r.pairs) console.log(`  ${p.id} (${p.scenario}) ${pct(p.percent)} · düz ${side(p, "plain")} · Shikai ${side(p, "shikai")}${p.reason ? ` · ${p.reason}` : ""}`);
             console.log(`Kabul ${pct(r.acceptancePercent)} · süre verimi ortalaması ${pct(r.meanPercent)} · en düşük ${pct(r.worstPercent)}`);
             console.log(r.aboveThreshold ? "Bu listedeki her deneme %90'ı aştı." : "Tüm denemelerde %90 üzeri sonuç doğrulanamadı.");

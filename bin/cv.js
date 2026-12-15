@@ -19,7 +19,7 @@ const COMMANDS = {
     distill: "damıtma için yeni dersler, adaylar, ölçüler (--mark: damıtıldı işaretle)",
     intent: "alt-metin motoru: \"<istek>\" [--adaptive] → niyet kartı (söylenmeyen beklentiler, az soru, self-test adımları); coverage | kinds",
     stack: "masaüstü yığını: suggest \"<istek>\" | new <yığın> [--name A] [--dir K] | list",
-    check: "proje, cihaz, web, konsol veya pencere denetimi ve aşama süreleri: [--task <istek>] [--json] | last",
+    check: "teknik denetim ve aşama süreleri [--task <istek>] [--json] | last | review [--template]",
     telegram: "bitince tek haber + yetkili uzaktan kumanda: setup --chat <id> | test | poll [--every sn] | done",
     watch: "şeritleri ve son denetimi izle; STATUS.md yazar (--every sn, --once)",
     tune: "öz-ayar (hipotez): sinyal → tek sınırlı deneme → K koşu sonra tut ya da geri al + ders (--apply, --evaluate)",
