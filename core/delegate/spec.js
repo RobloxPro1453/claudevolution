@@ -1,5 +1,6 @@
 // Reading a task spec's header lines (shared by the agent, the lanes and the verifier; no project imports).
 import crypto from "node:crypto";
+import { activeScope } from "../intent/scope.js";
 
 const headerValues = (text, names) => {
     const re = new RegExp(`^\\s*(?:[-*]\\s*)?(?:\\*\\*)?(?:${names})(?:\\*\\*)?\\s*:\\s*(.+)$`, "gim");
@@ -46,6 +47,7 @@ export function needsScout(specText) {
 
 // What a receipt's "passed" was measured with: the build, the test and the acceptance commands. A receipt
 // made with other commands is not evidence for these (OMK spec 099: a pass from a withdrawn check).
-export function checkDigest(cfg, specText = "") {
-    return crypto.createHash("sha256").update(JSON.stringify({ build: cfg.build || null, test: cfg.test || null, acceptance: parseAcceptance(specText).cmd })).digest("hex").slice(0, 16);
+export function checkDigest(cfg, specText = "", scope = activeScope(cfg.root)) {
+    const inputs = { build: cfg.build || null, test: cfg.test || null, acceptance: parseAcceptance(specText).cmd, scope: scope?.digest };
+    return crypto.createHash("sha256").update(JSON.stringify(inputs)).digest("hex").slice(0, 16);
 }

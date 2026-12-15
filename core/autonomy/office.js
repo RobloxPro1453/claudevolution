@@ -342,6 +342,10 @@ export function checkFinalForm(cfg, _state = null, opts = {}) {
     const ck = cfg.check || {};
     const mode = projectMode(cfg);
     const last = !opts.skipCheck && (opts.lastRound || defaultLastRound)(cfg);
+    if (ck.example && !opts.skipCheck && (!last?.passed || !last.results?.some(r => r.id === "example" && r.passed) ||
+        (!mode && (!last.evidence || last.evidence !== projectEvidence(cfg))))) {
+        return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, criteria, reason: "Güncel kullanıcı örneği doğrulanmadı. cv check çalıştır." };
+    }
     if (mode && !opts.skipCheck) {
         if (!last?.passed || !last.evidence || (mode === "target" && last.evidenceVersion !== TARGET_EVIDENCE_VERSION) || last.evidence !== projectEvidence(cfg))
             return { ...base, doneCount: road.doneCount, deliverable, deliverablePath, verifyOk: false, criteria, reason: "Güncel çıktı için başarılı cv check kanıtı yok" };

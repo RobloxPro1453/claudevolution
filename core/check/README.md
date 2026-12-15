@@ -4,7 +4,7 @@
 
 | Tür | Beklenen kanıt |
 |---|---|
-| `project` | Projenin `test` veya `finalForm.verifyCmd` komutu geçmeli. İkisi varsa ikisi de geçmeli. Tanımlı `finalForm.deliverable` boş olmamalı. |
+| `project` | En az bir doğrulama gerekir. Tanımlı `test`, `finalForm.verifyCmd` ve kullanıcı örneği birlikte geçmeli. Tanımlı `finalForm.deliverable` boş olmamalı. |
 | `target` | `finalForm.deliverable` dosyası, `finalForm.verifyCmd` ile paket denetimi ve ayrı `check.targetCmd` ile hedefte çalışma gerekir. Eksik cihaz testi `setup-needed` olarak görünür. |
 | `web` | Sunucu veya web doğrulayıcısı ile sağlık kontrolü. |
 | `console` | Yerel programın çıkışı ve yardım seçenekleri. Özel argümanlı araçlar için `project` kullan. |
@@ -24,6 +24,10 @@
 ```
 
 Hedef testi gerçek cihazda mı, emülatörde mi koştuğunu çıktısında belirtmeli. `cv check` bu ortamı bağımsız olarak tanımaz. Çıktı veya komutlar değiştiğinde denetimi yenile.
+
+## Kullanıcı örneğini çalıştırma
+
+`check.example` tanımlıysa `check.exampleCmd` komutuna `CV_EXAMPLE_INPUT` üzerinden `input` metni aktarılır. Komut sıfırla çıkmalı ve standart çıktısı `expected` ile eşleşmeli. Karşılaştırma CRLF satır sonlarını LF yapar ve sondaki tek satır sonunu yok sayar. Tanı mesajları için standart hata kanalını kullan. Her alan en fazla 16.000 karakter olabilir. [Örnek kurulum](../intent/README.md#kullanıcı-örneği).
 
 ## Ürün kabulü
 

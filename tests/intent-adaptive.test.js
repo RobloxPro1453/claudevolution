@@ -9,8 +9,12 @@ import { git, readText, writeJson, writeText } from "../core/lib/util.js";
 import { loadConfig } from "../core/lib/config.js";
 import { init } from "../core/cli/init.js";
 import { main as cliMain } from "../bin/cv.js";
-import { card, coverage, renderIntent } from "../core/intent/intent.js";
+import { card, coverage, delivered, renderIntent } from "../core/intent/intent.js";
 import { suggest } from "../core/stack/stack.js";
+import { brief } from "../core/delegate/choose.js";
+import { checkDigest } from "../core/delegate/spec.js";
+import { checkFinalForm } from "../core/autonomy/office.js";
+import { runChecks } from "../core/check/check.js";
 import { assessComplexity, buildSpecLock, lockSpec, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../core/intent/adaptive-interview.js";
 
 const SIMPLE = "Bir not defteri yap.";
@@ -143,6 +147,83 @@ test("assess: CLI bütçesi assessComplexity ile aynı", async () => {
     }
 });
 
+test("kapsam: kullanıcı örneği, teslim biçimi ve kapsam dışı işler karttan tarife taşınır", async () => {
+    const dir = project("delivery-brief"), file = path.join(dir, ".evrim/answers.json");
+    const answers = { goal: "Yinelenen satırları birleştir", input: "a,a,b", expected: "a,b", outOfScope: "Sıralama yok", delivery: "Akış filtresi" };
+    writeJson(file, { answers });
+    const request = "CLI yaz, 10 dakikayı geçme";
+    const r = await quietErr(["intent", request, "--answers-file", file, "--dir", dir, "--apply", "--json"]);
+    eq(r.code, 0, r.err);
+    const cfg = loadConfig(dir);
+    writeText(path.join(dir, cfg.tasks.dir, "T-011.md"), "# T-011\nSatırları işle");
+    const text = readText(path.join(dir, "docs/INTENT.md"));
+    for (const value of [...Object.values(answers), "600 saniye"]) {
+        ok(text.includes(value), "kartta yok " + value);
+        ok(brief(cfg, "T-011").includes(value), "tarifte yok " + value);
+    }
+    eq(coverage(cfg).placeholders, []);
+    ok(cfg.finalForm.criteria.some(c => c.includes("a,a,b") && c.includes("a,b")));
+    eq(cfg.check.example, { input: "a,a,b", expected: "a,b" });
+    const candidate = await quietErr(["intent", "Başka bir teslim", "--dir", dir, "--apply", "--json"]);
+    eq(candidate.code, 0, candidate.err);
+    ok(!brief(loadConfig(dir), "T-011").includes("Başka bir teslim"), "taslak yürürlükte değil");
+});
+
+test("kapsam: hata kodu sıfır olsa da kullanıcı örneğinin gerçek çıktısı beklenenle eşleşmeli", async () => {
+    const root = tmpDir("example"), cfg = { root, kurulum: "tamam", check: { kind: "project", example: { input: "a,a,b", expected: "a,b" } },
+        finalForm: { criteria: ['[E:owner-example] "a,a,b" → "a,b"'] }, test: ["node", "--version"] };
+    writeText(path.join(root, "docs/ROADMAP.md"), "- [x] örnek");
+    const state = r => delivered(cfg, r).items[0].state;
+    const missing = await runChecks(cfg);
+    eq([missing.passed, state(missing), checkFinalForm(cfg).done], [false, "untried", false]);
+    cfg.check.exampleCmd = ["node", "filter.cjs"];
+    const file = path.join(root, "filter.cjs");
+    writeText(file, "console.log(process.env.CV_EXAMPLE_INPUT)");
+    const wrong = await runChecks(cfg);
+    eq([wrong.passed, state(wrong)], [false, "fail"]);
+    writeText(file, "console.error('reading');console.log([...new Set(process.env.CV_EXAMPLE_INPUT.split(','))].join(','))");
+    const good = await runChecks(cfg);
+    eq([good.passed, state(good), checkFinalForm(cfg).done], [true, "pass", true]);
+    writeText(path.join(root, "docs/INTENT.md"), "İstek: Yeni kapsam");
+    eq(state(good), "untried", "önceki işin sonucu yeni ölçüte taşınmaz");
+    cfg.test = null;
+    const exampleOnly = await runChecks(cfg);
+    eq([exampleOnly.passed, state(exampleOnly)], [true, "pass"], "projenin tek sınaması kendi örneği olabilir");
+    cfg.check.example.expected = "a";
+    writeText(file, "console.log('a')");
+    const changed = await runChecks(cfg);
+    eq([changed.passed, state(changed)], [false, "untried"], "eski kabul ölçütüne başka örneğin sonucu yazılmaz");
+});
+
+test("kapsam: görüşmedeki örnek eski proje ayarıyla çelişiyorsa dosya yazılmaz", async () => {
+    const dir = tmpDir("conflict"), configFile = path.join(dir, ".evrim/config.json"), file = path.join(dir, ".evrim/answers.json");
+    writeJson(configFile, { check: { example: { input: "a,a", expected: "a" } } });
+    writeJson(file, { input: "a,a", expected: "a,a" });
+    const r = await quietErr(["intent", "CLI yap", "--apply", "--adaptive", "--lock", "--answers-file", file, "--dir", dir]);
+    ok(r.code !== 0 && r.err.includes("check.example"));
+    ok(!fs.existsSync(path.join(dir, "docs/INTENT.md")) && !fs.existsSync(path.join(dir, ".evrim/intent-spec.json")));
+});
+
+test("kapsam: mevcut işte değişen karar eski denetim ve görev makbuzunu geçersiz kılar", async () => {
+    const dir = project("changed-goal"), cfg = loadConfig(dir), spec = "# T-001\nScope: src/x.js";
+    Object.assign(cfg, { kurulum: "tamam", check: { kind: "project" }, build: null, test: ["node", "--version"] });
+    writeText(path.join(dir, cfg.docs.roadmap), "- [x] Tamam");
+    const file = path.join(dir, "docs/INTENT.md");
+    writeText(file, "İstek: ilk kaydı koru");
+    const digest = checkDigest(cfg, spec);
+    ok((await runChecks(cfg)).passed);
+    eq(checkFinalForm(cfg).done, true);
+    writeText(file + ".new", "İstek: taslak");
+    eq(checkFinalForm(cfg).done, true);
+    writeText(file, "İstek: son kaydı koru");
+    eq(checkFinalForm(cfg).done, false);
+    ok(checkDigest(cfg, spec) !== digest);
+    ok((await runChecks(cfg)).passed);
+    eq(checkFinalForm(cfg).done, true);
+    writeJson(path.join(dir, ".evrim/intent-spec.json"), buildSpecLock({ request: "Kilitli karar" }).payload);
+    eq(checkFinalForm(cfg).done, false);
+});
+
 // --- C5: adaptive --lock (spec yan dosyası + SHA kilidi) ---
 
 const quietErr = async (argv) => {
@@ -193,6 +274,9 @@ test("--lock yaşam döngüsü: yaz, aynısı geçsin, çelişide hata, bozuk ki
     eq(saved.request, MEDIUM);
     eq(saved.sha256, j1.specLock.sha256, "çıktıdaki SHA dosyayla aynı olmalı");
     ok(saved.spec.includes("[E:i1]"), "kilitli spec söylenmeyen ihtiyaçları taşımalı");
+    const conflict = await quietErr(["intent", "Farklı proje", "--apply", "--dir", dir]);
+    ok(conflict.code !== 0 && conflict.err.includes("KİLİTLİ SPEC"), "düz apply kilidi atlamamalı");
+    ok(!fs.existsSync(path.join(dir, "docs/INTENT.md")));
 
     const r2 = await quietErr(["intent", MEDIUM, "--adaptive", "--json", "--answers-file", aFile, "--dir", dir]);
     eq(r2.code, 0, r2.err);

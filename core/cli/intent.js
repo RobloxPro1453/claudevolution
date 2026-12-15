@@ -18,7 +18,8 @@ import { project } from "./_project.js";
 import { renderSelection } from "../skills/select.js";
 import { projectSelection, saveSelection } from "../skills/selection-state.js";
 import { card, coverage, delivered, kinds, renderDelivered, renderIntent } from "../intent/intent.js";
-import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict, verifySpecLock } from "../intent/adaptive-interview.js";
+import { BANK_IDS, MAX_QUESTIONS, assessComplexity, buildSpecLock, extractImplicitNeeds, isUnsureAnswer, nextQuestion, safeDefaultFor, specLockConflict } from "../intent/adaptive-interview.js";
+import { acceptanceExample, exampleConflict, loadSpecLock, SPEC_LOCK_FILE } from "../intent/scope.js";
 import { lastRound } from "../check/check.js";
 import { suggest } from "../stack/stack.js";
 import { deliveryGuidance, deliveryTime } from "../intent/delivery.js";
@@ -98,23 +99,8 @@ function renderWithImplicit(c, answers, implicit) {
 // doğrular (bozuksa kilitsiz devam edilmez), sonra aday spec'i kilitli spec
 // ile karşılaştırır (çelişide sessiz geçilmez). Kilit yokken ve --lock
 // istenmemişse mevcut davranış aynen korunur.
-const SPEC_LOCK_FILE = ".evrim/intent-spec.json";
-
 function resolveProjectRoot(args) {
     return findRoot(typeof args.dir === "string" ? path.resolve(args.dir) : process.cwd());
-}
-
-function loadSpecLock(root) {
-    const file = path.join(root, ".evrim", "intent-spec.json");
-    if (!exists(file)) return null;
-    const corrupt = (why) => new Error(`KİLİT BOZUK: ${SPEC_LOCK_FILE} ${why}; kilitsiz devam edilmiyor. Dosyayı onarın, geri yükleyin ya da bilinçli olarak kaldırıp --lock ile yeniden kilitleyin.`);
-    const raw = readText(file, "");
-    if (!raw.trim()) throw corrupt("boş ya da okunamadı");
-    let data;
-    try { data = JSON.parse(raw); } catch (e) { throw corrupt(`JSON olarak çözülemedi (${e.message})`); }
-    const verdict = verifySpecLock(data);
-    if (!verdict.ok) throw corrupt(`bütünlük doğrulaması başarısız: ${verdict.problems.join("; ")}`);
-    return data;
 }
 
 function handleSpecLock(args, request, answers, needs, cardKind) {
@@ -187,6 +173,12 @@ export async function run(args) {
         answers = resolveAnswers(loaded.answers, c);
         fileAsked = loaded.asked;
     }
+    const example = acceptanceExample(answers);
+    if (example && args.apply && projectRoot) {
+        if ([answers.input, answers.expected].some(v => v.length > 16000 || v.includes("\0"))) throw new Error("check.example için en fazla 16000 karakterlik, NUL içermeyen metin kullanın.");
+        if (exampleConflict(readJson(path.join(projectRoot, CONFIG_REL), {}), answers)) throw new Error("Kabul örneği check.example veya finalForm.criteria ile çelişiyor. Geçerli örneği netleştirin.");
+    }
+    if (example) c.acceptance.unshift(example);
     let complexity = null;
     let budget = null;
     let unanswered = null;
@@ -212,6 +204,8 @@ export async function run(args) {
         unanswered = collectNext(state, request, MAX_QUESTIONS, MAX_QUESTIONS).length;
         effective = Math.min(unanswered, budget);
         nextBatch = collectNext(state, request, Math.min(3, effective));
+    }
+    if (args.adaptive || (args.apply && projectRoot && exists(path.join(projectRoot, SPEC_LOCK_FILE)))) {
         implicit = c.target.check === "window" ? implicitNeedsFor(request, answers) : c.expectations.map((e, i) => ({
             id: `i${i + 1}`, text: e.text, why: c.title
         }));
@@ -229,8 +223,9 @@ export async function run(args) {
         if (selection) saveSelection(root, request, selection);
         const cfgFile = path.join(root, CONFIG_REL), own = readJson(cfgFile, null);
         let healthWritten = false;
-        if (own) {
+        if (own && target === file) {
             own.check = own.check || {};
+            if (example && !own.check.example) own.check.example = { input: answers.input, expected: answers.expected };
             if ((!own.check.kind || own.check.kind === "auto") && !own.check.program && c.target.check !== "window") own.check.kind = c.target.check;
             own.check.selfTest = own.check.selfTest && typeof own.check.selfTest === "object" ? own.check.selfTest : {};
             if (!(own.check.selfTest.steps || []).length) own.check.selfTest.steps = c.selfTestSteps;
@@ -238,6 +233,7 @@ export async function run(args) {
             // K40: no "Tek .exe" criterion is injected — single-file portability is not a quality bar
             // (the bar is enterprise-grade product quality; DLLs/files shipped with the product are free).
             if (!(own.finalForm.criteria || []).length) own.finalForm.criteria = [...c.acceptance, "cv check geçer"];
+            else if (example && !own.finalForm.criteria.some(line => line.includes("[E:owner-example]"))) own.finalForm.criteria.push(example);
             // Web stack (rust-tauri): wire the health check in automatically. The kind:"web" gate (D3) and the
             // BITTI gate both consume finalForm.verifyCmd (config: null | metin | ["program", ...]); tests/health.js
             // comes with the project template. Only where empty, like the fields above: the owner's value stays.

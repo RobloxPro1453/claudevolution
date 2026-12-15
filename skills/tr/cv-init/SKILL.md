@@ -63,6 +63,8 @@ Sahibinin sözünü düşük seviyeli bir görev listesi değil, **ulaşılacak 
 
 ## 2b. Teslimi projeye göre belirle
 
+Görüşmeden `goal`, `outOfScope` ve `delivery` kararlarını çıkar. Yalnız sonucu değiştiren belirsizliği sor. Metinle sınanabilen bir örnek varsa `input` ve `expected` alanlarını `cv intent "<istek>" --answers-file <dosya> --apply` ile kaydet. `check.exampleCmd` ile ürüne `CV_EXAMPLE_INPUT` girdisini ver ve gerçek sonucu standart çıktıya yazdır. `cv intent coverage --delivered` ile kontrol et. Diğer işlerde ana akışı projenin kendi testiyle veya gerçek kullanımda dene.
+
 `cv intent "<istek>"` önerisini açık istek, depo belgeleri, yapılandırma ve çalışan örnekle karşılaştır. Tür ve yığın önerilerini değiştirebilirsin. Özel bir hedef için yeni şablon gerekmez. İlk dilimde gerçek bir girdi ve beklenen sonuç seç. Projenin `build` ve `test` komutlarını kullan. Kütüphane, derleyici ve diğer özel işlerde `check.kind` için `project` seç. Gerekirse `finalForm.deliverable` ve `finalForm.verifyCmd` ekle. Uzak cihazda çalışacak paket için `target` seç, paket doğrulayıcısını ve `check.targetCmd` ile hedef testini ayrı tanımla. `cv check` sonucunda denenmeyeni açık bırak. Yalnız kullanıcı isterse tek dosya şartı koy.
 
 Görsel bir teslimde `check.surface` değerini `visual` yap. Yalnız HTTP hizmeti sınanıyorsa `nonvisual` kullan. Gerçek içerikle ana işlemi ve ilgili ekran durumlarını dene. `cv check review --template` ile inceleme taslağını al. `.evrim/state/checks/review.json` içindeki kararı kullanıcı adına verme. Teknik başarıyı, bağımsız incelemeyi ve kullanıcı kabulünü ayrı bildir.

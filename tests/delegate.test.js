@@ -11,6 +11,7 @@ import { init } from "../core/cli/init.js";
 import * as agent from "../core/delegate/agent.js";
 import { brief } from "../core/delegate/choose.js";
 import { projectSelection } from "../core/skills/selection-state.js";
+import { buildSpecLock } from "../core/intent/adaptive-interview.js";
 import { split, statusText } from "../core/delegate/lanes.js";
 import crlf from "../core/delegate/plugins/crlf.js";
 
@@ -39,6 +40,8 @@ const silent = () => {};
 
 test("ajan: görev baştan sona (dal, commit, rapor, durum kaydı)", async () => {
     const cfg = project();
+    const lock = buildSpecLock({ request: "Görseli aç, 10 dakikayı geçme", answers: { outOfScope: "Fotoğrafı değiştirme" } });
+    writeJson(path.join(cfg.root, ".evrim/intent-spec.json"), lock.payload);
     fs.appendFileSync(path.join(cfg.root, "docs/tasks/T-001.md"), "\nFotoğraf görüntüleyicisinde titreme kontrolü.\n");
     projectSelection(cfg.root, readText(path.join(cfg.root, "docs/tasks/T-001.md")), { persist: true, lang: cfg.lang });
     const instructions = brief(cfg, "T-001");
@@ -60,6 +63,7 @@ test("ajan: görev baştan sona (dal, commit, rapor, durum kaydı)", async () =>
     } });
     ok(prompt.includes("R17-002") && prompt.includes("ardışık kare") && !prompt.includes(cfg.root), "model uygulanabilir kısa notu alır");
     ok(prompt.includes("yeniden doğrulandı"), "kod yazan ajan aynı seçimi devralır");
+    for (const text of [prompt, instructions]) ok(text.includes("Fotoğrafı değiştirme") && text.includes("600 saniye"), "kapsam ve kesin süre aynı");
     eq([r.status, r.stopReason], ["done", "finish"]);
     const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], ctx.wt).out;
     eq(branch, "cv/T-001");
