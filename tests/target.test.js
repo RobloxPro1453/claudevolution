@@ -1,7 +1,7 @@
 import path from "node:path";
 import { test, ok, eq, tmpDir } from "./harness.js";
 import { writeText, writeJson, readJson, readText } from "../core/lib/util.js";
-import { defaults, validate } from "../core/lib/config.js";
+import { defaults, detect, validate } from "../core/lib/config.js";
 import { card, renderIntent } from "../core/intent/intent.js";
 import { suggest } from "../core/stack/stack.js";
 import { advise } from "../core/cli/kip.js";
@@ -13,6 +13,36 @@ import { checkFinalForm } from "../core/autonomy/office.js";
 
 const vita = "PS Vitaya oyun protu yaz";
 const compiler = "Bir programlama dili için derleyici yaz";
+test("pilot: ana giriş bildirmeyen kütüphanede test aracı, sürüm ve paket tüketicisi görünür", () => {
+    const root = tmpDir("library");
+    const file = path.join(root, "package.json");
+    const pkg = { engines: { node: ">= 0.8" }, scripts: { test: "mocha --check-leaks" }, devDependencies: { mocha: "9.2.0" } };
+    writeJson(file, pkg);
+    const a = advise("Kütüphaneye yeni birim ekle", { root });
+    eq([a.mode, a.stack.stack, a.stack.existing], ["duz", "node", true]);
+    eq(a.stack.test, ["npm", "test"]);
+    eq(a.stack.nodeRange, ">= 0.8");
+    ok(a.stack.why.includes("npm test") && a.stack.why.includes(">= 0.8") && a.stack.why.includes("paket") && a.stack.why.includes("tüketici"));
+    eq(suggest("Python ile kütüphane yap", root).stack, "python");
+    writeJson(file, { ...pkg, scripts: { test: "echo no test specified" } });
+    eq(suggest("Kütüphane", root).stack, "open");
+    writeJson(file, { scripts: { test: "mocha-something" }, devDependencies: pkg.devDependencies });
+    eq(suggest("Kütüphane", root).stack, "open");
+});
+test("pilot: bildirilen paket yöneticisi kurulumla aynı sınamayı önerir, sahte komutu çalıştırmaz", () => {
+    const root = tmpDir("manager"), file = path.join(root, "package.json");
+    const pkg = { main: "index.js", packageManager: "pnpm@10.0.0", scripts: { test: "vitest run", build: "tsc" } };
+    writeJson(file, pkg);
+    const d = detect(root);
+    eq([d.test, d.build], [["pnpm", "test"], ["pnpm", "run", "build"]]);
+    eq(suggest("Kütüphane", root).test, d.test);
+    writeJson(file, { ...pkg, packageManager: "other@1", scripts: { test: "   " } });
+    eq(detect(root).test, null);
+    writeJson(file, { ...pkg, packageManager: "other@1" });
+    eq(detect(root).test, ["npm", "test"]);
+    writeJson(file, { ...pkg, packageManager: "yarn@4.0.0" });
+    eq(detect(root).test, ["yarn", "test"]);
+});
 test("bağlam: yalnız test komutu olan Node tüketicisi mevcut aracı kullanır, açık teknoloji seçimini korur", () => {
     const root = tmpDir("consumer");
     writeJson(path.join(root, "package.json"), { scripts: { test: "node test.cjs" }, dependencies: { semver: "7.8.5" } });

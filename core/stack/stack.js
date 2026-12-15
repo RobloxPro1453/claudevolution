@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { exists, isWindows, readJson, readText, walkFiles, writeJson, writeText } from "../lib/util.js";
-import { CONFIG_REL, PKG_ROOT } from "../lib/config.js";
+import { CONFIG_REL, PKG_ROOT, packageCommands } from "../lib/config.js";
 import { targetFor } from "../intent/target.js";
 
 export const STACKS_FILE = path.join(PKG_ROOT, "templates", "stacks.json");
@@ -29,8 +29,14 @@ function existingStack(root) {
     if (exists(path.join(root, "pyproject.toml"))) return ["python", "pyproject.toml"];
     if (exists(path.join(root, "go.mod"))) return ["go", "go.mod"];
     if (cargo) return ["rust", "Cargo.toml"];
-    if (pkg?.main || pkg?.scripts?.start || pkg?.scripts?.dev) return ["node", "package.json"];
-    if (/^\s*node(?:\.exe)?\s+/i.test(pkg?.scripts?.test || "")) return ["node", "package.json / scripts.test"];
+    const entry = pkg?.main || pkg?.scripts?.start || pkg?.scripts?.dev;
+    const { test } = packageCommands(pkg);
+    const runner = test && /^\s*(node(?:\.exe)?|mocha|jest|vitest|ava|tap)(?:\s|$)/i.exec(pkg.scripts.test)?.[1].toLowerCase();
+    if (entry || (runner && (/^node/.test(runner) || deps[runner]))) {
+        const range = pkg.engines?.node;
+        const nodeRange = typeof range === "string" && /^[0-9vXx*<>=~^|. -]{1,100}$/.test(range) ? range.trim() : null;
+        return ["node", entry ? "package.json" : "package.json / scripts.test", { test, nodeRange }];
+    }
     return null;
 }
 
@@ -47,7 +53,15 @@ export function suggest(request, root, target = targetFor(request, root)) {
         return { stack, why: `İstekte ${named} belirtildi.` };
     }
     if (target.platform === "PS Vita") return { stack: "vitasdk", why: "PS Vita için projenin port araçlarını ve VitaSDK uyumunu incele. Paketi ve cihazdaki çalışmayı ayrı doğrula." };
-    if (existing) return { stack: existing[0], existing: true, why: `${existing[1]} mevcut. Önce projenin kendi bileşenlerini ve derleme komutlarını kullan.` };
+    if (existing) {
+        const [stack, source, commands] = existing;
+        const steps = [`${source} mevcut.`];
+        if (commands?.nodeRange) steps.push(`Bildirilen Node aralığı ${commands.nodeRange}.`);
+        if (commands?.test) steps.push(`Değişiklikten önce ${commands.test.join(" ")} ile mevcut sürümü sına.`);
+        else steps.push("Önce projenin kendi bileşenlerini ve derleme komutlarını kullan.");
+        if (target.type === "library") steps.push("Teslim paketini ayrı bir tüketicide örnek girdi ve sınır değeriyle dene.");
+        return { stack, existing: true, ...commands, why: steps.join(" ") };
+    }
     if (target.check !== "window") return { stack: "open", why: "Hedefin araç zinciri, mevcut kaynaklar ve örnek çıktıyla uyumlu teknolojiyi seç." };
     const tauri = list.find((s) => s.id === "rust-tauri");
     const hit = tauri && (tauri.signals || []).find((w) => t.includes(w));

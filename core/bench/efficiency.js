@@ -20,6 +20,7 @@ function comparePair(row, seen) {
     const a = outcome(row.surface, plain), b = outcome(row.surface, shikai);
     const base = { id, scenario, deadlineMs: deadlineMs ?? null, targetMs: row.targetMs ?? null,
         plainMs: plain?.elapsedMs ?? null, shikaiMs: shikai?.elapsedMs ?? null,
+        plainFirstWorkingMs: plain?.firstWorkingMs ?? null, shikaiFirstWorkingMs: shikai?.firstWorkingMs ?? null,
         plainStatus: a.status, shikaiStatus: b.status, plainReview: a.reason, shikaiReview: b.reason,
         plainLate: late(plain), shikaiLate: late(shikai) };
     const incomplete = reason => ({ ...base, percent: null, reason });
@@ -28,6 +29,8 @@ function comparePair(row, seen) {
         if (row[key] != null && !duration(row[key])) throw new Error(`${id} ${key} pozitif tam sayı olmalı`);
         if ([plain, shikai].some(run => run && (run[key] ?? null) !== (row[key] ?? null))) return incomplete(key);
     }
+    // Retain pilot observations even when approval is pending. Never score them.
+    if ([row, plain, shikai].some(r => r?.pilot !== undefined && r.pilot !== false)) return incomplete("pilot");
     for (const side of ["plain", "shikai"]) {
         const run = row[side];
         if (!run || !text(run.evidence)) return incomplete(`${side}.evidence`);
@@ -35,6 +38,7 @@ function comparePair(row, seen) {
         seen.add(run.evidence);
         if (!statuses.has(run.status)) return incomplete(`${side}.status`);
         if (!duration(run.elapsedMs)) throw new Error(`${id} ${side}.elapsedMs pozitif tam sayı olmalı`);
+        if (run.firstWorkingMs != null && (!duration(run.firstWorkingMs) || run.firstWorkingMs > run.elapsedMs)) return incomplete(`${side}.firstWorkingMs`);
     }
     const mismatch = conditions.find(k => !text(plain[k]) || plain[k] !== shikai[k]);
     if (mismatch) return incomplete(mismatch);

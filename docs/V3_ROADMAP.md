@@ -13,6 +13,19 @@ v3.0.14'te bir sürüm seçicinin altı bozuk çeşidinden ikisini proje testi y
 - [x] **3. İmzayı ayrı doğrula.** İki hayalî isimle %100 alan sentetik kayıt imzasızken `--strict` eşiğini geçemiyor. `tests/cli-misc.test.js` raporları ve listeyi değiştirerek sınar. Güvenilen inceleyenin kimliği ve sahibin gerçek kararı dışarıdan doğrulanmalı.
 - [ ] **4. İlk gerçek karşılaştırma.** Daha önce kullanılmamış bir depoda aynı değişikliği düz ve Shikai ile ayrı başlangıçlardan uygula. Mevcut bileşen, lisans, ilk çalışan sonuç, düzeltmeler, toplam süre ve sahibin kararını kaydet. Sürüm, senaryo, tekrar sayısı, en zayıf sonuç ve eksik kanıtı birlikte yayımla. Sonra görsel ürün ve hedef cihaz görevlerine geç.
 
+### İlk ürün pilotu
+
+| Sürüm ve senaryo | Çift | İlk çalışan (düz / Shikai) | Teslim (düz / Shikai) | Ortalama ve en düşük |
+|---|---:|---:|---:|---|
+| v3.0.15 · kütüphaneye IEC birimleri ekleme | 1 pilot | 142,355 / 89,645 sn | 144,941 / 140,990 sn | Ölçülemedi |
+
+MIT lisanslı kütüphanenin `9ddc13b` sürümünde `1.5 MiB` girdisi 1 bayt veriyordu. İki ayrı kopyada mevcut çarpan tablosu kullanıldı. İki paket de 1.572.864 bayt verdi, eski 30 testi geçti ve ayrı bir ajan iki paketi teknik olarak kabul etti. Ürün kodu ilk denemede çalıştı. Shikai küçük iş için kurulum önermedi, kaynak seçimi ve örnek doğrulaması kullanıldı.
+
+Ön hazırlıkta test aracı Node 26'da açılmadı. Her iki tarafta Node 22.16.0 kullanıldı. Önce Shikai çalıştı. Mocha'nın 11 başarısızlık için döndürdüğü 11 kodunu ölçüm aracı tanımadı. Aracın düzeltilmesi Shikai süresine girdi. İki çalışma aynı konuşmadaydı. Sahibin kararı ve güvenilen inceleyenin imzası eksik. Bu pilot hız kazancı göstermez.
+
+- [x] Test komutuyla Node kütüphanesini tanı, mevcut sürümü sınamayı ve paket tüketicisini öner. Pilot işaretli denemeleri puanlama.
+- [ ] Yeni görevde önce düz çalışmayı yap. Her taraf için aynı yürütücüyü temiz bağlamda başlat. Zamanlayıcıyı ilk çalışmadan önce çoklu test hatasıyla doğrula. Kabul ve imza tamamlanana kadar 4. madde açık.
+
 ## Bankai yol haritası
 
 Başarıyı kullanıcının işini bitirmesiyle ölç. İlk isteği, kabul örneğini ve kısıtları sakla. İlk çalışan sürümü, düzeltmeler dahil teslim süresini, bağımsız incelemeyi ve kullanıcının kararını ayrı kaydet. Her turda en çok kayba yol açan sorunu seç. Bir yürütücüyle 3–4 bağlantılı değişiklik yap, aynı işi yeniden ölç ve sonucu burada güncelle.
