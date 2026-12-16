@@ -1,6 +1,7 @@
 {
   "name": "claudevolution",
   "version": "3.0.16",
+  "license": "MIT",
   "description": "Self-evolving operating system for Claude Code projects: rules and memory docs, cheap-model delegation, unattended limit-aware autonomy, and a local + universal learning loop.",
   "type": "module",
   "private": true,
